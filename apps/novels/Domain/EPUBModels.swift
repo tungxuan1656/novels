@@ -62,3 +62,33 @@ nonisolated struct EPUBReadingSession: Codable, Equatable, Sendable {
     var bookId: String
     var onScreen: Bool
 }
+
+nonisolated enum EPUBTextAlignment: String, Codable, CaseIterable, Identifiable, Sendable {
+    case original
+    case left
+    case justified
+
+    var id: String {
+        rawValue
+    }
+
+    var title: String {
+        // swiftlint:disable switch_case_alignment
+        switch self {
+            case .original: "Mặc định"
+            case .left: "Trái"
+            case .justified: "Đều 2 bên"
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+
+    var cssValue: String? {
+        // swiftlint:disable switch_case_alignment
+        switch self {
+            case .original: nil
+            case .left: "left"
+            case .justified: "justify"
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+}

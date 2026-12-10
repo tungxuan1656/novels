@@ -17,6 +17,7 @@ import Observation
         static let aiMinChunkSize = 1300
         static let diagnosticsVerbose = false
         static let readingTheme = ReadingTheme.sach
+        static let epubTextAlignment = EPUBTextAlignment.original
         static let aiBilingualPrompt = SettingsDefaults.defaultBilingualPrompt
         static let audioSource = AudioSource.apple
         static let audioAPIKey = ""
@@ -42,6 +43,7 @@ import Observation
     var bilingualHideOption: BilingualHideOption = .none
     var diagnosticsVerbose: Bool
     var readingTheme: ReadingTheme
+    var epubTextAlignment: EPUBTextAlignment
     var typography: TypographySetting
     var session: ReadingSession?
     var audioSource: AudioSource
@@ -67,6 +69,7 @@ import Observation
         aiMode = Defaults.aiMode
         diagnosticsVerbose = Defaults.diagnosticsVerbose
         readingTheme = Defaults.readingTheme
+        epubTextAlignment = Defaults.epubTextAlignment
         typography = .default
         session = nil
         audioSource = Defaults.audioSource
@@ -148,6 +151,12 @@ import Observation
         }
         if userDefaults.object(forKey: DefaultsKeys.diagnosticsVerbose) != nil {
             diagnosticsVerbose = userDefaults.bool(forKey: DefaultsKeys.diagnosticsVerbose)
+        }
+        if let raw = userDefaults.string(forKey: DefaultsKeys.epubTextAlignment),
+           let alignment = EPUBTextAlignment(rawValue: raw) {
+            epubTextAlignment = alignment
+        } else {
+            epubTextAlignment = Defaults.epubTextAlignment
         }
         if let value = userDefaults.string(forKey: DefaultsKeys.font) {
             typography.font = ReaderFontMapper.normalizedFontName(value)
@@ -359,6 +368,7 @@ import Observation
         userDefaults.set(bilingualEnglishPrimary, forKey: DefaultsKeys.bilingualEnglishPrimary)
         userDefaults.set(bilingualHideOption.rawValue, forKey: DefaultsKeys.bilingualHideOption)
         userDefaults.set(readingTheme.rawValue, forKey: DefaultsKeys.readingTheme)
+        userDefaults.set(epubTextAlignment.rawValue, forKey: DefaultsKeys.epubTextAlignment)
         userDefaults.set(diagnosticsVerbose, forKey: DefaultsKeys.diagnosticsVerbose)
         userDefaults.set(typography.font, forKey: DefaultsKeys.font)
         userDefaults.set(typography.fontSize, forKey: DefaultsKeys.fontSize)

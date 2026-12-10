@@ -127,7 +127,8 @@ nonisolated enum EPUBThemeCSS {
     static func build(
         theme: ReadingTheme,
         typography: TypographySetting,
-        isMac: Bool
+        isMac: Bool,
+        textAlignment: EPUBTextAlignment = .original
     ) -> String {
         let colors = palette(for: theme)
         let fontRule = fontDeclaration(for: typography.font)
@@ -136,6 +137,14 @@ nonisolated enum EPUBThemeCSS {
         let bodyLayoutRule = isMac
             ? "max-width: 800px; margin: 0 auto !important;"
             : "margin: 0 !important;"
+        let alignmentRule = textAlignment.cssValue.map { value in
+            """
+
+            :root [data-novels-prose] {
+              text-align: \(value) !important;
+            }
+            """
+        } ?? ""
 
         return """
         \(fontRule.fontFace)
@@ -169,7 +178,7 @@ nonisolated enum EPUBThemeCSS {
         }
         p, li, blockquote, dd {
           line-height: calc(1em + \(lineSpacing)px) !important;
-        }
+        }\(alignmentRule)
         \(Self.sharedElementRules)
         """
     }

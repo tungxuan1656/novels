@@ -98,7 +98,105 @@ final class EPUBReaderCoreTests: XCTestCase {
             XCTAssertTrue(macCSS.contains("max-width: 800px; margin: 0 auto !important;"))
             XCTAssertTrue(iosCSS.contains("padding: 64px 16px 120px 16px !important;\n  margin: 0 !important;"))
             XCTAssertFalse(iosCSS.contains("max-width: 800px"))
+            XCTAssertFalse(iosCSS.contains("text-align: left !important;"))
+            XCTAssertFalse(iosCSS.contains("text-align: justify !important;"))
         }
+
+        let leftCSS = EPUBThemeCSS.build(
+            theme: .sach,
+            typography: .default,
+            isMac: false,
+            textAlignment: .left
+        )
+        XCTAssertTrue(leftCSS.contains(":root [data-novels-prose] {\n  text-align: left !important;"))
+        XCTAssertFalse(leftCSS.contains("text-align: justify !important;"))
+
+        let justifiedCSS = EPUBThemeCSS.build(
+            theme: .sach,
+            typography: .default,
+            isMac: false,
+            textAlignment: .justified
+        )
+        XCTAssertTrue(justifiedCSS.contains(":root [data-novels-prose] {\n  text-align: justify !important;"))
+        XCTAssertFalse(justifiedCSS.contains("text-align: left !important;"))
+    }
+
+    func testWebKitAlignmentPreservesSpecialBlocksAndAlignsDivProse() async throws {
+        let world = WKContentWorld.world(name: "test.novels.epubAlignment.\(UUID().uuidString)")
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(WKUserScript(
+            source: epubBridgeUserScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: world
+        ))
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        let waiter = WebViewFinishWaiter()
+        webView.navigationDelegate = waiter
+
+        let originalCSS = EPUBThemeCSS.build(theme: .sach, typography: .default, isMac: false, textAlignment: .original)
+        let leftCSS = EPUBThemeCSS.build(theme: .sach, typography: .default, isMac: false, textAlignment: .left)
+        let justifiedCSS = EPUBThemeCSS.build(
+            theme: .sach, typography: .default, isMac: false, textAlignment: .justified
+        )
+        let html = try XCTUnwrap(String(
+            data: EPUBHTMLPreparer.prepareChapterHTML(Data(Self.alignmentFixtureHTML.utf8), css: justifiedCSS),
+            encoding: .utf8
+        ))
+        try await waiter.load(html: html, in: webView)
+        _ = try await Self.evalJS("window.__novelsBridge.init(1, 0, null); true;", in: webView, world: world)
+
+        let justified = try await Self.readTextAligns(in: webView, world: world)
+        XCTAssertEqual(justified["plainP"], "justify")
+        XCTAssertEqual(justified["proseP"], "justify")
+        XCTAssertEqual(justified["proseDiv"], "justify")
+        XCTAssertEqual(justified["quoteP"], "justify")
+        XCTAssertEqual(justified["poemP"], "center")
+        XCTAssertEqual(justified["centerP"], "center")
+        XCTAssertEqual(justified["inlineRight"], "right")
+        XCTAssertEqual(justified["quoteAttr"], "right")
+        XCTAssertEqual(justified["cellP"], "center")
+        XCTAssertNotEqual(justified["listPre"], "justify")
+        XCTAssertNotEqual(justified["ddCaption"], "justify")
+        XCTAssertEqual(justified["listLeaf"], "justify")
+
+        try await Self.applyStyle(leftCSS, in: webView, world: world)
+        let left = try await Self.readTextAligns(in: webView, world: world)
+        XCTAssertEqual(left["plainP"], "left")
+        XCTAssertEqual(left["proseP"], "left")
+        XCTAssertEqual(left["proseDiv"], "left")
+        XCTAssertEqual(left["quoteP"], "left")
+        XCTAssertEqual(left["poemP"], "center")
+        XCTAssertEqual(left["centerP"], "center")
+        XCTAssertEqual(left["inlineRight"], "right")
+        XCTAssertEqual(left["quoteAttr"], "right")
+        XCTAssertEqual(left["cellP"], "center")
+        XCTAssertEqual(left["listLeaf"], "left")
+
+        try await Self.applyStyle(originalCSS, in: webView, world: world)
+        let restored = try await Self.readTextAligns(in: webView, world: world)
+        XCTAssertNotEqual(restored["plainP"], "justify")
+        XCTAssertEqual(restored["proseP"], "justify")
+        XCTAssertNotEqual(restored["proseDiv"], "justify")
+        XCTAssertEqual(restored["poemP"], "center")
+        XCTAssertEqual(restored["quoteAttr"], "right")
+        XCTAssertEqual(restored["cellP"], "center")
+    }
+
+    func testSettingsStorePersistsAndSanitizesEPUBTextAlignment() {
+        let store = SettingsStore(userDefaults: defaults)
+        XCTAssertEqual(store.epubTextAlignment, .original)
+
+        store.epubTextAlignment = .justified
+        store.save()
+
+        let reloaded = SettingsStore(userDefaults: defaults)
+        XCTAssertEqual(reloaded.epubTextAlignment, .justified)
+
+        defaults.set("right", forKey: DefaultsKeys.epubTextAlignment)
+        let sanitized = SettingsStore(userDefaults: defaults)
+        XCTAssertEqual(sanitized.epubTextAlignment, .original)
     }
 
     func testNavigationPolicyBlocksUninitiatedInternalRefreshAndStaleDidFinish() throws {
@@ -219,5 +317,93 @@ final class EPUBReaderCoreTests: XCTestCase {
         viewModel.handleBridgeReady(generation: gen3 + 1, progress: 0.33)
         XCTAssertEqual(progressStore.position(for: staged.book)?.spineIndex, 2)
         XCTAssertEqual(progressStore.position(for: staged.book)?.scrollProgress ?? -1, 0.33, accuracy: 0.001)
+    }
+}
+
+private extension EPUBReaderCoreTests {
+    static let alignmentFixtureHTML = """
+    <html><head><style>
+      p.prose { text-align: justify; }
+      .poem { text-align: center; }
+      .center { text-align: center; }
+      .attr { text-align: right; }
+    </style></head><body>
+      <p id="plainP">Đoạn văn mặc định</p>
+      <p id="proseP" class="prose">Đoạn văn theo class justify</p>
+      <div id="proseDiv">Đoạn văn viết bằng div</div>
+      <div class="poem"><p id="poemP">Dòng thơ căn giữa</p></div>
+      <p id="centerP" class="center">Đoạn căn giữa theo class</p>
+      <p id="inlineRight" style="text-align: right">— Tác giả</p>
+      <blockquote>
+        <p id="quoteP">Lời trích dẫn</p>
+        <p id="quoteAttr" class="attr">— Nguồn trích dẫn</p>
+      </blockquote>
+      <table><tr><td style="text-align: center"><p id="cellP">Ô bảng căn giữa</p></td></tr></table>
+      <ul>
+        <li id="listLeaf">Mục danh sách đơn</li>
+        <li>Mục chứa mã<pre id="listPre">let x = 1</pre></li>
+      </ul>
+      <dl><dd>Chú giải<figure><figcaption id="ddCaption">Chú thích ảnh</figcaption></figure></dd></dl>
+    </body></html>
+    """
+
+    static func evalJS(_ script: String, in webView: WKWebView, world: WKContentWorld) async throws -> Any? {
+        try await withCheckedThrowingContinuation { continuation in
+            webView.evaluateJavaScript(script, in: nil, in: world) { result in
+                continuation.resume(with: result.map { Optional($0) })
+            }
+        }
+    }
+
+    static func applyStyle(_ css: String, in webView: WKWebView, world: WKContentWorld) async throws {
+        let data = try JSONEncoder().encode(css)
+        let literal = try XCTUnwrap(String(data: data, encoding: .utf8))
+        _ = try await evalJS("window.__novelsBridge.applyStyle(\(literal)); true;", in: webView, world: world)
+    }
+
+    static func readTextAligns(in webView: WKWebView, world: WKContentWorld) async throws -> [String: String] {
+        let script = """
+        (function() {
+          const ids = [
+            'plainP','proseP','proseDiv','poemP','centerP',
+            'inlineRight','quoteP','quoteAttr','cellP',
+            'listLeaf','listPre','ddCaption'
+          ];
+          const out = {};
+          for (const id of ids) {
+            out[id] = window.getComputedStyle(document.getElementById(id)).textAlign;
+          }
+          return out;
+        })()
+        """
+        let raw = try await evalJS(script, in: webView, world: world)
+        return try XCTUnwrap(raw as? [String: String])
+    }
+}
+
+@MainActor
+private final class WebViewFinishWaiter: NSObject, WKNavigationDelegate {
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    func load(html: String, in webView: WKWebView) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            webView.loadHTMLString(html, baseURL: nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
     }
 }

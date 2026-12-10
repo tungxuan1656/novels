@@ -110,6 +110,39 @@ let epubBridgeUserScript = """
   let rafPending = false;
   let lastReported = -1;
 
+  function markProseBlocks() {
+    if (document.documentElement.hasAttribute('data-novels-prose-marked')) {
+      return;
+    }
+    const skipAlign = new Set(['center', '-webkit-center', 'right', 'end', '-webkit-right']);
+    const skipAncestors = 'table, pre, code, figure, figcaption, nav, header, footer, h1, h2, h3, h4, h5, h6';
+    const childBlocks =
+      'p, div, table, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6, ' +
+      'figure, section, article, aside, nav, header, footer, pre, hr';
+    const toTag = [];
+    const blocks = document.querySelectorAll('p, li, blockquote, dd, div');
+    for (const el of blocks) {
+      if (el.closest(skipAncestors)) {
+        continue;
+      }
+      if (el.tagName !== 'P' && el.querySelector(childBlocks)) {
+        continue;
+      }
+      if (!el.textContent || !el.textContent.trim()) {
+        continue;
+      }
+      const computed = window.getComputedStyle(el).textAlign;
+      if (skipAlign.has(computed)) {
+        continue;
+      }
+      toTag.push(el);
+    }
+    for (const el of toTag) {
+      el.setAttribute('data-novels-prose', '');
+    }
+    document.documentElement.setAttribute('data-novels-prose-marked', '1');
+  }
+
   function wrapTables() {
     const tables = document.querySelectorAll('table');
     for (const table of tables) {
@@ -169,6 +202,7 @@ let epubBridgeUserScript = """
       activeGen = generation;
       reportingEnabled = false;
       lastReported = -1;
+      markProseBlocks();
       wrapTables();
       if (fragment) {
         const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];

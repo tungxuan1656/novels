@@ -93,6 +93,10 @@ struct ReaderBottomSheet: View {
                         step: 0.5,
                         format: "%.1f"
                     )
+
+                    if viewModel == nil {
+                        epubAlignmentSection
+                    }
                 }
                 .padding(.horizontal, DesignTokens.spacing12)
                 .padding(.bottom, DesignTokens.spacing16)
@@ -369,6 +373,34 @@ struct ReaderBottomSheet: View {
         }
         .frame(minHeight: 36)
         .contentShape(Rectangle())
+    }
+
+    private var epubAlignmentSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Căn lề")
+                .font(.subheadline)
+                .foregroundStyle(theme.textPrimary)
+
+            Picker(
+                "Căn lề",
+                selection: Binding(
+                    get: { settingsStore.epubTextAlignment },
+                    set: {
+                        settingsStore.epubTextAlignment = $0
+                        settingsStore.save()
+                    }
+                )
+            ) {
+                ForEach(EPUBTextAlignment.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityIdentifier("epubTextAlignmentPicker")
+            .frame(minHeight: 36)
+        }
+        .padding(.top, 2)
     }
 
     private func clampAndSaveFontSize(_ value: Double) {
