@@ -26,17 +26,46 @@ nonisolated enum EPUBThemeCSS {
         "form-action 'none'",
     ].joined(separator: "; ") + ";"
 
-    static let bundledFontFiles: [String: String] = [
-        "Be Vietnam Pro": "BeVietnamPro.ttf",
-        "Google Sans": "GoogleSans.ttf",
-        "Inter": "Inter.ttf",
-        "Lora": "Lora.ttf",
-        "Merriweather": "Merriweather.ttf",
-        "Noto Sans": "NotoSans.ttf",
-        "Noto Serif": "NotoSerif.ttf",
+    struct BundledFontFace: Sendable {
+        let fileName: String
+        let weight: String
+        let style: String
+    }
+
+    static let bundledFontFaces: [String: [BundledFontFace]] = [
+        "Be Vietnam Pro": [
+            BundledFontFace(fileName: "BeVietnamPro-Regular.ttf", weight: "400", style: "normal"),
+            BundledFontFace(fileName: "BeVietnamPro-Italic.ttf", weight: "400", style: "italic"),
+            BundledFontFace(fileName: "BeVietnamPro-Bold.ttf", weight: "700", style: "normal"),
+            BundledFontFace(fileName: "BeVietnamPro-BoldItalic.ttf", weight: "700", style: "italic"),
+        ],
+        "Google Sans": [
+            BundledFontFace(fileName: "GoogleSans-Variable.ttf", weight: "100 900", style: "normal"),
+            BundledFontFace(fileName: "GoogleSans-Italic-Variable.ttf", weight: "100 900", style: "italic"),
+        ],
+        "Inter": [
+            BundledFontFace(fileName: "Inter-Variable.ttf", weight: "100 900", style: "normal"),
+            BundledFontFace(fileName: "Inter-Italic-Variable.ttf", weight: "100 900", style: "italic"),
+        ],
+        "Lora": [
+            BundledFontFace(fileName: "Lora-Variable.ttf", weight: "100 900", style: "normal"),
+            BundledFontFace(fileName: "Lora-Italic-Variable.ttf", weight: "100 900", style: "italic"),
+        ],
+        "Merriweather": [
+            BundledFontFace(fileName: "Merriweather-Variable.ttf", weight: "100 900", style: "normal"),
+            BundledFontFace(fileName: "Merriweather-Italic-Variable.ttf", weight: "100 900", style: "italic"),
+        ],
+        "Noto Sans": [
+            BundledFontFace(fileName: "NotoSans-Variable.ttf", weight: "100 900", style: "normal"),
+            BundledFontFace(fileName: "NotoSans-Italic-Variable.ttf", weight: "100 900", style: "italic"),
+        ],
+        "Noto Serif": [
+            BundledFontFace(fileName: "NotoSerif-Variable.ttf", weight: "100 900", style: "normal"),
+            BundledFontFace(fileName: "NotoSerif-Italic-Variable.ttf", weight: "100 900", style: "italic"),
+        ],
     ]
 
-    static let allowedFontFileNames = Set(bundledFontFiles.values)
+    static let allowedFontFileNames = Set(bundledFontFaces.values.flatMap { $0.map(\.fileName) })
 
     static func palette(for theme: ReadingTheme) -> EPUBThemePalette {
         // swiftlint:disable switch_case_alignment
@@ -210,14 +239,18 @@ nonisolated enum EPUBThemeCSS {
     """
 
     private static func fontDeclaration(for fontName: String) -> (fontFace: String, family: String) {
-        if let fileName = bundledFontFiles[fontName] {
-            let face = """
-            @font-face {
-              font-family: 'NovelsReadingFont';
-              src: url('novels-epub://fonts/\(fileName)') format('truetype');
-            }
-            """
-            return (face, "'NovelsReadingFont', -apple-system, BlinkMacSystemFont, sans-serif")
+        if let faces = bundledFontFaces[fontName] {
+            let css = faces.map { face in
+                """
+                @font-face {
+                  font-family: 'NovelsReadingFont';
+                  src: url('novels-epub://fonts/\(face.fileName)') format('truetype');
+                  font-weight: \(face.weight);
+                  font-style: \(face.style);
+                }
+                """
+            }.joined(separator: "\n")
+            return (css, "'NovelsReadingFont', -apple-system, BlinkMacSystemFont, sans-serif")
         }
         // swiftlint:disable switch_case_alignment
         switch fontName {

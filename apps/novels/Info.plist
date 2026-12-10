@@ -56,13 +56,22 @@
 	</dict>
 	<key>UIAppFonts</key>
 	<array>
-		<string>BeVietnamPro.ttf</string>
-		<string>GoogleSans.ttf</string>
-		<string>Inter.ttf</string>
-		<string>Lora.ttf</string>
-		<string>Merriweather.ttf</string>
-		<string>NotoSans.ttf</string>
-		<string>NotoSerif.ttf</string>
+		<string>BeVietnamPro-Regular.ttf</string>
+		<string>BeVietnamPro-Italic.ttf</string>
+		<string>BeVietnamPro-Bold.ttf</string>
+		<string>BeVietnamPro-BoldItalic.ttf</string>
+		<string>GoogleSans-Variable.ttf</string>
+		<string>GoogleSans-Italic-Variable.ttf</string>
+		<string>Inter-Variable.ttf</string>
+		<string>Inter-Italic-Variable.ttf</string>
+		<string>Lora-Variable.ttf</string>
+		<string>Lora-Italic-Variable.ttf</string>
+		<string>Merriweather-Variable.ttf</string>
+		<string>Merriweather-Italic-Variable.ttf</string>
+		<string>NotoSans-Variable.ttf</string>
+		<string>NotoSans-Italic-Variable.ttf</string>
+		<string>NotoSerif-Variable.ttf</string>
+		<string>NotoSerif-Italic-Variable.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

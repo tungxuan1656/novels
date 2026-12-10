@@ -107,7 +107,7 @@ enum ReaderFontMapper {
                 return .system(size: size, weight: weight, design: .default)
             default:
                 let psName = postScriptName(for: name)
-                return .custom(psName, size: size)
+                return .custom(psName, size: size).weight(weight)
         }
     }
 
