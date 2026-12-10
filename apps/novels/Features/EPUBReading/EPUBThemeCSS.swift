@@ -27,27 +27,13 @@ nonisolated enum EPUBThemeCSS {
     ].joined(separator: "; ") + ";"
 
     static let bundledFontFiles: [String: String] = [
-        "Arial": "Arial.ttf",
         "Be Vietnam Pro": "BeVietnamPro.ttf",
-        "Georgia": "Georgia.ttf",
         "Google Sans": "GoogleSans.ttf",
         "Inter": "Inter.ttf",
-        "Lato": "Lato.ttf",
         "Lora": "Lora.ttf",
         "Merriweather": "Merriweather.ttf",
-        "Montserrat": "Montserrat.ttf",
-        "Montserrat Alternates": "MontserratAlternates.ttf",
         "Noto Sans": "NotoSans.ttf",
         "Noto Serif": "NotoSerif.ttf",
-        "Open Sans": "OpenSans.ttf",
-        "PT Sans": "PTSans.ttf",
-        "PT Serif": "PTSerif.ttf",
-        "Raleway": "Raleway.ttf",
-        "Roboto": "Roboto.ttf",
-        "Space Mono": "SpaceMono.ttf",
-        "Times New Roman": "TimesNewRoman.ttf",
-        "Verdana": "Verdana.ttf",
-        "Work Sans": "WorkSans.ttf",
     ]
 
     static let allowedFontFileNames = Set(bundledFontFiles.values)
