@@ -133,7 +133,9 @@ nonisolated enum EPUBThemeCSS {
         let fontRule = fontDeclaration(for: typography.font)
         let fontSize = String(format: "%.1f", min(max(12, typography.fontSize), 40))
         let lineSpacing = String(format: "%.1f", min(max(1, typography.lineHeight), 50))
-        let maxWidthRule = isMac ? "max-width: 800px; margin: 0 auto !important;" : ""
+        let bodyLayoutRule = isMac
+            ? "max-width: 800px; margin: 0 auto !important;"
+            : "margin: 0 !important;"
 
         return """
         \(fontRule.fontFace)
@@ -149,6 +151,8 @@ nonisolated enum EPUBThemeCSS {
         html {
           background-color: var(--novels-bg) !important;
           color: var(--novels-fg) !important;
+          margin: 0 !important;
+          scroll-padding-top: 72px !important;
           -webkit-text-size-adjust: 100%;
         }
         body {
@@ -158,7 +162,7 @@ nonisolated enum EPUBThemeCSS {
           font-size: \(fontSize)px !important;
           line-height: calc(1em + \(lineSpacing)px) !important;
           padding: 64px 16px 120px 16px !important;
-          \(maxWidthRule)
+          \(bodyLayoutRule)
           overflow-wrap: break-word;
           word-wrap: break-word;
         }
@@ -170,21 +174,33 @@ nonisolated enum EPUBThemeCSS {
     }
 
     private static let sharedElementRules = """
-    p, div, span, li, dd, dt, blockquote, figcaption, td, th, h1, h2, h3, h4, h5, h6 {
+    p, div, span, li, dd, dt, blockquote, figcaption, td, th,
+    h1, h2, h3, h4, h5, h6,
+    font, b, strong, i, em, u, s, small, big, sup, sub, caption, label, pre, code {
       color: var(--novels-fg) !important;
+    }
+    p, div, span, li, dd, dt, blockquote, figcaption, td, th, h1, h2, h3, h4, h5, h6 {
       font-family: inherit !important;
     }
-    p, div, section, article, main, li {
-      background-color: transparent !important;
+    p, div, span, section, article, main, li, dd, dt, header, footer, aside, figure, figcaption, nav,
+    table, tbody, thead, tfoot, caption, tr, td, font, h1, h2, h3, h4, h5, h6 {
+      background: transparent !important;
     }
     a, a * {
       color: var(--novels-accent) !important;
     }
     h1, h2, h3, h4, h5, h6 {
       line-height: 1.3 !important;
+      font-weight: 700 !important;
       margin-top: 1.2em;
       margin-bottom: 0.6em;
     }
+    h1 { font-size: 1.45em !important; }
+    h2 { font-size: 1.3em !important; }
+    h3 { font-size: 1.18em !important; }
+    h4 { font-size: 1.08em !important; }
+    h5 { font-size: 1.02em !important; }
+    h6 { font-size: 1em !important; }
     b, strong { font-weight: 700; }
     i, em { font-style: italic; }
     blockquote {
@@ -223,18 +239,26 @@ nonisolated enum EPUBThemeCSS {
     }
     table {
       border-collapse: collapse !important;
-      min-width: 100%;
       font-size: 0.92em;
     }
+    table:not([border="0"]) {
+      min-width: 100%;
+    }
     th, td {
-      border: 1px solid var(--novels-border) !important;
-      padding: 8px 10px !important;
       text-align: left;
       vertical-align: top;
     }
+    table:not([border="0"]) > tr > :is(th, td),
+    table:not([border="0"]) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+      border: 1px solid var(--novels-border) !important;
+      padding: 8px 10px !important;
+    }
     th {
-      background-color: var(--novels-chip) !important;
       font-weight: 600;
+    }
+    table:not([border="0"]) > tr > th,
+    table:not([border="0"]) > :is(thead, tbody, tfoot) > tr > th {
+      background-color: var(--novels-chip) !important;
     }
     """
 

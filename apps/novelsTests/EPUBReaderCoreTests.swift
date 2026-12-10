@@ -106,12 +106,23 @@ final class EPUBReaderCoreTests: XCTestCase {
 
     func testThemeCSSCoversAllFiveThemes() {
         for theme in ReadingTheme.allCases {
-            let css = EPUBThemeCSS.build(theme: theme, typography: .default, isMac: true)
+            let macCSS = EPUBThemeCSS.build(theme: theme, typography: .default, isMac: true)
+            let iosCSS = EPUBThemeCSS.build(theme: theme, typography: .default, isMac: false)
             let palette = EPUBThemeCSS.palette(for: theme)
-            XCTAssertTrue(css.contains(palette.background))
-            XCTAssertTrue(css.contains(palette.textPrimary))
-            XCTAssertTrue(css.contains(".novels-table-wrap"))
-            XCTAssertTrue(css.contains("max-width: 800px"))
+            XCTAssertTrue(macCSS.contains(palette.background))
+            XCTAssertTrue(macCSS.contains(palette.textPrimary))
+            XCTAssertTrue(macCSS.contains("scroll-padding-top: 72px !important;"))
+            XCTAssertTrue(macCSS
+                .contains("font, b, strong, i, em, u, s, small, big, sup, sub, caption, label, pre, code"))
+            XCTAssertTrue(macCSS.contains("table, tbody, thead, tfoot, caption, tr, td, font, h1, h2, h3, h4, h5, h6"))
+            XCTAssertTrue(macCSS.contains("h5 { font-size: 1.02em !important; }"))
+            XCTAssertTrue(macCSS.contains("table:not([border=\"0\"]) {\n  min-width: 100%;"))
+            XCTAssertTrue(macCSS.contains("table:not([border=\"0\"]) > tr > :is(th, td)"))
+            XCTAssertTrue(macCSS.contains("table:not([border=\"0\"]) > :is(thead, tbody, tfoot) > tr > :is(th, td)"))
+            XCTAssertTrue(macCSS.contains(".novels-table-wrap"))
+            XCTAssertTrue(macCSS.contains("max-width: 800px; margin: 0 auto !important;"))
+            XCTAssertTrue(iosCSS.contains("padding: 64px 16px 120px 16px !important;\n  margin: 0 !important;"))
+            XCTAssertFalse(iosCSS.contains("max-width: 800px"))
         }
     }
 
