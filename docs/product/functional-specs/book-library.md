@@ -4,10 +4,10 @@
 
 ## Flow (ordered steps actor / system)
 
-1. On first load or refresh, system scans the local book repository outside UI execution. It reads each `book.json` and validates chapters. Invalid folders are skipped. Returning from Settings reuses the loaded list.
-2. If books exist, show rows with name, author, and chapter count. Selecting a row opens Reader. If empty, show the Add Book prompt.
-3. Swipe a row on iPhone or open its context menu on Mac for Info or Delete. Info shows title, author, and chapter count.
-4. Delete asks for confirmation. If confirmed, remove the book folder and refresh the list. If cancelled, leave the book unchanged.
+1. On first load or refresh, system scans the local ZIP and EPUB repositories independently outside UI execution. A failure in one repository preserves the other's loaded list. Invalid folders are skipped. Returning from Settings reuses the loaded list.
+2. If books exist, show a segmented quick filter (`"Tất cả"` / `"Truyện"` / `"Sách EPUB"`) above the list. Each row shows title, author, chapter count, and an `EPUB` badge for EPUB books. Selecting a row opens the matching Reader or EPUB Reader. If empty, show Add Book and local EPUB import prompts.
+3. Swipe a row on iPhone or open its context menu on Mac for Info or Delete. Info shows title, author, chapter count, and (for EPUB) optional cover and TOC summary.
+4. Delete asks for confirmation. If confirmed, remove only that book's folder and its own state (EPUB deletion never touches ZIP books, AI cache, or ZIP sessions) and refresh the list. If cancelled, leave the book unchanged.
 5. Delete failure → show "Cannot delete book", keep entry. No network needed.
 
 ## Rules (business rules, link to business-rules.md)

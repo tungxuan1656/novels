@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		E05000000000000000000001 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = E05000000000000000000003 /* ZIPFoundation */; };
+		E05000000000000000000002 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = E05000000000000000000004 /* SwiftSoup */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		E03100000000000000000001 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -60,6 +65,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E05000000000000000000001 /* ZIPFoundation in Frameworks */,
+				E05000000000000000000002 /* SwiftSoup in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -124,6 +131,10 @@
 				E2DB6181303C43F300D20F8F /* novels */,
 			);
 			name = novels;
+			packageProductDependencies = (
+				E05000000000000000000003 /* ZIPFoundation */,
+				E05000000000000000000004 /* SwiftSoup */,
+			);
 			productName = novels;
 			productReference = E2DB617F303C43F300D20F8F /* novels.app */;
 			productType = "com.apple.product-type.application";
@@ -156,6 +167,10 @@
 			);
 			mainGroup = E2DB6176303C43F300D20F8F;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				E05000000000000000000005 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
+				E05000000000000000000006 /* XCRemoteSwiftPackageReference "SwiftSoup" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E2DB6180303C43F300D20F8F /* Products */;
 			projectDirPath = "";
@@ -500,6 +515,38 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		E05000000000000000000005 /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.9.21;
+			};
+		};
+		E05000000000000000000006 /* XCRemoteSwiftPackageReference "SwiftSoup" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/scinfu/SwiftSoup.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E05000000000000000000003 /* ZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E05000000000000000000005 /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ZIPFoundation;
+		};
+		E05000000000000000000004 /* SwiftSoup */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E05000000000000000000006 /* XCRemoteSwiftPackageReference "SwiftSoup" */;
+			productName = SwiftSoup;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = E2DB6177303C43F300D20F8F /* Project object */;
 }

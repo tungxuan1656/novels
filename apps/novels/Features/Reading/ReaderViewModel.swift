@@ -192,10 +192,11 @@ final class ReaderViewModel {
         settingsStore.save()
     }
 
-    func onAppear(chapterOverride: Int? = nil) {
+    func onAppear(chapterOverride: Int? = nil, isRouteActive: Bool = true) {
         preservesProcessingForLog = false
         let local = settingsStore.session.flatMap { $0.bookId == bookId ? $0 : nil }
         chapterNumber = chapterOverride ?? local?.chapterNumber ?? chapterNumber
+        guard isRouteActive else { return }
         // A chapter supplied by iCloud is not a local edit. Do not persist it in the device session.
         settingsStore.session = ReadingSession(
             bookId: bookId,

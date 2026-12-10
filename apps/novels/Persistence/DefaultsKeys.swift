@@ -26,6 +26,8 @@ enum DefaultsKeys {
     static let audioSource = "AUDIO_SOURCE"
     static let audioAPIKey = "AUDIO_API_KEY"
     static let audioModel = "AUDIO_MODEL"
+    static let epubPositions = "EPUB_POSITIONS_V1"
+    static let epubReadingSession = "EPUB_READING_SESSION"
 
     static let allCurrent: [String] = [
         booksAPIURL,
@@ -51,6 +53,8 @@ enum DefaultsKeys {
         diagnosticsVerbose,
         audioSource,
         audioAPIKey,
-        audioModel
+        audioModel,
+        epubPositions,
+        epubReadingSession
     ]
 }

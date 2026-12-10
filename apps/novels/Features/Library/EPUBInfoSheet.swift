@@ -1,0 +1,146 @@
+import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+
+struct EPUBInfoSheet: View {
+    let book: EPUBBook
+    let coverURL: URL?
+    @Environment(\.dismiss) private var dismiss
+
+    private var entries: [EPUBFlatTOCEntry] {
+        EPUBContentsView.flattenedEntries(for: book)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.spacing16) {
+                    infoCard
+                    if !entries.isEmpty {
+                        tocCard
+                    }
+                }
+                .padding(DesignTokens.spacing16)
+            }
+            .background(DesignTokens.backgroundGrouped)
+            .navigationTitle("Thông tin sách")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.subheadline)
+                            .foregroundStyle(DesignTokens.muted)
+                    }
+                    .accessibilityLabel("Đóng")
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 360)
+        #endif
+    }
+
+    private var infoCard: some View {
+        HStack(alignment: .top, spacing: DesignTokens.spacing16) {
+            if let coverImage = loadCoverImage() {
+                coverImage
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 92, maxHeight: 136)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusSmall))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.radiusSmall)
+                            .stroke(DesignTokens.border, lineWidth: 1)
+                    )
+            }
+
+            VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
+                Text("EPUB")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(DesignTokens.accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(DesignTokens.accent.opacity(0.12), in: Capsule())
+
+                Text(book.title)
+                    .font(.title3)
+                    .bold()
+                    .foregroundStyle(DesignTokens.text)
+                    .lineLimit(3)
+
+                if let author = book.author, !author.isEmpty {
+                    Label(author, systemImage: "person")
+                        .font(.subheadline)
+                        .foregroundStyle(DesignTokens.muted)
+                }
+                Label("\(book.chapterCount) chương", systemImage: "list.number")
+                    .font(.subheadline)
+                    .foregroundStyle(DesignTokens.muted)
+                if let language = book.language, !language.isEmpty {
+                    Label(language.uppercased(), systemImage: "globe")
+                        .font(.footnote)
+                        .foregroundStyle(DesignTokens.muted)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(DesignTokens.spacing16)
+        .background(DesignTokens.surface)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusLarge))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.radiusLarge)
+                .stroke(DesignTokens.border, lineWidth: 1)
+        )
+    }
+
+    private var tocCard: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
+            Text("Mục lục")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DesignTokens.text)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text(entry.title)
+                                .font(entry.spineIndex == nil ? .footnote.weight(.semibold) : .body)
+                                .foregroundStyle(entry.spineIndex == nil ? DesignTokens.muted : DesignTokens.text)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.leading, CGFloat(min(entry.depth, 3)) * 12)
+                        .padding(.vertical, 10)
+                        if index < entries.count - 1 {
+                            Divider()
+                                .background(DesignTokens.border)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(DesignTokens.spacing16)
+        .background(DesignTokens.surface)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusLarge))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.radiusLarge)
+                .stroke(DesignTokens.border, lineWidth: 1)
+        )
+    }
+
+    private func loadCoverImage() -> Image? {
+        guard let coverURL else { return nil }
+        #if os(iOS)
+        guard let image = UIImage(contentsOfFile: coverURL.path) else { return nil }
+        return Image(uiImage: image)
+        #else
+        guard let image = NSImage(contentsOfFile: coverURL.path) else { return nil }
+        return Image(nsImage: image)
+        #endif
+    }
+}

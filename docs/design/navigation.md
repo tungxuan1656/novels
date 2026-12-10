@@ -10,8 +10,10 @@ Single stack, no tabs. Home Library is root. Reading can be first screen on resu
 [Startup] --> Home Library
 Home Library --> Add Book
 Home Library --> Reading (bookId)
+Home Library --> EPUB Reading (bookId)
 Home Library --> Settings
 Reading --> References
+EPUB Reading --> EPUB Contents (bookId)
 Reading --> Log (AI-processing timeline, in-session only)
 Log --> Cache Manager
 Reading --> Settings (via sheet shortcut)
@@ -27,7 +29,7 @@ References --select--> Reading
 
 Startup restores session and settings from local store. Show splash while fonts load.
 
-- If `onScreen = true` and `bookId` is valid → push Reading with that `bookId`, restore saved scroll offset after content loads.
+- If `onScreen = true` and `bookId` is valid → push Reading with that `bookId`, restore saved scroll offset after content loads. Otherwise if `EPUB_READING_SESSION.onScreen = true` and the EPUB exists → push EPUB Reading and restore its saved spine index and scroll progress. An external `.epub` "Open With" launch stays on Library and clears both `onScreen` flags.
 - If `onScreen = false` or no session → show Home Library.
 - Startup routing is local. On opening a book, Reader may consult iCloud without requiring a connection. Invalid or missing values use defaults.
 
@@ -36,9 +38,9 @@ Startup restores session and settings from local store. Show splash while fonts 
 Abstract stack:
 
 - Root: Home Library. Back at root exits app.
-- Push: Add Book, Reading, References, Settings, Cache Manager, Setting Editor, Log (diagnostic timeline from Reading).
-- Pop: header back or system back goes one level up. Mac destinations provide a visible toolbar Back button and support `Command-[`. Reader uses its own Back action for both and clears `onScreen`.
-- Reading disables swipe-back to avoid loss of position. Others allow it.
+- Push: Add Book, Reading, References, EPUB Reading, EPUB Contents, Settings, Cache Manager, Setting Editor, Log (diagnostic timeline from Reading).
+- Pop: header back or system back goes one level up. Mac destinations provide a visible toolbar Back button and support `Command-[`. Reading and EPUB Reading use their own Back action for both and clear `onScreen`.
+- Reading and EPUB Reading disable swipe-back to avoid loss of position. Others allow it.
 - The Reading settings sheet is not a route. On Mac, close it with “Đóng” or Escape. The gear closes it before pushing Settings; Back from Settings returns to its caller.
 - English learning is an item-driven Reader sheet, not a stack route. Google opens a nested browser sheet on iPhone or the default browser on Mac. Reader exit, backgrounding and content/mode/chapter changes dismiss learning and stop speech.
 

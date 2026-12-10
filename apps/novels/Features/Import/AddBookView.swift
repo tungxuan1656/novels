@@ -68,6 +68,12 @@ struct AddBookView: View {
             .task {
                 await viewModel.loadCatalog()
             }
+            .onChange(of: viewModel.importState) { _, newState in
+                router.isBlockingZIPImport = newState != .idle
+            }
+            .onDisappear {
+                router.isBlockingZIPImport = false
+            }
             .refreshable {
                 await viewModel.loadCatalog()
             }

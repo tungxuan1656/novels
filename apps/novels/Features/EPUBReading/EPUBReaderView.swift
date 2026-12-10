@@ -1,0 +1,295 @@
+import SwiftUI
+
+struct EPUBContentsSelection: Equatable, Sendable {
+    let id = UUID()
+    let spineIndex: Int
+    let fragment: String?
+}
+
+struct EPUBReaderView: View {
+    let bookId: String
+    let isActive: Bool
+    @Binding var selectedTarget: EPUBContentsSelection?
+    let onBack: () -> Void
+    let onContents: (Int) -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(ToastCenter.self) private var toast: ToastCenter?
+    @State private var viewModel: EPUBReaderViewModel
+    @State private var settingsStore: SettingsStore
+    @State private var showSheet = false
+    @State private var lastEdgeSwitch = Date.distantPast
+    @State private var hapticTrigger = 0
+
+    init(
+        bookId: String,
+        isActive: Bool,
+        selectedTarget: Binding<EPUBContentsSelection?>,
+        onBack: @escaping () -> Void,
+        onContents: @escaping (Int) -> Void,
+        repository: (any EPUBBookRepository)? = nil,
+        progressStore: EPUBProgressStore? = nil,
+        settingsStore: SettingsStore? = nil
+    ) {
+        self.bookId = bookId
+        self.isActive = isActive
+        _selectedTarget = selectedTarget
+        self.onBack = onBack
+        self.onContents = onContents
+        let store = settingsStore ?? .shared
+        _settingsStore = State(initialValue: store)
+        _viewModel = State(initialValue: EPUBReaderViewModel(
+            bookId: bookId,
+            repository: repository,
+            progressStore: progressStore,
+            settingsStore: store
+        ))
+    }
+
+    private var theme: ReadingTheme {
+        settingsStore.readingTheme
+    }
+
+    var body: some View {
+        GeometryReader { outer in
+            ZStack(alignment: .top) {
+                contentBody
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 10)
+                            .onEnded { value in
+                                handleEdgeSwipe(value: value, width: outer.size.width)
+                            }
+                    )
+
+                headerBar
+
+                if viewModel.book != nil {
+                    VStack {
+                        Spacer()
+                        bottomFloatingBar
+                    }
+                }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: hapticTrigger)
+        }
+        .background(theme.background)
+        .environment(\.colorScheme, theme.preferredColorScheme)
+        .navigationBarBackButtonHidden(true)
+        #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+        #endif
+            .interactiveDismissDisabled(true)
+            .sheet(isPresented: $showSheet) {
+                ReaderBottomSheet(
+                    settingsStore: settingsStore,
+                    viewModel: nil,
+                    onClose: { showSheet = false }
+                )
+                .presentationDetents([.height(420), .large])
+                .preferredColorScheme(theme.preferredColorScheme)
+            }
+            .onAppear {
+                viewModel.loadBookIfNeeded()
+                applyPendingContentsSelection()
+            }
+            .onChange(of: selectedTarget) { _, _ in
+                applyPendingContentsSelection()
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase != .active {
+                    viewModel.flushProgress()
+                }
+            }
+            .onDisappear {
+                viewModel.flushProgress()
+            }
+    }
+
+    @ViewBuilder
+    private var contentBody: some View {
+        if viewModel.isLoading {
+            VStack {
+                Spacer()
+                ProgressView()
+                Spacer()
+            }
+        } else if let error = viewModel.errorMessage {
+            VStack(spacing: DesignTokens.spacing12) {
+                Spacer()
+                Text(error)
+                    .font(.subheadline)
+                    .foregroundStyle(theme.textMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, DesignTokens.sidePadding)
+                Spacer()
+            }
+        } else if let book = viewModel.book, let archive = viewModel.archive {
+            EPUBWebView(
+                book: book,
+                archive: archive,
+                chapterURL: viewModel.currentChapterURL,
+                spineIndex: viewModel.spineIndex,
+                generation: viewModel.loadGeneration,
+                css: viewModel.currentCSS,
+                restoreProgress: viewModel.pendingRestoreProgress,
+                restoreFragment: viewModel.pendingRestoreFragment,
+                scrollToBottomTrigger: viewModel.scrollToBottomTrigger,
+                fragmentRequest: viewModel.scrollToFragmentRequest,
+                onReady: { generation in
+                    viewModel.handleBridgeReady(generation: generation)
+                },
+                onScroll: { generation, progress in
+                    viewModel.handleBridgeScroll(generation: generation, progress: progress)
+                },
+                onNavigateInternal: { targetIndex, fragment in
+                    viewModel.navigateTo(spineIndex: targetIndex, fragment: fragment)
+                }
+            )
+        }
+    }
+
+    private var headerBar: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("【\(viewModel.displayChapterCounter)】 \(viewModel.currentChapterTitle)")
+                    .font(DesignTokens.Typography.caption2)
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("epubChapterText")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 2)
+            .background(theme.headerBackground)
+
+            HStack {
+                ReaderIconButton(symbol: "chevron.left", theme: theme, iconSize: 13) {
+                    viewModel.flushProgress()
+                    onBack()
+                }
+                .keyboardShortcut(isActive ? KeyboardShortcut("[") : nil)
+                .accessibilityIdentifier("epubBackButton")
+                .accessibilityLabel("Quay lại Thư viện")
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    HStack(spacing: 2) {
+                        Button {
+                            viewModel.goPrev()
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(
+                                    viewModel.canGoPrev
+                                        ? theme.iconTint
+                                        : theme.iconTint.opacity(theme.disabledIconOpacity)
+                                )
+                                .frame(width: 22, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(!viewModel.canGoPrev)
+                        .accessibilityIdentifier("epubPrevButton")
+                        .accessibilityLabel("Chương trước")
+
+                        Button {
+                            viewModel.goNext()
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(
+                                    viewModel.canGoNext
+                                        ? theme.iconTint
+                                        : theme.iconTint.opacity(theme.disabledIconOpacity)
+                                )
+                                .frame(width: 22, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(!viewModel.canGoNext)
+                        .accessibilityIdentifier("epubNextButton")
+                        .accessibilityLabel("Chương sau")
+                    }
+                    .padding(.horizontal, 2)
+                    .frame(height: 28)
+                    .background(theme.chipBackground)
+                    .clipShape(Capsule())
+
+                    ReaderIconButton(symbol: "list.bullet", theme: theme) {
+                        viewModel.flushProgress()
+                        onContents(viewModel.spineIndex)
+                    }
+                    .disabled(viewModel.book == nil)
+                    .accessibilityIdentifier("epubTocButton")
+                    .accessibilityLabel("Mục lục")
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
+    private var bottomFloatingBar: some View {
+        HStack {
+            Spacer()
+            ReaderIconButton(symbol: "arrow.down", theme: theme, size: 24) {
+                viewModel.requestScrollToBottom()
+            }
+            .accessibilityIdentifier("epubToBottomButton")
+            .accessibilityLabel("Cuộn xuống cuối")
+            #if os(iOS)
+                .offset(y: 12)
+            #endif
+            Spacer()
+        }
+        .overlay(alignment: .trailing) {
+            ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 13) {
+                showSheet = true
+            }
+            .accessibilityIdentifier("epubTypographyButton")
+            .accessibilityLabel("Cài đặt phông chữ")
+        }
+        .padding(.horizontal, 16)
+        #if os(macOS)
+            .padding(.bottom, 12)
+        #else
+            .padding(.bottom, -6)
+        #endif
+    }
+
+    private func applyPendingContentsSelection() {
+        guard let selection = selectedTarget, viewModel.book != nil else { return }
+        selectedTarget = nil
+        viewModel.navigateTo(spineIndex: selection.spineIndex, fragment: selection.fragment)
+    }
+
+    private func handleEdgeSwipe(value: DragGesture.Value, width: CGFloat) {
+        let direction = EdgeSwipeDecision.decision(
+            startX: value.startLocation.x,
+            width: width,
+            dx: value.translation.width,
+            dy: value.translation.height
+        )
+        guard viewModel.book != nil, let direction else { return }
+        let now = Date()
+        guard EdgeSwipeDecision.isThrottleOk(now: now, lastSwitch: lastEdgeSwitch) else { return }
+        lastEdgeSwitch = now
+        // swiftlint:disable switch_case_alignment
+        switch direction {
+            case .prev:
+                if viewModel.canGoPrev {
+                    hapticTrigger += 1
+                    viewModel.goPrev()
+                } else {
+                    toast?.show("Đã là chương đầu", type: .info)
+                }
+            case .next:
+                if viewModel.canGoNext {
+                    hapticTrigger += 1
+                    viewModel.goNext()
+                } else {
+                    toast?.show("Đã là chương cuối", type: .info)
+                }
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+}

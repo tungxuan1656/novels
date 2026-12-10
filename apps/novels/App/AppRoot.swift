@@ -9,7 +9,12 @@ struct AppRoot: View {
     init() {
         let router = Router()
         _router = State(initialValue: router)
-        _libraryViewModel = State(initialValue: LibraryViewModel(toastCenter: router.toast))
+        _libraryViewModel = State(initialValue: LibraryViewModel(
+            repository: router.repository,
+            epubRepository: router.epubRepository,
+            epubProgressStore: router.epubProgressStore,
+            toastCenter: router.toast
+        ))
         _settingsStore = State(initialValue: SettingsStore.shared)
     }
 
@@ -36,11 +41,10 @@ struct AppRoot: View {
         .environment(router.toast)
         .environment(settingsStore)
         .toast(center: router.toast)
+        .onOpenURL { url in
+            handleOpenURL(url)
+        }
         .onChange(of: scenePhase) { _, newPhase in
-            // Seamless restore: flush the in-memory session to disk when leaving
-            // the foreground, so kill-after-background relaunches into the same
-            // book/chapter/offset. Save is idempotent; ReaderView also flushes
-            // its pending scroll offset on background and disappear.
             if newPhase == .background || newPhase == .inactive {
                 settingsStore.save()
             }
@@ -83,6 +87,21 @@ struct AppRoot: View {
                         .font(.subheadline)
                         .foregroundStyle(DesignTokens.muted)
                 }
+            case let .epubReading(bookId):
+                EPUBReaderView(
+                    bookId: bookId,
+                    isActive: router.path.last == .epubReading(bookId: bookId),
+                    selectedTarget: $router.epubContentsSelection,
+                    onBack: { router.popEPUBReading(bookId: bookId) },
+                    onContents: { currentIndex in
+                        router.push(.epubContents(bookId: bookId, currentSpineIndex: currentIndex))
+                    },
+                    repository: router.epubRepository,
+                    progressStore: router.epubProgressStore,
+                    settingsStore: settingsStore
+                )
+            case let .epubContents(bookId, currentSpineIndex):
+                epubContentsDestination(bookId: bookId, currentSpineIndex: currentSpineIndex)
             case let .addBook(id):
                 AddBookView(id: id, viewModel: makeImportViewModel())
             case .settings:
@@ -95,6 +114,40 @@ struct AppRoot: View {
                 LogScreen(bookId: bookId, initialFilter: initialFilter)
         }
         // swiftlint:enable switch_case_alignment
+    }
+
+    @ViewBuilder
+    private func epubContentsDestination(bookId: String, currentSpineIndex: Int) -> some View {
+        let route = Router.Route.epubContents(bookId: bookId, currentSpineIndex: currentSpineIndex)
+        if let book = try? router.epubRepository.book(slug: bookId) {
+            EPUBContentsView(
+                book: book,
+                currentSpineIndex: currentSpineIndex,
+                onSelect: { targetIndex, fragment in
+                    router.epubContentsSelection = EPUBContentsSelection(
+                        spineIndex: targetIndex,
+                        fragment: fragment
+                    )
+                },
+                onDismiss: { router.pop(ifTop: route) }
+            )
+        } else {
+            Text("Không tìm thấy sách")
+                .font(.subheadline)
+                .foregroundStyle(DesignTokens.muted)
+        }
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        guard url.isFileURL, url.pathExtension.lowercased() == "epub" else { return }
+        let busy = libraryViewModel.isImportBusy || libraryViewModel.hasActiveModal
+        guard router.handleExternalEPUBOpen(
+            isLibraryBusy: busy,
+            busyMessage: libraryViewModel.externalOpenBusyMessage
+        ) else { return }
+        Task {
+            await libraryViewModel.importEPUB(from: url)
+        }
     }
 
     private func makeImportViewModel() -> ImportViewModel {

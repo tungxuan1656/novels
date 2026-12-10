@@ -1,0 +1,51 @@
+import Foundation
+
+/// Prepares raw EPUB chapter XHTML/HTML for offline script-disabled WebKit rendering.
+/// Normalizes self-closing non-void XHTML tags and injects only viewport + theme `<style>` (never `<script>`).
+nonisolated enum EPUBHTMLPreparer {
+    private static let nonVoidSelfClosingPattern =
+        "<(a|div|span|p|section|article|blockquote|li|td|th|pre|code|b|i|em|strong|h[1-6])(\\b[^<>]*?)\\s*/>"
+
+    private static let metaRefreshPattern =
+        "<meta\\b[^>]*http-equiv\\s*=\\s*[\"']?refresh[\"']?[^>]*>"
+
+    static func prepareChapterHTML(_ rawData: Data, css: String) -> Data {
+        let decoded = EPUBParser.decodeText(rawData) ?? ""
+        var html = normalizeSelfClosingNonVoidTags(decoded)
+        html = stripMetaRefresh(html)
+
+        let headInjection = """
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+        <style id="novels-epub-theme">
+        \(css)
+        </style>
+        """
+
+        if let headClose = html.range(of: "</head>", options: .caseInsensitive) {
+            html.insert(contentsOf: "\n\(headInjection)\n", at: headClose.lowerBound)
+        } else if let bodyOpen = html.range(of: "<body", options: .caseInsensitive) {
+            html.insert(contentsOf: "<head>\(headInjection)</head>\n", at: bodyOpen.lowerBound)
+        } else {
+            html = "<!DOCTYPE html><html><head>\(headInjection)</head><body>\(html)</body></html>"
+        }
+        return Data(html.utf8)
+    }
+
+    static func normalizeSelfClosingNonVoidTags(_ input: String) -> String {
+        guard let regex = try? NSRegularExpression(
+            pattern: nonVoidSelfClosingPattern,
+            options: [.caseInsensitive]
+        ) else { return input }
+        let range = NSRange(input.startIndex..., in: input)
+        return regex.stringByReplacingMatches(in: input, options: [], range: range, withTemplate: "<$1$2></$1>")
+    }
+
+    private static func stripMetaRefresh(_ input: String) -> String {
+        guard let regex = try? NSRegularExpression(
+            pattern: metaRefreshPattern,
+            options: [.caseInsensitive]
+        ) else { return input }
+        let range = NSRange(input.startIndex..., in: input)
+        return regex.stringByReplacingMatches(in: input, options: [], range: range, withTemplate: "")
+    }
+}

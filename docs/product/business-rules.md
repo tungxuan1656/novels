@@ -6,8 +6,8 @@
 
 | Rule ID | Rule | Applies to | Exception |
 |---|---|---|---|
-| BR-01 | Reading works offline after import. Opening and navigating chapters needs no network. | Reader, Library | Import needs network. Offline does not refresh catalog. |
-| BR-02 | If import succeeds, delete the ZIP package. Never keep the ZIP after success. | Import | If any step fails, do not list a partial book. |
+| BR-01 | Reading works offline after import. Opening and navigating chapters needs no network. | Reader, EPUB Reader, Library | Catalog ZIP import needs network; local EPUB import works offline. Offline does not refresh catalog. |
+| BR-02 | If Catalog ZIP import succeeds, delete the downloaded temp ZIP package. Never keep the temp ZIP after success. | Catalog ZIP Import | If any step fails, do not list a partial book. Local user `.epub` files are copied into app storage and the original external file is never deleted. |
 | BR-03 | AI processing uses the independent mode-specific prompt setting configured by the user as system prompt (defaulting to natural Vietnamese translation with honorifics). The AI operation (translating, summarizing, rewriting) is dictated directly by this prompt. | AI `rewrite` / `bilingual` | Bilingual also enforces immutable pair/ID protocol. |
 | BR-04 | Preserve content integrity according to the system prompt. Do not hallucinate or drop key information unless instructed by the prompt. | AI `rewrite` | None. |
 | BR-05 | AI Rewrite mode checks cache for `bookId + chapterNumber + "rewrite"`. If cached, render immediately; if miss, process via AI service with `AI_PROMPT`. | AI `rewrite` | None. |
