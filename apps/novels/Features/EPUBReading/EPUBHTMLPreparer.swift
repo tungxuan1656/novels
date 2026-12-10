@@ -1,12 +1,13 @@
 import Foundation
 
 /// Prepares raw EPUB chapter XHTML/HTML for offline script-disabled WebKit rendering.
-/// Normalizes self-closing non-void XHTML tags, strips `<base>` and `<meta http-equiv="refresh">`,
-/// and injects only viewport + theme `<style>` (never `<script>`). Outbound network blocking
-/// (including `dns-prefetch`/`preconnect`) is enforced by WebKit's `WKContentRuleList` + CSP.
+/// Normalizes self-closing non-void XHTML tags (including HTML5 RCDATA/RAWTEXT tags like `<title/>`),
+/// strips `<base>`, `<meta http-equiv="refresh">`, and `<link>` network hints (`dns-prefetch`, `preconnect`,
+/// `prefetch`, `prerender`), and injects only viewport + theme `<style>` (never `<script>`).
 nonisolated enum EPUBHTMLPreparer {
     private static let nonVoidSelfClosingPattern =
-        "<(a|div|span|p|section|article|blockquote|li|td|th|pre|code|b|i|em|strong|h[1-6])(\\b[^<>]*?)\\s*/>"
+        "<(a|div|span|p|section|article|blockquote|li|td|th|pre|code|b|i|em|strong|h[1-6]"
+            + "|title|style|script|textarea|iframe)(\\b[^<>]*?)\\s*/>"
 
     private static let quotedAttrs = "(?:\"[^\"]*\"|'[^']*'|[^>\"'])*"
 
@@ -16,11 +17,16 @@ nonisolated enum EPUBHTMLPreparer {
     private static let baseTagPattern =
         "<base\\b\(quotedAttrs)>"
 
+    private static let networkHintLinkPattern =
+        "<link\\b\(quotedAttrs)rel\\s*=\\s*[\"']?[^\"'>]*(?:dns-prefetch|preconnect|prefetch|prerender)"
+            + "[^\"'>]*[\"']?\(quotedAttrs)>"
+
     static func prepareChapterHTML(_ rawData: Data, css: String) -> Data {
         let decoded = EPUBParser.decodeText(rawData) ?? ""
         var html = normalizeSelfClosingNonVoidTags(decoded)
         html = stripPattern(metaRefreshPattern, from: html)
         html = stripPattern(baseTagPattern, from: html)
+        html = stripPattern(networkHintLinkPattern, from: html)
 
         let headInjection = """
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">

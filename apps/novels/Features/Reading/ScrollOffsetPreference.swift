@@ -117,7 +117,7 @@ enum ReaderFontMapper {
             case "Google Sans", "GoogleSans": return "GoogleSans-Regular"
             case "Inter": return "Inter-Regular"
             case "Lora": return "Lora-Regular"
-            case "Merriweather": return "Merriweather24pt-Regular"
+            case "Merriweather": return "Merriweather-Regular"
             case "Noto Sans", "NotoSans": return "NotoSans-Regular"
             case "Noto Serif", "NotoSerif": return "NotoSerif-Regular"
             default: return displayName

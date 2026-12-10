@@ -66,12 +66,14 @@ final class LibraryViewModel {
     var showEPUBInfo = false
     var showDeleteEPUBConfirm: EPUBBook?
     var isFileImporterPresented = false
+    var isOverwriteAlertPresented = false
     var epubImportPhase: EPUBImportPhase = .idle
     var zipLoadFailed = false
     var epubLoadFailed = false
 
     private var hasLoaded = false
     private var loadGeneration = 0
+    private var pendingImportRequestId: UUID?
     private let repository: BookRepository
     private let epubRepository: any EPUBBookRepository
     private let epubProgressStore: EPUBProgressStore
@@ -333,7 +335,9 @@ extension LibraryViewModel {
                 stageTask.cancel()
             }
             if staged.existingDestination != .none {
+                pendingImportRequestId = requestId
                 epubImportPhase = .awaitingOverwrite(staged)
+                isOverwriteAlertPresented = true
                 return
             }
             epubImportPhase = .committing
@@ -372,28 +376,66 @@ extension LibraryViewModel {
     }
 
     func confirmOverwriteEPUB() {
+        isOverwriteAlertPresented = false
         guard case let .awaitingOverwrite(staged) = epubImportPhase else { return }
+        let requestId = pendingImportRequestId ?? UUID()
+        pendingImportRequestId = nil
         epubImportPhase = .committing
         do {
             try epubRepository.commitImport(staged)
             epubProgressStore.removePosition(bookId: staged.book.id)
             epubImportPhase = .idle
+            Task {
+                await logEPUBEvent(
+                    requestId: requestId,
+                    bookId: staged.book.id,
+                    event: "epub.import.success",
+                    detail: "overwrite chapters=\(staged.book.chapterCount)"
+                )
+            }
             toast.show("Đã cập nhật sách EPUB", type: .success)
             invalidate()
             Task { await load() }
         } catch let error as EPUBError {
             epubImportPhase = .idle
+            Task {
+                await logEPUBEvent(
+                    requestId: requestId,
+                    bookId: staged.book.id,
+                    event: "epub.import.fail",
+                    detail: "overwrite code=\(error.diagnosticCode)"
+                )
+            }
             toast.show(error.userMessage, type: .error)
         } catch {
             epubImportPhase = .idle
+            Task {
+                await logEPUBEvent(
+                    requestId: requestId,
+                    bookId: staged.book.id,
+                    event: "epub.import.fail",
+                    detail: "overwrite code=\(Self.safeErrorCode(error))"
+                )
+            }
             toast.show(EPUBError.saveFailed.userMessage, type: .error)
         }
     }
 
     func cancelOverwriteEPUB() {
+        isOverwriteAlertPresented = false
         guard case let .awaitingOverwrite(staged) = epubImportPhase else { return }
+        let requestId = pendingImportRequestId ?? UUID()
+        pendingImportRequestId = nil
         epubImportPhase = .idle
         epubRepository.discardImport(staged)
+        Task {
+            await logEPUBEvent(
+                requestId: requestId,
+                bookId: staged.book.id,
+                event: "epub.import.cancel",
+                detail: "overwrite"
+            )
+        }
     }
 
     private func clearProcessedCache(bookId: String) {

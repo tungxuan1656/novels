@@ -207,6 +207,24 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
                 sourceURL.stopAccessingSecurityScopedResource()
             }
         }
+        var coordinatorError: NSError?
+        var copyError: Error?
+        NSFileCoordinator().coordinate(readingItemAt: sourceURL, options: [], error: &coordinatorError) { coordinated in
+            do {
+                try copyCoordinatedFile(from: coordinated, to: destinationURL)
+            } catch {
+                copyError = error
+            }
+        }
+        if let copyError {
+            throw copyError
+        }
+        if coordinatorError != nil {
+            throw EPUBError.fileNotAccessible
+        }
+    }
+
+    private func copyCoordinatedFile(from sourceURL: URL, to destinationURL: URL) throws {
         if let attrs = try? fileManager.attributesOfItem(atPath: sourceURL.path),
            let size = attrs[.size] as? NSNumber,
            size.uint64Value > maxSourceBytes

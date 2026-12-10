@@ -118,24 +118,23 @@ struct LibraryView: View {
             )
             .alert(
                 "Ghi đè sách?",
-                isPresented: Binding(
-                    get: { viewModel.pendingOverwrite != nil },
-                    set: {
-                        if !$0 {
-                            viewModel.cancelOverwriteEPUB()
-                        }
-                    }
-                ),
-                actions: {
+                isPresented: $viewModel.isOverwriteAlertPresented,
+                presenting: viewModel.pendingOverwrite,
+                actions: { _ in
                     Button("Ghi đè", role: .destructive) { viewModel.confirmOverwriteEPUB() }
                     Button("Hủy", role: .cancel) { viewModel.cancelOverwriteEPUB() }
                 },
-                message: {
-                    if let staged = viewModel.pendingOverwrite {
-                        Text(overwriteMessage(for: staged))
-                    }
+                message: { staged in
+                    Text(overwriteMessage(for: staged))
                 }
             )
+            .onChange(of: viewModel.isOverwriteAlertPresented) { _, isPresented in
+                if !isPresented {
+                    Task { @MainActor in
+                        viewModel.cancelOverwriteEPUB()
+                    }
+                }
+            }
             .task {
                 await viewModel.load()
             }

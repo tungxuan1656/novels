@@ -245,8 +245,10 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: pending.stagingDirectory.path))
         XCTAssertEqual(try epubRepo.book(slug: pending.book.id)?.author, "A")
 
-        // Re-import and confirm overwrite updates cleanly
+        // Re-import and simulate SwiftUI setting isOverwriteAlertPresented = false before confirm button runs
         await vm.importEPUB(from: epub2)
+        XCTAssertTrue(vm.isOverwriteAlertPresented)
+        vm.isOverwriteAlertPresented = false
         vm.confirmOverwriteEPUB()
         XCTAssertEqual(try epubRepo.book(slug: pending.book.id)?.author, "B")
     }

@@ -265,8 +265,14 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         guard policy.shouldInitializeBridge(for: navID, currentGeneration: currentGeneration) else {
             return
         }
+        let applyStylePrefix: String
+        if let encodedCSS = jsonStringLiteral(lastAppliedCSS) {
+            applyStylePrefix = "window.__novelsBridge && window.__novelsBridge.applyStyle(\(encodedCSS));"
+        } else {
+            applyStylePrefix = ""
+        }
         let fragLiteral = pendingRestoreFragment.flatMap(jsonStringLiteral) ?? "null"
-        let script = "window.__novelsBridge && window.__novelsBridge.init(\(currentGeneration), \(pendingRestoreProgress), \(fragLiteral));"
+        let script = "\(applyStylePrefix) window.__novelsBridge && window.__novelsBridge.init(\(currentGeneration), \(pendingRestoreProgress), \(fragLiteral));"
         webView.evaluateJavaScript(script, in: nil, in: epubBridgeWorld) { _ in }
     }
 

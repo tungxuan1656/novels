@@ -116,7 +116,7 @@ let epubBridgeUserScript = """
       if (table.parentElement && table.parentElement.classList.contains('novels-table-wrap')) {
         continue;
       }
-      if (table.closest('table') !== table) {
+      if (table.parentElement && table.parentElement.closest('table')) {
         continue;
       }
       const wrapper = document.createElement('div');

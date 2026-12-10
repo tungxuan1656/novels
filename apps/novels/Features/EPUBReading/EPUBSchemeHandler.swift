@@ -222,6 +222,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             return .failure(URLError(.fileDoesNotExist))
         }
         let fileName = resolved.path
+        guard EPUBThemeCSS.allowedFontFileNames.contains(fileName) else {
+            return .failure(URLError(.fileDoesNotExist))
+        }
         let nsName = fileName as NSString
         let resourceName = nsName.deletingPathExtension
         let ext = nsName.pathExtension

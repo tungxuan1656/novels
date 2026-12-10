@@ -18,8 +18,10 @@ struct EPUBReaderView: View {
     @State private var viewModel: EPUBReaderViewModel
     @State private var settingsStore: SettingsStore
     @State private var showSheet = false
+    #if os(iOS)
     @State private var lastEdgeSwitch = Date.distantPast
     @State private var hapticTrigger = 0
+    #endif
 
     init(
         bookId: String,
@@ -55,12 +57,14 @@ struct EPUBReaderView: View {
             ZStack(alignment: .top) {
                 contentBody
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #if os(iOS)
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 10)
                             .onEnded { value in
                                 handleEdgeSwipe(value: value, width: outer.size.width)
                             }
                     )
+                #endif
 
                 headerBar
 
@@ -71,7 +75,9 @@ struct EPUBReaderView: View {
                     }
                 }
             }
+            #if os(iOS)
             .sensoryFeedback(.impact(weight: .light), trigger: hapticTrigger)
+            #endif
         }
         .background(theme.background)
         .environment(\.colorScheme, theme.preferredColorScheme)
@@ -276,14 +282,17 @@ struct EPUBReaderView: View {
             .padding(.bottom, -6)
         #endif
     }
+}
 
-    private func applyPendingContentsSelection() {
+private extension EPUBReaderView {
+    func applyPendingContentsSelection() {
         guard let selection = selectedTarget, viewModel.book != nil else { return }
         selectedTarget = nil
         viewModel.navigateTo(spineIndex: selection.spineIndex, fragment: selection.fragment)
     }
 
-    private func handleEdgeSwipe(value: DragGesture.Value, width: CGFloat) {
+    #if os(iOS)
+    func handleEdgeSwipe(value: DragGesture.Value, width: CGFloat) {
         let direction = EdgeSwipeDecision.decision(
             startX: value.startLocation.x,
             width: width,
@@ -291,6 +300,11 @@ struct EPUBReaderView: View {
             dy: value.translation.height
         )
         guard viewModel.book != nil, let direction else { return }
+        let edgeInset: CGFloat = 44
+        let isNearEdge = direction == .prev
+            ? value.startLocation.x <= edgeInset
+            : value.startLocation.x >= width - edgeInset
+        guard isNearEdge else { return }
         let now = Date()
         guard EdgeSwipeDecision.isThrottleOk(now: now, lastSwitch: lastEdgeSwitch) else { return }
         lastEdgeSwitch = now
@@ -313,4 +327,5 @@ struct EPUBReaderView: View {
         }
         // swiftlint:enable switch_case_alignment
     }
+    #endif
 }
