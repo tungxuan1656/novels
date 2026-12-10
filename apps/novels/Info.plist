@@ -6,14 +6,25 @@
 	<array>
 		<string>com.tungxuan.novels.ai-prefetch.*</string>
 	</array>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>processing</string>
-	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Truyện</string>
+	<string>Sách</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>EPUB Book</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.idpf.epub-container</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -30,6 +41,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>MinimumOSVersion</key>
 	<string>$(IPHONEOS_DEPLOYMENT_TARGET)</string>
 	<key>NSAppTransportSecurity</key>
@@ -39,23 +52,22 @@
 	</dict>
 	<key>UIAppFonts</key>
 	<array>
-		<string>BeVietnamPro.ttf</string>
-		<string>GoogleSans.ttf</string>
-		<string>Inter.ttf</string>
-		<string>Lato.ttf</string>
-		<string>Lora.ttf</string>
-		<string>Merriweather.ttf</string>
-		<string>Montserrat.ttf</string>
-		<string>MontserratAlternates.ttf</string>
-		<string>NotoSans.ttf</string>
-		<string>NotoSerif.ttf</string>
-		<string>OpenSans.ttf</string>
-		<string>PTSans.ttf</string>
-		<string>PTSerif.ttf</string>
-		<string>Raleway.ttf</string>
-		<string>Roboto.ttf</string>
-		<string>SpaceMono.ttf</string>
-		<string>WorkSans.ttf</string>
+		<string>BeVietnamPro-Regular.ttf</string>
+		<string>BeVietnamPro-Italic.ttf</string>
+		<string>BeVietnamPro-Bold.ttf</string>
+		<string>BeVietnamPro-BoldItalic.ttf</string>
+		<string>GoogleSans-Variable.ttf</string>
+		<string>GoogleSans-Italic-Variable.ttf</string>
+		<string>Inter-Variable.ttf</string>
+		<string>Inter-Italic-Variable.ttf</string>
+		<string>Lora-Variable.ttf</string>
+		<string>Lora-Italic-Variable.ttf</string>
+		<string>Merriweather-Variable.ttf</string>
+		<string>Merriweather-Italic-Variable.ttf</string>
+		<string>NotoSans-Variable.ttf</string>
+		<string>NotoSans-Italic-Variable.ttf</string>
+		<string>NotoSerif-Variable.ttf</string>
+		<string>NotoSerif-Italic-Variable.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
@@ -66,6 +78,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

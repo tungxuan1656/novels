@@ -7,6 +7,8 @@
 | Boundary | Store | Root / file | API |
 |---|---|---|---|
 | Local Book Repository | File system — `Codable` + `FileManager` | `Application Support/novels/books/<resolved Book.id slug>/` with `book.json` + `chapters/chapter-N.html` | `Foundation.FileManager` + `FileManager.unzipItem` (tolerant hygiene + wrapper flatten + data-descriptor, strict security invariants preserved) |
+| Local EPUB Repository | File system — `Codable` + `FileManager` + `ZIPFoundation` + `SwiftSoup` | `Application Support/novels/epubs/<resolved slug>/` with `book.epub` + `metadata.json` + optional `cover.<ext>` | `FileEPUBRepository` + offline `WKWebView` / `WKURLSchemeHandler`; see [EPUB ADR](../decisions/epub-reader.md) |
+| EPUB Reading Progress | `UserDefaults` | `EPUB_POSITIONS_V1` (revision-bound by `importId`) + `EPUB_READING_SESSION` | `EPUBProgressStore` (local-only in v1) |
 | ProcessedChapter cache (single) | SQLite via system `libsqlite3` (no Swift package) | `Application Support/novels/cache/processed_chapters.sqlite` | `SQLite3` behind internal protocol; rendering is native `SwiftUI.Text` (no WebKit) |
 | Settings / Session / Typography | `UserDefaults` wrapped by `@Observable` | Current keys only; `AI_API_KEY` and custom JSON stored as normal settings (no Keychain) | `Foundation.UserDefaults` + `Observation.@Observable` |
 | Reading progress | `UserDefaults` | `readingProgress.v1`: per-slug checkpoint, origin, and pending upload state | `ReadingProgressStore`; see [sync decision](../decisions/reading-progress-sync.md) |
@@ -53,7 +55,7 @@ CREATE INDEX IF NOT EXISTS idx_processed_chapters_book ON processed_chapters(boo
 ## 3. Persistent Settings Store (plus Session & Typography)
 
 - **Store:** `UserDefaults` via `@Observable` wrapper (see `../decisions/local-persistence.md`). No `Keychain`, no `SwiftData`/`Core Data`.
-- **Keys (current only):** `BOOKS_API_URL`, `OPENAI_API_URL`, `OPENAI_MODEL`, `AI_CUSTOM_HEADERS`, `AI_EXTRA_BODY`, `AI_PROVIDER`, `AI_API_KEY`, `AI_THINKING_EFFORT`, `AI_PROMPT`, `AI_BILINGUAL_PROMPT`, `AI_MIN_CHUNK_SIZE`, `PREFETCH_COUNT`, plus `font`, `fontSize`, `lineHeight` and `ReadingSession { bookId: slug, onScreen, offset, chapterNumber }`. See `settings-schema.md`.
+- **Keys (current only):** `BOOKS_API_URL`, `OPENAI_API_URL`, `OPENAI_MODEL`, `AI_CUSTOM_HEADERS`, `AI_EXTRA_BODY`, `AI_PROVIDER`, `AI_API_KEY`, `AI_THINKING_EFFORT`, `AI_PROMPT`, `AI_BILINGUAL_PROMPT`, `AI_MIN_CHUNK_SIZE`, `PREFETCH_COUNT`, `EPUB_POSITIONS_V1`, `EPUB_READING_SESSION`, plus `font`, `fontSize`, `lineHeight` and `ReadingSession { bookId: slug, onScreen, offset, chapterNumber }`. See `settings-schema.md`.
 - **Sanitize:** on launch offline — missing/invalid → defaults; unknown/legacy keys → ignored (no migration); `AI_CUSTOM_HEADERS`/`AI_EXTRA_BODY` invalid JSON → treated as empty, stored verbatim otherwise. See `../../docs/product/business-rules.md` BR-12.
 
 ## Dependencies

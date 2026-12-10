@@ -7,6 +7,10 @@ Use descriptive task slugs for new approved work; do not continue the legacy num
 
 - [Native macOS and iCloud reading progress](task-macos-reading-sync.md).
 
+## EPUB Reader
+
+- [Dedicated local EPUB reader](task-epub-reader.md).
+
 ## Bilingual Reading
 
 - [Validated processing](task-bilingual-processing.md).

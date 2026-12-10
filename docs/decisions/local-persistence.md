@@ -8,6 +8,10 @@
 
 The original context below used iOS 26+. The accepted deployment floor is now iOS 26.0+; see [ios-scope.md](./ios-scope.md). Persistence choices remain unchanged, including the masked `AI_API_KEY` added alongside custom JSON settings; see [settings schema](../contracts/settings-schema.md). The ATS statement below is imprecise: the current exception covers localhost and its subdomains on any port, not only port 8317.
 
+## Current Scope Note — Dedicated EPUB Reader
+
+See [epub-reader.md](./epub-reader.md): local EPUB books add `weichsel/ZIPFoundation` and `scinfu/SwiftSoup` via SwiftPM, store intact `.epub` archives separately under `Application Support/novels/epubs/<slug>/`, and render offline via a script-disabled `WKWebView` + `WKURLSchemeHandler`. ZIP novel storage, SQLite AI cache, settings, and the plain-text `ReaderView` remain unchanged.
+
 ## Context
 
 Physical persistence was open (`SwiftData` / `UserDefaults` / `FileManager` / `Core Data` / `SQLite` etc.). Product needs an offline-first native iOS 26+ stack without React Native packages, data/settings/cache migration, extra Swift packages, or platform schedulers. Settings already include `AI_CUSTOM_HEADERS` as user-entered JSON that must remain usable without a special credential store.

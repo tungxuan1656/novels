@@ -342,7 +342,7 @@ struct ReaderView: View {
         var savedChapter: Int?
         if !hasOpened, !selectedChapter {
             let saved = await ReadingProgressStore.shared.progressOnOpen(bookId: bookId)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, router.path.contains(.reading(bookId: bookId)) else { return }
             if let saved {
                 savedChapter = prepareSavedProgress(saved.progress, isLocal: saved.isLocal)
             }
@@ -351,7 +351,10 @@ struct ReaderView: View {
         hasOpened = true
         let disappearingChapter = viewModel.lastVisibleChapter
         let disappearingMode = viewModel.lastVisibleMode
-        viewModel.onAppear(chapterOverride: chapterOverride)
+        viewModel.onAppear(
+            chapterOverride: chapterOverride,
+            isRouteActive: router.path.contains(.reading(bookId: bookId))
+        )
         let source: LoadSource = disappearingChapter == viewModel.chapterNumber && disappearingMode == viewModel.aiMode
             ? .returnFromLog : .chapterChange
         await viewModel.load(source: source)

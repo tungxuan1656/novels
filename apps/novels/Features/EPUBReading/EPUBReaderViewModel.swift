@@ -1,0 +1,251 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class EPUBReaderViewModel {
+    let bookId: String
+    private let repository: any EPUBBookRepository
+    private let progressStore: EPUBProgressStore
+    private let settingsStore: SettingsStore
+    private let isMac: Bool
+
+    var book: EPUBBook?
+    var archive: EPUBArchive?
+    var spineIndex = 0
+    var loadGeneration = 0
+    var isRestoring = true
+    var pendingRestoreProgress: Double = 0
+    var pendingRestoreFragment: String?
+    var scrollToBottomTrigger = 0
+    var scrollToFragmentRequest: (id: UUID, fragment: String)?
+    var isLoading = true
+    var errorMessage: String?
+    var chapterLoadError: String?
+
+    private var latestScrollProgress: Double = 0
+    private var hasReceivedScrollForCurrentLoad = false
+    private var debounceTask: Task<Void, Never>?
+
+    init(
+        bookId: String,
+        repository: (any EPUBBookRepository)? = nil,
+        progressStore: EPUBProgressStore? = nil,
+        settingsStore: SettingsStore? = nil,
+        isMac: Bool? = nil
+    ) {
+        self.bookId = bookId
+        self.repository = repository ?? FileEPUBRepository()
+        self.progressStore = progressStore ?? .shared
+        self.settingsStore = settingsStore ?? .shared
+        #if os(macOS)
+        self.isMac = isMac ?? true
+        #else
+        self.isMac = isMac ?? false
+        #endif
+    }
+
+    var currentCSS: String {
+        EPUBThemeCSS.build(
+            theme: settingsStore.readingTheme,
+            typography: settingsStore.typography,
+            isMac: isMac
+        )
+    }
+
+    var currentChapterURL: URL? {
+        guard let book, book.spine.indices.contains(spineIndex) else { return nil }
+        let encoded = EPUBPathResolver.encodeArchivePathForScheme(book.spine[spineIndex].href)
+        return URL(string: "\(EPUBSchemeHandler.scheme)://book/\(encoded)")
+    }
+
+    var currentChapterTitle: String {
+        guard let book, book.spine.indices.contains(spineIndex) else { return "" }
+        if let title = book.spine[spineIndex].title, !title.isEmpty {
+            return title
+        }
+        return book.title
+    }
+
+    var displayChapterCounter: String {
+        guard let book else { return "" }
+        let linear = book.linearSpineIndices
+        if let linearPos = linear.firstIndex(of: spineIndex) {
+            return "\(linearPos + 1)/\(linear.count)"
+        }
+        return "\(spineIndex + 1)/\(book.spine.count)"
+    }
+
+    var canGoPrev: Bool {
+        previousLinearSpineIndex() != nil
+    }
+
+    var canGoNext: Bool {
+        nextLinearSpineIndex() != nil
+    }
+
+    func loadBookIfNeeded() {
+        guard book == nil else { return }
+        isLoading = true
+        errorMessage = nil
+        do {
+            guard let loaded = try repository.book(slug: bookId) else {
+                errorMessage = EPUBError.bookNotFound(slug: bookId).userMessage
+                isLoading = false
+                return
+            }
+            let epubURL = try repository.archiveURL(slug: bookId)
+            let openedArchive = try EPUBArchive(url: epubURL)
+            book = loaded
+            archive = openedArchive
+
+            let initialIndex: Int
+            let initialProgress: Double
+            if let saved = progressStore.position(for: loaded) {
+                initialIndex = saved.spineIndex
+                initialProgress = saved.scrollProgress
+            } else {
+                initialIndex = loaded.linearSpineIndices.first ?? 0
+                initialProgress = 0
+            }
+            beginDocumentLoad(
+                spineIndex: initialIndex,
+                restoreProgress: initialProgress,
+                restoreFragment: nil
+            )
+            isLoading = false
+        } catch let epubError as EPUBError {
+            errorMessage = epubError.userMessage
+            isLoading = false
+        } catch {
+            errorMessage = EPUBError.invalidArchive.userMessage
+            isLoading = false
+        }
+    }
+
+    func goPrev() {
+        guard let target = previousLinearSpineIndex() else { return }
+        navigateTo(spineIndex: target, fragment: nil)
+    }
+
+    func goNext() {
+        guard let target = nextLinearSpineIndex() else { return }
+        navigateTo(spineIndex: target, fragment: nil)
+    }
+
+    func navigateTo(spineIndex target: Int, fragment: String?) {
+        guard let book, book.spine.indices.contains(target) else { return }
+        if target == spineIndex {
+            if let fragment, !fragment.isEmpty {
+                scrollToFragmentRequest = (UUID(), fragment)
+            }
+            return
+        }
+        flushProgress()
+        beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: fragment)
+    }
+
+    func requestScrollToBottom() {
+        scrollToBottomTrigger += 1
+    }
+
+    func handleBridgeReady(generation: Int, progress: Double? = nil) {
+        guard generation == loadGeneration else { return }
+        chapterLoadError = nil
+        isRestoring = false
+        pendingRestoreFragment = nil
+        if let progress {
+            latestScrollProgress = min(max(0, progress), 1)
+        }
+        if let book {
+            progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
+        }
+    }
+
+    func handleChapterLoadFailure(generation: Int, message: String) {
+        guard generation == loadGeneration else { return }
+        chapterLoadError = message
+    }
+
+    func retryCurrentChapter() {
+        guard book != nil else { return }
+        beginDocumentLoad(
+            spineIndex: spineIndex,
+            restoreProgress: latestScrollProgress,
+            restoreFragment: pendingRestoreFragment
+        )
+    }
+
+    func handleBridgeScroll(generation: Int, progress: Double) {
+        guard generation == loadGeneration, !isRestoring else { return }
+        let clamped = min(max(0, progress), 1)
+        latestScrollProgress = clamped
+        hasReceivedScrollForCurrentLoad = true
+        scheduleDebouncedSave()
+    }
+
+    /// Synchronously flushes the last scroll progress received from WebKit without changing `loadGeneration`.
+    func flushProgress() {
+        debounceTask?.cancel()
+        debounceTask = nil
+        guard let book, !isRestoring, hasReceivedScrollForCurrentLoad else { return }
+        progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
+    }
+
+    // MARK: - Private
+
+    private func beginDocumentLoad(
+        spineIndex target: Int,
+        restoreProgress: Double,
+        restoreFragment: String?
+    ) {
+        debounceTask?.cancel()
+        debounceTask = nil
+        chapterLoadError = nil
+        spineIndex = target
+        loadGeneration += 1
+        isRestoring = true
+        pendingRestoreProgress = min(max(0, restoreProgress), 1)
+        pendingRestoreFragment = restoreFragment
+        latestScrollProgress = pendingRestoreProgress
+        hasReceivedScrollForCurrentLoad = false
+    }
+
+    private func scheduleDebouncedSave() {
+        debounceTask?.cancel()
+        let capturedGeneration = loadGeneration
+        let capturedIndex = spineIndex
+        let capturedProgress = latestScrollProgress
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self else { return }
+            guard self.loadGeneration == capturedGeneration,
+                  self.spineIndex == capturedIndex,
+                  let book = self.book
+            else { return }
+            self.progressStore.savePosition(
+                book: book,
+                spineIndex: capturedIndex,
+                scrollProgress: capturedProgress
+            )
+        }
+    }
+
+    private func previousLinearSpineIndex() -> Int? {
+        guard let book else { return nil }
+        let linear = book.linearSpineIndices
+        if let pos = linear.firstIndex(of: spineIndex) {
+            return pos > 0 ? linear[pos - 1] : nil
+        }
+        return linear.last(where: { $0 < spineIndex })
+    }
+
+    private func nextLinearSpineIndex() -> Int? {
+        guard let book else { return nil }
+        let linear = book.linearSpineIndices
+        if let pos = linear.firstIndex(of: spineIndex) {
+            return pos + 1 < linear.count ? linear[pos + 1] : nil
+        }
+        return linear.first(where: { $0 > spineIndex })
+    }
+}

@@ -29,6 +29,7 @@ xcuserdata/
 # SwiftPM
 .swiftpm/
 Package.resolved
+!apps/novels.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 # CodeGraph cache (generated)
 .codegraph/
@@ -42,3 +43,4 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots
 fastlane/test_output
+examples/*

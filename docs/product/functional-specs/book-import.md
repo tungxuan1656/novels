@@ -1,8 +1,15 @@
 # Book Import
 
-> Discovers books from the remote book catalog and imports the selected ZIP package into the local book repository for offline reading.
+> Discovers ZIP novels from the remote book catalog and imports local `.epub` books from Files/Finder or system "Open With" into separate local repositories for offline reading.
 
-## Flow (ordered steps actor / system)
+## Local EPUB Import Flow
+
+1. Actor opens the Library `+` menu → `"Nhập tệp EPUB..."` (`.fileImporter`) or opens a `.epub` file via system "Open With" (`.onOpenURL`).
+2. System blocks concurrent imports/modals (and refuses to interrupt an active Catalog ZIP import), copies the source `.epub` read-only into same-volume staging (enforcing 100 MB, 5,000-entry, CRC, path-traversal, and fail-closed DRM checks), and parses OPF/spine/TOC metadata.
+3. If no EPUB with the same slug exists, system commits immediately, refreshes Library, and shows `"Đã nhập sách EPUB"`.
+4. If an EPUB folder with the same slug already exists (valid or corrupt), system prompts `"Ghi đè sách?"` (`"Ghi đè"` / `"Hủy"`). Confirming replaces the folder via same-volume `replaceItem` and invalidates stale reading position; cancelling discards staging and keeps the existing book intact. The external source `.epub` file is never modified or deleted. See [EPUB ADR](../../decisions/epub-reader.md).
+
+## Catalog ZIP Flow (ordered steps actor / system)
 
 1. Actor opens Add Book. System reads catalog address from persistent settings store and requests the exported list from the remote book catalog.
 2. System shows the catalog state. If items exist, show list with name, author, size, and synopsis. If empty, show "No books available". If failure, show "Cannot load catalog, try again" and allow pull to retry.

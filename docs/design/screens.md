@@ -10,10 +10,12 @@ Map → [navigation.md](./navigation.md) §1. Shared container with safe area, h
 
 | Screen | Purpose | Key Elements | States | Transitions |
 |---|---|---|---|---|
-| **Home Library** | Browse books | Header with add and settings; row with name, author, count | Empty (add prompt), Content, Refreshing | Tap → Reading; use iPhone swipe or Mac context menu for Info/Delete; add → Add Book |
+| **Home Library** | Browse novels and EPUB books | Header `+` menu ("Từ danh mục" / "Nhập tệp EPUB...") and settings; segmented quick filter ("Tất cả" / "Truyện" / "Sách EPUB"); rows with name/title, optional `EPUB` badge, author, count | Empty, Filter Empty, Content, Refreshing, Importing EPUB, Overwrite Confirm | Tap → Reading or EPUB Reading; iPhone swipe or Mac context menu for Info/Delete; add → Add Book or local EPUB picker |
 | **Add Book** | Import book | Header back; remote list; Mac refresh button; blocking import overlay | Loading, Empty, Error (retry), Downloading | Pick → download → unzip → Library |
 | **Reading** | Read and navigate | Header index+title+status; raw title (body + 8, bold) above native paragraph text or ordered VI/EN pairs; English paragraph opens sentence learning; back; prev/next; to-bottom; sheet button | Loading, Content, Error | Prev/Next in place; scroll saves offset; index → References |
 | **References** | Jump chapter | Header back; title list; current bold | Content at current index, Empty | Tap → set chapter → back |
+| **EPUB Reading** | Read local EPUB books offline | Header chapter counter+title, back, prev/next linear chapter, TOC button; offline script-disabled `WKWebView` preserving HTML formatting/tables/images; bottom scroll-to-bottom and shared theme/typography sheet button | Loading, Content, Error | Prev/Next in place; scroll saves local position; TOC → EPUB Contents |
+| **EPUB Contents** | Jump EPUB TOC entry | Indented multi-level TOC (or spine fallback); active chapter marked | Content, Empty | Tap → jump to spine item and optional `#anchor` → back |
 | **Settings** | Edit config | Header; grouped list, Audio source with API-only key/model; cards for data | Content | Row → Editor; Data → Cache |
 | **Cache Manager** | Inspect and clear saved AI versions | Saved-version/distinct-chapter counts; expandable book → chapter/mode/update time; existing clear actions | Loading, Content, Empty, Error | Clear → confirm → toast |
 | **Setting Editor** | Edit one value | Header; description; input; Clear/Save | Content, Error, Success | Save → validate → back |

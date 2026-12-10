@@ -15,15 +15,15 @@ Novels lets one reader download books once and read offline. Optional AI provide
 
 ## Scope
 
-**In:** discover via catalog, import ZIP, browse library, read HTML with navigation and position, sync reading progress via iCloud, switch Bản gốc / Dịch / Song ngữ with independent processed cache entries, learn English sentences with Apple/API speech and explicit Google lookup, prefetch next chapters, keep settings and typography.
+**In:** discover via catalog, import ZIP novels, import local `.epub` books from Files/Finder or "Open With", browse library with quick filter (`"Tất cả"` / `"Truyện"` / `"Sách EPUB"`), read HTML novels with AI/bilingual/TTS/prefetch/iCloud sync, read EPUB books offline with preserved HTML formatting/tables/images and shared themes/typography, keep settings and typography.
 
 **Out:** no multi-user, no app account, no sync of books/settings/cache, no online reading without import, no second AI cache.
 
 ## Features
 
-- **Import** — fetch catalog → ZIP → extract → delete ZIP. [book-import](./functional-specs/book-import.md)
-- **Library** — list local books, swipe Info/Delete. [book-library](./functional-specs/book-library.md)
-- **Reader** — parses HTML → one optional title + one plain body string, Previous/Next, and device-independent resume per book. [book-reader](./functional-specs/book-reader.md)
+- **Import** — fetch catalog → ZIP → extract → delete temp ZIP; or import local `.epub` files with overwrite confirmation. [book-import](./functional-specs/book-import.md)
+- **Library** — list local ZIP novels and EPUB books with quick filter, swipe/context-menu Info/Delete. [book-library](./functional-specs/book-library.md)
+- **Reader** — ZIP novels parse HTML → optional title + plain body string with AI/bilingual/iCloud sync; local EPUB books render offline in a dedicated script-disabled `WKWebView` preserving HTML formatting, tables, images, and multi-level TOC. [book-reader](./functional-specs/book-reader.md), [epub-reader ADR](../decisions/epub-reader.md)
 - **AI Reading** — Bản gốc (`none`) bypasses AI; Dịch (`rewrite`) and Song ngữ (`bilingual`) use independent prompts/results and check cache first. [ai-reading](./functional-specs/ai-reading.md)
 - **English Learning** — paired paragraphs, sentence speech and explicit online Google lookup. [bilingual-learning](./functional-specs/bilingual-learning.md)
 - **Prefetch** — next N=3 sequential, cancellable. [chapter-prefetch](./functional-specs/chapter-prefetch.md)
