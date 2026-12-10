@@ -129,10 +129,18 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     func update(webView: WKWebView, state: EPUBWebRenderState) {
         attachedWebView = webView
         latestState = state
+        let previousSpineIndex = currentSpineIndex
+        let previousGeneration = currentGeneration
         currentSpineIndex = state.spineIndex
         currentGeneration = state.generation
         pendingRestoreProgress = state.restoreProgress
         pendingRestoreFragment = state.restoreFragment
+
+        if state.spineIndex != previousSpineIndex {
+            pendingFragmentRequest = nil
+        } else if state.generation != previousGeneration, let pending = pendingFragmentRequest {
+            pendingFragmentRequest = (state.generation, pending.fragment)
+        }
 
         if state.css != lastAppliedCSS {
             lastAppliedCSS = state.css
@@ -243,12 +251,10 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             case .cancel:
                 decisionHandler(.cancel, preferences)
             case let .scrollToFragment(fragment):
-                if let encoded = jsonStringLiteral(fragment) {
-                    webView.evaluateJavaScript(
-                        "window.__novelsBridge && window.__novelsBridge.scrollToFragment(\(encoded));",
-                        in: nil,
-                        in: epubBridgeWorld
-                    ) { _ in }
+                if readyGeneration == currentGeneration {
+                    dispatchScrollToFragment(fragment, in: webView)
+                } else {
+                    pendingFragmentRequest = (currentGeneration, fragment)
                 }
                 decisionHandler(.cancel, preferences)
             case let .navigateInternal(targetIndex, fragment):

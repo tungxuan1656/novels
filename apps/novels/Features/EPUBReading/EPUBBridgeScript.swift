@@ -178,7 +178,7 @@ let epubBridgeUserScript = """
         const body = document.body;
         const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
         const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
-        window.scrollTo(0, progress * maxScroll);
+        window.scrollTo({ top: progress * maxScroll, behavior: 'instant' });
       }
       requestAnimationFrame(function() {
         reportingEnabled = true;

@@ -181,10 +181,11 @@ nonisolated enum EPUBParser {
     ) throws -> [EPUBSpineItem] {
         var items: [EPUBSpineItem] = []
         var idCounts: [String: Int] = [:]
-        for element in elements(in: opfDoc, matchingLocalName: "itemref") {
-            if items.count >= EPUBArchive.defaultMaxEntryCount {
-                throw EPUBError.archiveTooLarge
-            }
+        let itemRefs = elements(in: opfDoc, matchingLocalName: "itemref")
+        guard itemRefs.count <= EPUBArchive.defaultMaxEntryCount else {
+            throw EPUBError.archiveTooLarge
+        }
+        for element in itemRefs {
             let idref = (try? element.attr("idref"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !idref.isEmpty, let manifestItem = manifest[idref] else { continue }
             let linearAttr = (try? element.attr("linear"))?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
