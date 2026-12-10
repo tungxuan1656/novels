@@ -7,119 +7,6 @@ import UIKit
 import AppKit
 #endif
 
-private let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.novels.epubBridge")
-
-/// Runs inside `epubBridgeWorld` (isolated from disabled book JS).
-/// Wraps tables for horizontal scrolling and reports rAF-throttled scroll progress + ready events.
-private let epubBridgeUserScript = """
-(function() {
-  let activeGen = 0;
-  let reportingEnabled = false;
-  let rafPending = false;
-  let lastReported = -1;
-
-  function wrapTables() {
-    const tables = document.querySelectorAll('table');
-    for (const table of tables) {
-      if (table.parentElement && table.parentElement.classList.contains('novels-table-wrap')) {
-        continue;
-      }
-      if (table.closest('table') !== table) {
-        continue;
-      }
-      const wrapper = document.createElement('div');
-      wrapper.className = 'novels-table-wrap';
-      table.parentNode.insertBefore(wrapper, table);
-      wrapper.appendChild(table);
-    }
-  }
-
-  function currentProgress() {
-    const doc = document.documentElement;
-    const body = document.body;
-    const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
-    const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
-    if (maxScroll <= 1) { return 0; }
-    return Math.min(1, Math.max(0, window.scrollY / maxScroll));
-  }
-
-  function post(payload) {
-    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.novelsBridge) {
-      window.webkit.messageHandlers.novelsBridge.postMessage(payload);
-    }
-  }
-
-  function sendScroll(force) {
-    if (!reportingEnabled) { return; }
-    const p = currentProgress();
-    if (!force && lastReported >= 0 && Math.abs(p - lastReported) < 0.0005 && p > 0 && p < 1) {
-      return;
-    }
-    lastReported = p;
-    post({ type: 'scroll', generation: activeGen, progress: p });
-  }
-
-  function onScrollEvent() {
-    if (!reportingEnabled || rafPending) { return; }
-    rafPending = true;
-    requestAnimationFrame(function() {
-      rafPending = false;
-      sendScroll(false);
-    });
-  }
-
-  window.addEventListener('scroll', onScrollEvent, { passive: true });
-  window.addEventListener('scrollend', function() { sendScroll(true); }, { passive: true });
-  window.addEventListener('touchend', function() { sendScroll(true); }, { passive: true });
-
-  window.__novelsBridge = {
-    init: function(generation, progress, fragment) {
-      activeGen = generation;
-      reportingEnabled = false;
-      lastReported = -1;
-      wrapTables();
-      if (fragment) {
-        const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];
-        if (el) { el.scrollIntoView({ behavior: 'instant', block: 'start' }); }
-      } else if (progress > 0) {
-        const doc = document.documentElement;
-        const body = document.body;
-        const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
-        const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
-        window.scrollTo(0, progress * maxScroll);
-      }
-      requestAnimationFrame(function() {
-        reportingEnabled = true;
-        post({ type: 'ready', generation: activeGen });
-      });
-    },
-    applyStyle: function(cssText) {
-      let el = document.getElementById('novels-epub-theme');
-      if (!el) {
-        el = document.createElement('style');
-        el.id = 'novels-epub-theme';
-        (document.head || document.documentElement).appendChild(el);
-      }
-      el.textContent = cssText;
-    },
-    scrollToFragment: function(fragment) {
-      const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        setTimeout(function() { sendScroll(true); }, 350);
-      }
-    },
-    scrollToBottom: function() {
-      const doc = document.documentElement;
-      const body = document.body;
-      const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
-      window.scrollTo({ top: scrollHeight, behavior: 'smooth' });
-      setTimeout(function() { sendScroll(true); }, 400);
-    }
-  };
-})();
-"""
-
 private final class WeakScriptMessageProxy: NSObject, WKScriptMessageHandler {
     weak var delegate: (any WKScriptMessageHandler)?
 
@@ -148,6 +35,12 @@ struct EPUBWebRenderState {
 
 @MainActor
 final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    private enum RuleListState {
+        case loading
+        case ready
+        case failed
+    }
+
     let schemeHandler: EPUBSchemeHandler
     let book: EPUBBook
     var policy = EPUBNavigationPolicy()
@@ -160,9 +53,15 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     var pendingRestoreProgress: Double = 0
     var pendingRestoreFragment: String?
 
+    private var ruleListState: RuleListState = .loading
+    private var latestState: EPUBWebRenderState?
+    private weak var attachedWebView: WKWebView?
+    private var ruleLoadTask: Task<Void, Never>?
+
     var onReady: (Int) -> Void
     var onScroll: (Int, Double) -> Void
     var onNavigateInternal: (Int, String?) -> Void
+    var onLoadFailed: (Int, String) -> Void
 
     init(
         book: EPUBBook,
@@ -170,7 +69,8 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         initialCSS: String,
         onReady: @escaping (Int) -> Void,
         onScroll: @escaping (Int, Double) -> Void,
-        onNavigateInternal: @escaping (Int, String?) -> Void
+        onNavigateInternal: @escaping (Int, String?) -> Void,
+        onLoadFailed: @escaping (Int, String) -> Void
     ) {
         self.book = book
         schemeHandler = EPUBSchemeHandler(book: book, archive: archive, initialCSS: initialCSS)
@@ -178,6 +78,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         self.onReady = onReady
         self.onScroll = onScroll
         self.onNavigateInternal = onNavigateInternal
+        self.onLoadFailed = onLoadFailed
     }
 
     func makeWebView() -> WKWebView {
@@ -199,6 +100,13 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             contentWorld: epubBridgeWorld,
             name: "novelsBridge"
         )
+        if let cachedRules = EPUBContentRuleListCache.cached {
+            config.userContentController.add(cachedRules)
+            ruleListState = .ready
+        } else {
+            ruleListState = .loading
+        }
+
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         #if os(iOS)
@@ -208,10 +116,16 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         #else
         webView.setValue(false, forKey: "drawsBackground")
         #endif
+        attachedWebView = webView
+        if ruleListState == .loading {
+            installOfflineRuleList(into: webView)
+        }
         return webView
     }
 
     func update(webView: WKWebView, state: EPUBWebRenderState) {
+        attachedWebView = webView
+        latestState = state
         currentSpineIndex = state.spineIndex
         currentGeneration = state.generation
         pendingRestoreProgress = state.restoreProgress
@@ -220,7 +134,10 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         if state.css != lastAppliedCSS {
             lastAppliedCSS = state.css
             schemeHandler.updateCSS(state.css)
-            if lastLoadedGeneration == state.generation, let encoded = jsonStringLiteral(state.css) {
+            if ruleListState == .ready,
+               lastLoadedGeneration == state.generation,
+               let encoded = jsonStringLiteral(state.css)
+            { // swiftlint:disable:this opening_brace
                 webView.evaluateJavaScript(
                     "window.__novelsBridge && window.__novelsBridge.applyStyle(\(encoded));",
                     in: nil,
@@ -229,12 +146,11 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             }
         }
 
-        if let chapterURL = state.chapterURL, lastLoadedGeneration != state.generation {
-            lastLoadedGeneration = state.generation
-            policy.prepareAppLoad(url: chapterURL)
-            if let navigation = webView.load(URLRequest(url: chapterURL)) {
-                policy.bindNavigation(ObjectIdentifier(navigation), generation: state.generation)
-            }
+        if ruleListState == .failed, lastLoadedGeneration != state.generation {
+            ruleListState = .loading
+            installOfflineRuleList(into: webView)
+        } else if ruleListState == .ready {
+            performPendingLoadIfReady(webView: webView)
         }
 
         if state.scrollToBottomTrigger != lastScrollToBottomTrigger {
@@ -259,12 +175,46 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     }
 
     func dismantle(webView: WKWebView) {
+        ruleLoadTask?.cancel()
+        ruleLoadTask = nil
+        attachedWebView = nil
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: "novelsBridge",
             contentWorld: epubBridgeWorld
         )
         schemeHandler.cancelAll()
+    }
+
+    private func installOfflineRuleList(into webView: WKWebView) {
+        ruleLoadTask?.cancel()
+        ruleLoadTask = Task { @MainActor [weak self, weak webView] in
+            do {
+                let ruleList = try await EPUBContentRuleListCache.load()
+                guard !Task.isCancelled, let self, let webView else { return }
+                webView.configuration.userContentController.add(ruleList)
+                self.ruleListState = .ready
+                self.performPendingLoadIfReady(webView: webView)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.ruleListState = .failed
+                self.lastLoadedGeneration = self.currentGeneration
+                self.onLoadFailed(self.currentGeneration, "Không thể khởi tạo chế độ đọc ngoại tuyến")
+            }
+        }
+    }
+
+    private func performPendingLoadIfReady(webView: WKWebView) {
+        guard ruleListState == .ready,
+              let state = latestState,
+              let chapterURL = state.chapterURL,
+              lastLoadedGeneration != state.generation
+        else { return }
+        lastLoadedGeneration = state.generation
+        policy.prepareAppLoad(url: chapterURL)
+        if let navigation = webView.load(URLRequest(url: chapterURL)) {
+            policy.bindNavigation(ObjectIdentifier(navigation), generation: state.generation)
+        }
     }
 
     // MARK: - WKNavigationDelegate
@@ -320,6 +270,26 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         webView.evaluateJavaScript(script, in: nil, in: epubBridgeWorld) { _ in }
     }
 
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleNavigationFailure(navigation: navigation, error: error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        handleNavigationFailure(navigation: navigation, error: error)
+    }
+
+    private func handleNavigationFailure(navigation: WKNavigation?, error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
+            return
+        }
+        let navID = navigation.map(ObjectIdentifier.init)
+        guard policy.isActiveNavigation(navID, currentGeneration: currentGeneration) else {
+            return
+        }
+        onLoadFailed(currentGeneration, "Không thể hiển thị chương này")
+    }
+
     // MARK: - WKScriptMessageHandler
 
     func userContentController(
@@ -366,6 +336,7 @@ struct EPUBWebView: UIViewRepresentable {
     let onReady: (Int) -> Void
     let onScroll: (Int, Double) -> Void
     let onNavigateInternal: (Int, String?) -> Void
+    let onLoadFailed: (Int, String) -> Void
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
         EPUBWebViewCoordinator(
@@ -374,7 +345,8 @@ struct EPUBWebView: UIViewRepresentable {
             initialCSS: css,
             onReady: onReady,
             onScroll: onScroll,
-            onNavigateInternal: onNavigateInternal
+            onNavigateInternal: onNavigateInternal,
+            onLoadFailed: onLoadFailed
         )
     }
 
@@ -417,6 +389,7 @@ struct EPUBWebView: NSViewRepresentable {
     let onReady: (Int) -> Void
     let onScroll: (Int, Double) -> Void
     let onNavigateInternal: (Int, String?) -> Void
+    let onLoadFailed: (Int, String) -> Void
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
         EPUBWebViewCoordinator(
@@ -425,7 +398,8 @@ struct EPUBWebView: NSViewRepresentable {
             initialCSS: css,
             onReady: onReady,
             onScroll: onScroll,
-            onNavigateInternal: onNavigateInternal
+            onNavigateInternal: onNavigateInternal,
+            onLoadFailed: onLoadFailed
         )
     }
 

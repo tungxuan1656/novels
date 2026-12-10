@@ -3,6 +3,25 @@ import SwiftSoup
 import ZIPFoundation
 
 nonisolated enum EPUBTOCParser {
+    static let maxDepth = 16
+    static let maxItems = 5000
+
+    private struct WalkBudget {
+        var nextId = 0
+        var remainingItems: Int
+        var exceeded = false
+
+        mutating func allocateId() -> String? {
+            guard remainingItems > 0 else {
+                exceeded = true
+                return nil
+            }
+            remainingItems -= 1
+            nextId += 1
+            return "toc-\(nextId)"
+        }
+    }
+
     static func parse(
         archive: EPUBArchive,
         opfDoc: Document,
@@ -54,20 +73,35 @@ nonisolated enum EPUBTOCParser {
         }
 
         let baseDir = EPUBPathResolver.parentDirectory(of: navPath)
-        return parseNavList(rootList, prefix: "", baseDir: baseDir, archive: archive, spine: spine)
+        var budget = WalkBudget(remainingItems: maxItems)
+        let parsed = parseNavList(
+            rootList,
+            depth: 0,
+            budget: &budget,
+            baseDir: baseDir,
+            archive: archive,
+            spine: spine
+        )
+        return budget.exceeded ? [] : parsed
     }
 
+    // swiftlint:disable:next function_parameter_count
     private static func parseNavList(
         _ list: Element,
-        prefix: String,
+        depth: Int,
+        budget: inout WalkBudget,
         baseDir: String,
         archive: EPUBArchive,
         spine: [EPUBSpineItem]
     ) -> [EPUBTOCItem] {
+        guard depth <= maxDepth, !budget.exceeded else {
+            budget.exceeded = true
+            return []
+        }
         var items: [EPUBTOCItem] = []
         let listItems = list.children().array().filter { $0.tagName().lowercased() == "li" }
         for (offset, li) in listItems.enumerated() {
-            let itemId = prefix.isEmpty ? "\(offset)" : "\(prefix).\(offset)"
+            guard let itemId = budget.allocateId() else { return [] }
             let directChildren = li.children().array()
             let anchor = directChildren.first(where: { $0.tagName().lowercased() == "a" })
             let labelNode = anchor ?? directChildren.first(where: {
@@ -91,8 +125,19 @@ nonisolated enum EPUBTOCParser {
             }
 
             let nestedLists = directChildren.filter { $0.tagName().lowercased() == "ol" }
-            let children = nestedLists.flatMap {
-                parseNavList($0, prefix: itemId, baseDir: baseDir, archive: archive, spine: spine)
+            var children: [EPUBTOCItem] = []
+            for nested in nestedLists {
+                children.append(contentsOf: parseNavList(
+                    nested,
+                    depth: depth + 1,
+                    budget: &budget,
+                    baseDir: baseDir,
+                    archive: archive,
+                    spine: spine
+                ))
+                if budget.exceeded {
+                    return []
+                }
             }
             if !title.isEmpty || !children.isEmpty {
                 items.append(EPUBTOCItem(
@@ -141,20 +186,35 @@ nonisolated enum EPUBTOCParser {
             return []
         }
         let baseDir = EPUBPathResolver.parentDirectory(of: ncxPath)
-        return parseNavPoints(in: navMap, prefix: "", baseDir: baseDir, archive: archive, spine: spine)
+        var budget = WalkBudget(remainingItems: maxItems)
+        let parsed = parseNavPoints(
+            in: navMap,
+            depth: 0,
+            budget: &budget,
+            baseDir: baseDir,
+            archive: archive,
+            spine: spine
+        )
+        return budget.exceeded ? [] : parsed
     }
 
+    // swiftlint:disable:next function_parameter_count
     private static func parseNavPoints(
         in parent: Element,
-        prefix: String,
+        depth: Int,
+        budget: inout WalkBudget,
         baseDir: String,
         archive: EPUBArchive,
         spine: [EPUBSpineItem]
     ) -> [EPUBTOCItem] {
+        guard depth <= maxDepth, !budget.exceeded else {
+            budget.exceeded = true
+            return []
+        }
         let navPoints = parent.children().array().filter { EPUBParser.localTagName($0) == "navpoint" }
         var items: [EPUBTOCItem] = []
         for (offset, navPoint) in navPoints.enumerated() {
-            let itemId = prefix.isEmpty ? "\(offset)" : "\(prefix).\(offset)"
+            guard let itemId = budget.allocateId() else { return [] }
             let directChildren = navPoint.children().array()
             let label = directChildren.first(where: { EPUBParser.localTagName($0) == "navlabel" })
             let textNode = label.flatMap { EPUBParser.elements(in: $0, matchingLocalName: "text").first }
@@ -175,13 +235,23 @@ nonisolated enum EPUBTOCParser {
                 }
             }
 
-            let children = parseNavPoints(
-                in: navPoint,
-                prefix: itemId,
-                baseDir: baseDir,
-                archive: archive,
-                spine: spine
-            )
+            let hasChildNavPoints = directChildren.contains { EPUBParser.localTagName($0) == "navpoint" }
+            let children: [EPUBTOCItem]
+            if hasChildNavPoints {
+                children = parseNavPoints(
+                    in: navPoint,
+                    depth: depth + 1,
+                    budget: &budget,
+                    baseDir: baseDir,
+                    archive: archive,
+                    spine: spine
+                )
+                if budget.exceeded {
+                    return []
+                }
+            } else {
+                children = []
+            }
             if !title.isEmpty || !children.isEmpty {
                 items.append(EPUBTOCItem(
                     id: itemId,

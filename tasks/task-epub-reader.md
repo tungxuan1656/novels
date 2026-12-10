@@ -48,11 +48,11 @@ Add a dedicated, offline-first local EPUB book reader for iPhone (iOS 26.0+) and
 - **Lockfile check (pass):**
   - `git check-ignore -v --no-index apps/novels.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` matched `.gitignore:32:!apps/novels.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
   - `xcodebuild -resolvePackageDependencies -onlyUsePackageVersionsFromResolvedFile -project apps/novels.xcodeproj -scheme novels` resolved `ZIPFoundation @ 0.9.21` and `SwiftSoup @ 2.14.8`.
-- **Full verification (`./init.sh`, pass, exit 0):**
+- **Full verification after review fixes (`./init.sh`, pass, exit 0):**
   - `swiftformat --lint apps --verbose` — pass.
-  - `swiftlint lint --strict` — 0 violations, 0 serious across 132 files.
+  - `swiftlint lint --strict` — 0 violations, 0 serious across 136 files.
   - `xcodebuild build -project apps/novels.xcodeproj -scheme novels -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5" -quiet` — pass.
   - `xcodebuild build -project apps/novels.xcodeproj -scheme novels -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO -quiet` — pass.
-  - `xcodebuild test -project apps/novels.xcodeproj -scheme novels -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5" -only-testing:novelsTests -parallel-testing-enabled NO -quiet` — pass (all existing suites + 26 new tests across `EPUBPathResolverTests`, `EPUBParserTests`, `EPUBRepositoryTests`, `EPUBReaderCoreTests`, `LibraryEPUBIntegrationTests`).
-- **Handoff state:** All changes are uncommitted on `main` (base `406d004`). No commit or push performed.
-- **Coverage limits (manual release gate):** Automated simulator checks and the unsigned macOS build do not verify iOS/macOS 26.0 minimum-OS runtime, signed sandboxed Mac Finder/"Open With"/entitlement handoff, live-network (Wi-Fi ON) WebKit isolation, or real-device scroll-to-background position delta. Run the manual smoke checklist in [execution plan §4](../docs/plans/task-epub-reader.md#4-manual-smoke-checklist--coverage-limits) on signed iPhone and Mac builds before release.
+  - `xcodebuild test -project apps/novels.xcodeproj -scheme novels -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5" -only-testing:novelsTests -parallel-testing-enabled NO -quiet` — pass (all existing suites + 34 EPUB tests across `EPUBPathResolverTests`, `EPUBParserTests`, `EPUBSecurityValidationTests`, `EPUBRepositoryTests`, `EPUBReaderCoreTests`, `LibraryEPUBIntegrationTests`, including live WebKit `WKContentRuleList` compilation).
+- **Handoff state:** Initial implementation committed at `ac7c4c3` on branch `task/epub-reader`; review hardening fixes and regression tests are currently uncommitted on top of `ac7c4c3`. No commit or push performed for the fix set.
+- **Coverage limits (manual release gate):** Automated simulator checks and the unsigned macOS build do not verify iOS/macOS 26.0 minimum-OS runtime, signed sandboxed Mac Finder/"Open With"/entitlement handoff, live-network (Wi-Fi ON) WebKit isolation (including `dns-prefetch`/`preconnect`), or real-device scroll-to-background position delta. Run the manual smoke checklist in [execution plan §4](../docs/plans/task-epub-reader.md#4-manual-smoke-checklist--coverage-limits) on signed iPhone and Mac builds before release.

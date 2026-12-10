@@ -1,15 +1,18 @@
 // swiftlint:disable trailing_comma
 import Foundation
+import ZIPFoundation
 
-/// Minimal deterministic STORE-ZIP builder for EPUB unit tests.
+/// Minimal deterministic STORE-ZIP (plus optional DEFLATE) builder for EPUB unit tests.
 /// Writes directly from `(name, data)` tuples so tests can create case-colliding
-/// paths, traversal names, corrupt CRCs, and oversized counts even on case-insensitive APFS.
+/// paths, traversal names, corrupt CRCs, corrupt tail headers, encrypted flags, and oversized counts.
 enum EPUBTestZIPBuilder {
     struct EntrySpec {
         let name: String
         let data: Data
         var overrideCRC: UInt32?
         var overrideUncompressedSize: UInt32?
+        var overrideFlags: UInt16?
+        var corruptLocalHeader: Bool = false
     }
 
     static func writeZIP(entries: [EntrySpec], to url: URL) throws {
@@ -22,11 +25,12 @@ enum EPUBTestZIPBuilder {
             let crc = entry.overrideCRC ?? crc32(entry.data)
             let compSize = UInt32(entry.data.count)
             let uncompSize = entry.overrideUncompressedSize ?? compSize
+            let flags = entry.overrideFlags ?? 0x0800
 
             var local = Data()
-            appendUInt32(0x0403_4B50, to: &local)
+            appendUInt32(entry.corruptLocalHeader ? 0xDEAD_BEEF : 0x0403_4B50, to: &local)
             appendUInt16(20, to: &local)
-            appendUInt16(0x0800, to: &local) // UTF-8 filename flag
+            appendUInt16(flags, to: &local)
             appendUInt16(0, to: &local) // STORE
             appendUInt16(0, to: &local)
             appendUInt16(0, to: &local)
@@ -40,7 +44,7 @@ enum EPUBTestZIPBuilder {
             appendUInt32(0x0201_4B50, to: &central)
             appendUInt16(20, to: &central)
             appendUInt16(20, to: &central)
-            appendUInt16(0x0800, to: &central)
+            appendUInt16(flags, to: &central)
             appendUInt16(0, to: &central)
             appendUInt16(0, to: &central)
             appendUInt16(0, to: &central)
@@ -80,6 +84,26 @@ enum EPUBTestZIPBuilder {
         output.append(centralData)
         output.append(eocd)
         try output.write(to: url)
+    }
+
+    static func writeDeflatedZIP(entries: [(name: String, data: Data)], to url: URL) throws {
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+        let archive = try Archive(url: url, accessMode: .create)
+        for item in entries {
+            let data = item.data
+            try archive.addEntry(
+                with: item.name,
+                type: .file,
+                uncompressedSize: Int64(data.count),
+                compressionMethod: .deflate
+            ) { position, size in
+                let start = Int(position)
+                let end = min(start + size, data.count)
+                return data.subdata(in: start ..< end)
+            }
+        }
     }
 
     // swiftlint:disable:next function_body_length

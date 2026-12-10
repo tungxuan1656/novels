@@ -2,24 +2,64 @@
 import Foundation
 import WebKit
 
-/// Serves EPUB archive entries and bundled fonts offline over `novels-epub://`.
-/// Serializes all `EPUBArchive` reads on one background queue and guarantees zero callbacks after `stop`.
+private final nonisolated class SchemeTaskCancellationToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+}
+
+/// Offline `WKURLSchemeHandler` serving `novels-epub://book/<path>` and `novels-epub://fonts/<filename>`.
+/// Serializes `EPUBArchive` reads on a private background queue and tracks active tasks on `MainActor`
+/// using an independent cancellation token (avoiding closure self-capture retain cycles) so no callbacks
+/// are delivered after `stop`.
 @MainActor
 final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     nonisolated static let scheme = "novels-epub"
 
+    private nonisolated static let htmlMediaTypes: Set<String> = [
+        "application/xhtml+xml",
+        "text/html",
+    ]
+
     private let book: EPUBBook
     private let archive: EPUBArchive
     private let fontBundle: Bundle
-    private let ioQueue = DispatchQueue(label: "com.tungxuan.novels.epub-io", qos: .userInitiated)
+    private let spineMediaTypesByPath: [String: String]
     private var currentCSS: String
-    private var activeTasks: [ObjectIdentifier: DispatchWorkItem] = [:]
 
-    init(book: EPUBBook, archive: EPUBArchive, initialCSS: String, fontBundle: Bundle = .main) {
+    private struct ActiveSchemeTask {
+        let token: SchemeTaskCancellationToken
+        let task: any WKURLSchemeTask
+    }
+
+    private let ioQueue = DispatchQueue(label: "com.tungxuan.novels.epub.scheme-io", qos: .userInitiated)
+    private var activeTasks: [ObjectIdentifier: ActiveSchemeTask] = [:]
+
+    init(
+        book: EPUBBook,
+        archive: EPUBArchive,
+        initialCSS: String,
+        fontBundle: Bundle = .main
+    ) {
         self.book = book
         self.archive = archive
         currentCSS = initialCSS
         self.fontBundle = fontBundle
+        spineMediaTypesByPath = Dictionary(
+            book.spine.map { ($0.href, $0.mediaType.lowercased()) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     func updateCSS(_ css: String) {
@@ -27,8 +67,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func cancelAll() {
-        for item in activeTasks.values {
-            item.cancel()
+        for active in activeTasks.values {
+            active.token.cancel()
         }
         activeTasks.removeAll()
     }
@@ -43,50 +83,58 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         let archiveRef = archive
         let bookRef = book
         let bundleRef = fontBundle
+        let spineTypesRef = spineMediaTypesByPath
 
-        var workItem: DispatchWorkItem?
-        workItem = DispatchWorkItem { [weak self] in
-            if workItem?.isCancelled == true {
+        let token = SchemeTaskCancellationToken()
+        activeTasks[taskID] = ActiveSchemeTask(token: token, task: urlSchemeTask)
+
+        ioQueue.async { [weak self] in
+            if token.isCancelled {
                 return
             }
             let outcome = Self.loadResource(
                 url: url,
                 book: bookRef,
                 archive: archiveRef,
+                spineMediaTypesByPath: spineTypesRef,
                 css: cssSnapshot,
                 fontBundle: bundleRef
             )
+            if token.isCancelled {
+                return
+            }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.activeTasks.removeValue(forKey: taskID) != nil else { return }
+                guard let self,
+                      !token.isCancelled,
+                      let active = self.activeTasks.removeValue(forKey: taskID)
+                else { return }
                 // swiftlint:disable switch_case_alignment
                 switch outcome {
                     case let .success((response, data)):
-                        urlSchemeTask.didReceive(response)
-                        urlSchemeTask.didReceive(data)
-                        urlSchemeTask.didFinish()
+                        active.task.didReceive(response)
+                        active.task.didReceive(data)
+                        active.task.didFinish()
                     case let .failure(error):
-                        urlSchemeTask.didFailWithError(error)
+                        active.task.didFailWithError(error)
                 }
                 // swiftlint:enable switch_case_alignment
             }
-        }
-        if let workItem {
-            activeTasks[taskID] = workItem
-            ioQueue.async(execute: workItem)
         }
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
         let taskID = ObjectIdentifier(urlSchemeTask)
-        if let item = activeTasks.removeValue(forKey: taskID) {
-            item.cancel()
+        if let active = activeTasks.removeValue(forKey: taskID) {
+            active.token.cancel()
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     private nonisolated static func loadResource(
         url: URL,
         book: EPUBBook,
         archive: EPUBArchive,
+        spineMediaTypesByPath: [String: String],
         css: String,
         fontBundle: Bundle
     ) -> Result<(URLResponse, Data), Error> {
@@ -114,36 +162,25 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 do {
                     let rawData = try archive.extractData(forEntry: entry)
-                    if isHTMLDocument(path: canonicalPath) {
+                    let spineMIME = spineMediaTypesByPath[canonicalPath]
+                    let serveAsHTML = spineMIME.map { htmlMediaTypes.contains($0) }
+                        ?? isHTMLDocument(path: canonicalPath)
+                    if serveAsHTML {
                         let prepared = EPUBHTMLPreparer.prepareChapterHTML(rawData, css: css)
-                        let headers = [
-                            "Content-Type": "text/html; charset=utf-8",
-                            "Content-Security-Policy": EPUBThemeCSS.contentSecurityPolicy,
-                        ]
-                        if let response = HTTPURLResponse(
+                        let response = makeResponse(
                             url: url,
-                            statusCode: 200,
-                            httpVersion: "HTTP/1.1",
-                            headerFields: headers
-                        ) {
-                            return .success((response, prepared))
-                        }
+                            mime: "text/html; charset=utf-8",
+                            csp: EPUBThemeCSS.contentSecurityPolicy,
+                            byteCount: prepared.count
+                        )
+                        return .success((response, prepared))
                     }
-                    let mime = EPUBArchive.mimeType(forPath: canonicalPath)
-                    let headers = [
-                        "Content-Type": mime,
-                        "Content-Security-Policy": "default-src 'none';",
-                    ]
-                    let response: URLResponse = HTTPURLResponse(
+                    let mime = spineMIME ?? EPUBArchive.mimeType(forPath: canonicalPath)
+                    let response = makeResponse(
                         url: url,
-                        statusCode: 200,
-                        httpVersion: "HTTP/1.1",
-                        headerFields: headers
-                    ) ?? URLResponse(
-                        url: url,
-                        mimeType: mime,
-                        expectedContentLength: rawData.count,
-                        textEncodingName: nil
+                        mime: mime,
+                        csp: "default-src 'none';",
+                        byteCount: rawData.count
                     )
                     return .success((response, rawData))
                 } catch {
@@ -153,37 +190,63 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         // swiftlint:enable switch_case_alignment
     }
 
-    private nonisolated static func loadBundledFont(url: URL, bundle: Bundle) -> Result<(URLResponse, Data), Error> {
-        guard let rawName = EPUBPathResolver.referencePath(fromSchemeURL: url),
-              !rawName.contains("/"),
-              EPUBThemeCSS.allowedFontFileNames.contains(rawName)
-        else {
-            return .failure(URLError(.fileDoesNotExist))
-        }
-        let stem = (rawName as NSString).deletingPathExtension
-        let ext = (rawName as NSString).pathExtension
-        guard let fontURL = bundle.url(forResource: stem, withExtension: ext),
-              let data = try? Data(contentsOf: fontURL)
-        else {
-            return .failure(URLError(.fileDoesNotExist))
-        }
-        let response = HTTPURLResponse(
+    private nonisolated static func makeResponse(
+        url: URL,
+        mime: String,
+        csp: String,
+        byteCount: Int
+    ) -> URLResponse {
+        HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "font/ttf"]
+            headerFields: [
+                "Content-Type": mime,
+                "Content-Security-Policy": csp,
+            ]
         ) ?? URLResponse(
             url: url,
-            mimeType: "font/ttf",
-            expectedContentLength: data.count,
+            mimeType: mime,
+            expectedContentLength: byteCount,
             textEncodingName: nil
         )
+    }
+
+    private nonisolated static func loadBundledFont(url: URL, bundle: Bundle) -> Result<(URLResponse, Data), Error> {
+        guard let rawPath = EPUBPathResolver.referencePath(fromSchemeURL: url),
+              let resolved = EPUBPathResolver.resolveReference(rawPath, relativeToBaseDir: ""),
+              !resolved.path.isEmpty,
+              !resolved.path.contains("/")
+        else {
+            return .failure(URLError(.fileDoesNotExist))
+        }
+        let fileName = resolved.path
+        let nsName = fileName as NSString
+        let resourceName = nsName.deletingPathExtension
+        let ext = nsName.pathExtension
+        guard !resourceName.isEmpty,
+              !ext.isEmpty,
+              let fileURL = bundle.url(forResource: resourceName, withExtension: ext),
+              let data = try? Data(contentsOf: fileURL)
+        else {
+            return .failure(URLError(.fileDoesNotExist))
+        }
+        let mime = EPUBArchive.mimeType(forPath: fileName)
+        let response: URLResponse = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: [
+                "Content-Type": mime,
+                "Content-Security-Policy": "default-src 'none';",
+            ]
+        ) ?? URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
         return .success((response, data))
     }
 
     private nonisolated static func isHTMLDocument(path: String) -> Bool {
         let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
-        return ext == "xhtml" || ext == "xht" || ext == "html" || ext == "htm"
+        return ext == "xhtml" || ext == "html" || ext == "htm" || ext == "xht"
     }
 }
 

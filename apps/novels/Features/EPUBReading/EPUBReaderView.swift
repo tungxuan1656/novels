@@ -125,27 +125,48 @@ struct EPUBReaderView: View {
                 Spacer()
             }
         } else if let book = viewModel.book, let archive = viewModel.archive {
-            EPUBWebView(
-                book: book,
-                archive: archive,
-                chapterURL: viewModel.currentChapterURL,
-                spineIndex: viewModel.spineIndex,
-                generation: viewModel.loadGeneration,
-                css: viewModel.currentCSS,
-                restoreProgress: viewModel.pendingRestoreProgress,
-                restoreFragment: viewModel.pendingRestoreFragment,
-                scrollToBottomTrigger: viewModel.scrollToBottomTrigger,
-                fragmentRequest: viewModel.scrollToFragmentRequest,
-                onReady: { generation in
-                    viewModel.handleBridgeReady(generation: generation)
-                },
-                onScroll: { generation, progress in
-                    viewModel.handleBridgeScroll(generation: generation, progress: progress)
-                },
-                onNavigateInternal: { targetIndex, fragment in
-                    viewModel.navigateTo(spineIndex: targetIndex, fragment: fragment)
+            ZStack {
+                EPUBWebView(
+                    book: book,
+                    archive: archive,
+                    chapterURL: viewModel.currentChapterURL,
+                    spineIndex: viewModel.spineIndex,
+                    generation: viewModel.loadGeneration,
+                    css: viewModel.currentCSS,
+                    restoreProgress: viewModel.pendingRestoreProgress,
+                    restoreFragment: viewModel.pendingRestoreFragment,
+                    scrollToBottomTrigger: viewModel.scrollToBottomTrigger,
+                    fragmentRequest: viewModel.scrollToFragmentRequest,
+                    onReady: { generation in
+                        viewModel.handleBridgeReady(generation: generation)
+                    },
+                    onScroll: { generation, progress in
+                        viewModel.handleBridgeScroll(generation: generation, progress: progress)
+                    },
+                    onNavigateInternal: { targetIndex, fragment in
+                        viewModel.navigateTo(spineIndex: targetIndex, fragment: fragment)
+                    },
+                    onLoadFailed: { generation, message in
+                        viewModel.handleChapterLoadFailure(generation: generation, message: message)
+                    }
+                )
+                if let chapterError = viewModel.chapterLoadError {
+                    VStack(spacing: DesignTokens.spacing12) {
+                        Text(chapterError)
+                            .font(.subheadline)
+                            .foregroundStyle(theme.textMuted)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, DesignTokens.sidePadding)
+                        Button("Thử lại") {
+                            viewModel.retryCurrentChapter()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(DesignTokens.accent)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(theme.background)
                 }
-            )
+            }
         }
     }
 

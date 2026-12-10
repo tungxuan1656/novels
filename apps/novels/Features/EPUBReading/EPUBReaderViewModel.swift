@@ -21,6 +21,7 @@ final class EPUBReaderViewModel {
     var scrollToFragmentRequest: (id: UUID, fragment: String)?
     var isLoading = true
     var errorMessage: String?
+    var chapterLoadError: String?
 
     private var latestScrollProgress: Double = 0
     private var hasReceivedScrollForCurrentLoad = false
@@ -151,8 +152,23 @@ final class EPUBReaderViewModel {
 
     func handleBridgeReady(generation: Int) {
         guard generation == loadGeneration else { return }
+        chapterLoadError = nil
         isRestoring = false
         pendingRestoreFragment = nil
+    }
+
+    func handleChapterLoadFailure(generation: Int, message: String) {
+        guard generation == loadGeneration else { return }
+        chapterLoadError = message
+    }
+
+    func retryCurrentChapter() {
+        guard book != nil else { return }
+        beginDocumentLoad(
+            spineIndex: spineIndex,
+            restoreProgress: latestScrollProgress,
+            restoreFragment: pendingRestoreFragment
+        )
     }
 
     func handleBridgeScroll(generation: Int, progress: Double) {
@@ -180,6 +196,7 @@ final class EPUBReaderViewModel {
     ) {
         debounceTask?.cancel()
         debounceTask = nil
+        chapterLoadError = nil
         spineIndex = target
         loadGeneration += 1
         isRestoring = true

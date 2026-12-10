@@ -24,9 +24,13 @@ nonisolated struct EPUBNavigationPolicy {
         activeNavigationGeneration = generation
     }
 
-    func shouldInitializeBridge(for navigationID: ObjectIdentifier?, currentGeneration: Int) -> Bool {
+    func isActiveNavigation(_ navigationID: ObjectIdentifier?, currentGeneration: Int) -> Bool {
         guard let navigationID, navigationID == activeNavigationID else { return false }
         return activeNavigationGeneration == currentGeneration
+    }
+
+    func shouldInitializeBridge(for navigationID: ObjectIdentifier?, currentGeneration: Int) -> Bool {
+        isActiveNavigation(navigationID, currentGeneration: currentGeneration)
     }
 
     mutating func decide(

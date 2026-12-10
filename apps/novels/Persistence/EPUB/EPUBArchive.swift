@@ -21,6 +21,7 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
     private let archive: Archive
     private let exactEntries: [String: Entry]
     private let lowercasedEntries: [String: [(Entry, String)]]
+    private let allFileEntries: [Entry]
     private let maxSingleEntryBytes: UInt64
     private let maxTotalUncompressedBytes: UInt64
 
@@ -34,6 +35,8 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
         self.maxSingleEntryBytes = maxSingleEntryBytes
         self.maxTotalUncompressedBytes = maxTotalUncompressedBytes
 
+        let cdSummary = try EPUBCentralDirectoryValidator.validate(url: url, maxEntryCount: maxEntryCount)
+
         let opened: Archive
         do {
             opened = try Archive(url: url, accessMode: .read)
@@ -45,15 +48,13 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
         var exact: [String: Entry] = [:]
         var lower: [String: [(Entry, String)]] = [:]
         var paths: [String] = []
-        var totalEntriesSeen = 0
+        var fileEntries: [Entry] = []
+        var totalEntriesSeen: UInt64 = 0
 
         for entry in opened {
             totalEntriesSeen += 1
-            if totalEntriesSeen > maxEntryCount {
+            if totalEntriesSeen > UInt64(maxEntryCount) {
                 throw EPUBError.archiveTooLarge
-            }
-            if ZipValidator.isHygieneEntry(entry.path) {
-                continue
             }
             if entry.type == .directory {
                 if !entry.path.isEmpty {
@@ -67,6 +68,10 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
             guard let canonical = EPUBPathResolver.validateArchiveEntryPath(entry.path) else {
                 throw EPUBError.unsafePath
             }
+            fileEntries.append(entry)
+            if ZipValidator.isHygieneEntry(canonical) {
+                continue
+            }
             if exact[canonical] != nil {
                 throw EPUBError.invalidArchive
             }
@@ -75,9 +80,14 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
             paths.append(canonical)
         }
 
+        guard totalEntriesSeen == cdSummary.entryCount else {
+            throw EPUBError.invalidArchive
+        }
+
         exactEntries = exact
         lowercasedEntries = lower
         orderedPaths = paths
+        allFileEntries = fileEntries
     }
 
     func lookup(_ path: String) -> ArchiveLookupResult {
@@ -93,11 +103,10 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
         return .ambiguous
     }
 
-    /// Streams all file entries to verify actual uncompressed sizes, header sizes, and CRC32.
+    /// Streams all file entries (including hygiene files) to verify actual uncompressed sizes, header sizes, and CRC32.
     func validateAllEntries() throws {
         var declaredTotal: UInt64 = 0
-        for path in orderedPaths {
-            guard let entry = exactEntries[path] else { continue }
+        for entry in allFileEntries {
             if entry.uncompressedSize > maxSingleEntryBytes {
                 throw EPUBError.archiveTooLarge
             }
@@ -109,9 +118,8 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
         }
 
         var actualTotal: UInt64 = 0
-        for path in orderedPaths {
+        for entry in allFileEntries {
             try Task.checkCancellation()
-            guard let entry = exactEntries[path] else { continue }
             var actualEntry: UInt64 = 0
             let computedCRC: CRC32
             do {

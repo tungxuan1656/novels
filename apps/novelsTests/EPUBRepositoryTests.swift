@@ -71,6 +71,14 @@ final class EPUBRepositoryTests: XCTestCase {
         let replaced = try XCTUnwrap(try repo.book(slug: existing.id))
         XCTAssertEqual(replaced.author, "Tác Giả 2")
         XCTAssertNotEqual(replaced.importId, stagedV1.book.importId)
+
+        // Failed commit (missing staging dir) preserves existing v2 intact
+        let stagedBroken = try repo.stageImport(from: firstURL)
+        try FileManager.default.removeItem(at: stagedBroken.stagingDirectory)
+        XCTAssertThrowsError(try repo.commitImport(stagedBroken)) { error in
+            XCTAssertEqual(error as? EPUBError, .saveFailed)
+        }
+        XCTAssertEqual(try repo.book(slug: existing.id)?.author, "Tác Giả 2")
     }
 
     func testDetectsCorruptExistingFolderInsteadOfSilentOverwrite() throws {

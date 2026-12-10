@@ -158,22 +158,38 @@ struct LibraryView: View {
     @ViewBuilder
     private var contentArea: some View {
         if !viewModel.hasAnyBook && !viewModel.isLoading {
-            ContentUnavailableView {
-                Label("Chưa có sách", systemImage: "books.vertical")
-            } description: {
-                Text("Nhấn + để thêm truyện hoặc nhập tệp EPUB")
-            } actions: {
-                HStack(spacing: DesignTokens.spacing12) {
-                    Button("Từ danh mục") {
-                        router.push(.addBook(UUID()))
+            if viewModel.zipLoadFailed || viewModel.epubLoadFailed {
+                ContentUnavailableView {
+                    Label("Không thể tải thư viện", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("Đã xảy ra lỗi khi đọc danh sách sách")
+                } actions: {
+                    Button("Thử lại") {
+                        Task { await viewModel.load(force: true) }
                     }
-                    Button("Nhập tệp EPUB") {
-                        viewModel.presentEPUBImporter()
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.accent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("library.loadError")
+            } else {
+                ContentUnavailableView {
+                    Label("Chưa có sách", systemImage: "books.vertical")
+                } description: {
+                    Text("Nhấn + để thêm truyện hoặc nhập tệp EPUB")
+                } actions: {
+                    HStack(spacing: DesignTokens.spacing12) {
+                        Button("Từ danh mục") {
+                            router.push(.addBook(UUID()))
+                        }
+                        Button("Nhập tệp EPUB") {
+                            viewModel.presentEPUBImporter()
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("library.empty")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityIdentifier("library.empty")
         } else if viewModel.filteredItems.isEmpty && !viewModel.isLoading {
             filteredEmptyView
         } else {
@@ -202,20 +218,35 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var filteredEmptyView: some View {
-        let title = viewModel.filter == .epubs ? "Chưa có sách EPUB" : "Chưa có truyện"
-        let buttonTitle = viewModel.filter == .epubs ? "Nhập tệp EPUB" : "Từ danh mục"
-        ContentUnavailableView {
-            Label(title, systemImage: viewModel.filter == .epubs ? "doc.text" : "books.vertical")
-        } actions: {
-            Button(buttonTitle) {
-                if viewModel.filter == .epubs {
-                    viewModel.presentEPUBImporter()
-                } else {
-                    router.push(.addBook(UUID()))
+        if viewModel.isCurrentFilterLoadFailed {
+            let title = viewModel.filter == .epubs ? "Không thể tải sách EPUB" : "Không thể tải thư viện"
+            ContentUnavailableView {
+                Label(title, systemImage: "exclamationmark.triangle")
+            } actions: {
+                Button("Thử lại") {
+                    Task { await viewModel.load(force: true) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(DesignTokens.accent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("library.filterLoadError")
+        } else {
+            let title = viewModel.filter == .epubs ? "Chưa có sách EPUB" : "Chưa có truyện"
+            let buttonTitle = viewModel.filter == .epubs ? "Nhập tệp EPUB" : "Từ danh mục"
+            ContentUnavailableView {
+                Label(title, systemImage: viewModel.filter == .epubs ? "doc.text" : "books.vertical")
+            } actions: {
+                Button(buttonTitle) {
+                    if viewModel.filter == .epubs {
+                        viewModel.presentEPUBImporter()
+                    } else {
+                        router.push(.addBook(UUID()))
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

@@ -66,13 +66,8 @@ struct AddBookView: View {
             }
             .disabled(viewModel.importState != .idle)
             .task {
+                viewModel.onBlockingStateChange = { router.isBlockingZIPImport = $0 }
                 await viewModel.loadCatalog()
-            }
-            .onChange(of: viewModel.importState) { _, newState in
-                router.isBlockingZIPImport = newState != .idle
-            }
-            .onDisappear {
-                router.isBlockingZIPImport = false
             }
             .refreshable {
                 await viewModel.loadCatalog()
@@ -134,8 +129,11 @@ struct AddBookView: View {
                     Section {
                         ForEach(viewModel.sortedBooks, id: \.id) { exp in
                             BookRowButton(accessory: .download) {
+                                guard viewModel.importState == .idle, !router.isBlockingZIPImport else { return }
+                                router.isBlockingZIPImport = true
+                                viewModel.onBlockingStateChange = { router.isBlockingZIPImport = $0 }
                                 Task {
-                                    guard viewModel.importState == .idle else { return }
+                                    defer { router.isBlockingZIPImport = false }
                                     do {
                                         try await viewModel.importBook(exp)
                                         toast.show("Đã nhập sách", type: .success)

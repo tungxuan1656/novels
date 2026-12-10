@@ -67,6 +67,8 @@ final class LibraryViewModel {
     var showDeleteEPUBConfirm: EPUBBook?
     var isFileImporterPresented = false
     var epubImportPhase: EPUBImportPhase = .idle
+    var zipLoadFailed = false
+    var epubLoadFailed = false
 
     private var hasLoaded = false
     private var loadGeneration = 0
@@ -131,6 +133,19 @@ final class LibraryViewModel {
         !books.isEmpty || !epubBooks.isEmpty
     }
 
+    var isCurrentFilterLoadFailed: Bool {
+        // swiftlint:disable switch_case_alignment
+        switch filter {
+            case .all:
+                return zipLoadFailed && epubLoadFailed
+            case .novels:
+                return zipLoadFailed
+            case .epubs:
+                return epubLoadFailed
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+
     var filteredItems: [LibraryItem] {
         // swiftlint:disable switch_case_alignment
         switch filter {
@@ -184,16 +199,20 @@ final class LibraryViewModel {
             case let .success(loaded):
                 books = loaded
                 zipSucceeded = true
+                zipLoadFailed = false
             case .failure:
                 books = []
+                zipLoadFailed = true
                 toast.show("Không thể tải thư viện", type: .error)
         }
         switch epubOutcome {
             case let .success(loaded):
                 epubBooks = loaded
                 epubSucceeded = true
+                epubLoadFailed = false
             case .failure:
                 epubBooks = []
+                epubLoadFailed = true
                 toast.show("Không thể tải sách EPUB", type: .error)
         }
         // swiftlint:enable switch_case_alignment
@@ -268,14 +287,22 @@ final class LibraryViewModel {
             Task { await load() }
         } catch {
             logger.error(
-                "Không thể xóa EPUB \(epub.id, privacy: .private): \(String(describing: error), privacy: .private)"
+                "Không thể xóa EPUB \(epub.id, privacy: .private): \(Self.safeErrorCode(error), privacy: .public)"
             )
-            logDelete(bookId: "epub:\(epub.id)", result: "error: \(String(describing: error))")
+            logDelete(bookId: "epub:\(epub.id)", result: "error: \(Self.safeErrorCode(error))")
             showDeleteEPUBConfirm = nil
             invalidate()
             Task { await load() }
             toast.show("Không thể xóa sách", type: .error)
         }
+    }
+
+    static func safeErrorCode(_ error: Error) -> String {
+        if let epubError = error as? EPUBError {
+            return epubError.diagnosticCode
+        }
+        let nsError = error as NSError
+        return "\(nsError.domain):\(nsError.code)"
     }
 }
 

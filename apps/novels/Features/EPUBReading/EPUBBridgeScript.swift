@@ -1,0 +1,213 @@
+import Foundation
+import WebKit
+
+let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.novels.epubBridge")
+
+nonisolated enum EPUBOfflineContentRules {
+    static let identifier = "com.tungxuan.novels.epubOfflineBlock.v1"
+
+    /// Blocks outbound network subresources and child-frame documents while allowing
+    /// user-tapped top-level `http`/`https` links to reach `WKNavigationDelegate` and open the system browser.
+    /// Uses separate rules per scheme because WebKit Content Blocker regexes forbid `|` disjunctions.
+    static let rulesJSON = """
+    [
+      {
+        "trigger": {
+          "url-filter": "^https?://",
+          "resource-type": [
+            "image",
+            "style-sheet",
+            "script",
+            "font",
+            "raw",
+            "svg-document",
+            "media",
+            "popup",
+            "ping",
+            "fetch",
+            "websocket",
+            "other"
+          ]
+        },
+        "action": { "type": "block" }
+      },
+      {
+        "trigger": {
+          "url-filter": "^wss?://",
+          "resource-type": ["raw", "fetch", "websocket", "other"]
+        },
+        "action": { "type": "block" }
+      },
+      {
+        "trigger": {
+          "url-filter": "^ftp://",
+          "resource-type": [
+            "image",
+            "style-sheet",
+            "script",
+            "font",
+            "raw",
+            "svg-document",
+            "media",
+            "popup",
+            "ping",
+            "fetch",
+            "websocket",
+            "other"
+          ]
+        },
+        "action": { "type": "block" }
+      },
+      {
+        "trigger": {
+          "url-filter": "^https?://",
+          "resource-type": ["document"],
+          "load-context": ["child-frame"]
+        },
+        "action": { "type": "block" }
+      },
+      {
+        "trigger": {
+          "url-filter": "^ftp://",
+          "resource-type": ["document"],
+          "load-context": ["child-frame"]
+        },
+        "action": { "type": "block" }
+      }
+    ]
+    """
+}
+
+@MainActor
+enum EPUBContentRuleListCache {
+    static var cached: WKContentRuleList?
+
+    static func load() async throws -> WKContentRuleList {
+        if let cached {
+            return cached
+        }
+        guard let store = WKContentRuleListStore.default() else {
+            throw EPUBError.invalidArchive
+        }
+        let compiled = try await store.compileContentRuleList(
+            forIdentifier: EPUBOfflineContentRules.identifier,
+            encodedContentRuleList: EPUBOfflineContentRules.rulesJSON
+        )
+        guard let compiled else {
+            throw EPUBError.invalidArchive
+        }
+        cached = compiled
+        return compiled
+    }
+}
+
+/// Runs inside `epubBridgeWorld` (isolated from disabled book JS).
+/// Wraps tables for horizontal scrolling and reports rAF-throttled scroll progress + ready events.
+let epubBridgeUserScript = """
+(function() {
+  let activeGen = 0;
+  let reportingEnabled = false;
+  let rafPending = false;
+  let lastReported = -1;
+
+  function wrapTables() {
+    const tables = document.querySelectorAll('table');
+    for (const table of tables) {
+      if (table.parentElement && table.parentElement.classList.contains('novels-table-wrap')) {
+        continue;
+      }
+      if (table.closest('table') !== table) {
+        continue;
+      }
+      const wrapper = document.createElement('div');
+      wrapper.className = 'novels-table-wrap';
+      table.parentNode.insertBefore(wrapper, table);
+      wrapper.appendChild(table);
+    }
+  }
+
+  function currentProgress() {
+    const doc = document.documentElement;
+    const body = document.body;
+    const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
+    const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
+    if (maxScroll <= 1) { return 0; }
+    return Math.min(1, Math.max(0, window.scrollY / maxScroll));
+  }
+
+  function post(payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.novelsBridge) {
+      window.webkit.messageHandlers.novelsBridge.postMessage(payload);
+    }
+  }
+
+  function sendScroll(force) {
+    if (!reportingEnabled) { return; }
+    const p = currentProgress();
+    if (!force && lastReported >= 0 && Math.abs(p - lastReported) < 0.0005 && p > 0 && p < 1) {
+      return;
+    }
+    lastReported = p;
+    post({ type: 'scroll', generation: activeGen, progress: p });
+  }
+
+  function onScrollEvent() {
+    if (!reportingEnabled || rafPending) { return; }
+    rafPending = true;
+    requestAnimationFrame(function() {
+      rafPending = false;
+      sendScroll(false);
+    });
+  }
+
+  window.addEventListener('scroll', onScrollEvent, { passive: true });
+  window.addEventListener('scrollend', function() { sendScroll(true); }, { passive: true });
+  window.addEventListener('touchend', function() { sendScroll(true); }, { passive: true });
+
+  window.__novelsBridge = {
+    init: function(generation, progress, fragment) {
+      activeGen = generation;
+      reportingEnabled = false;
+      lastReported = -1;
+      wrapTables();
+      if (fragment) {
+        const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];
+        if (el) { el.scrollIntoView({ behavior: 'instant', block: 'start' }); }
+      } else if (progress > 0) {
+        const doc = document.documentElement;
+        const body = document.body;
+        const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
+        const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
+        window.scrollTo(0, progress * maxScroll);
+      }
+      requestAnimationFrame(function() {
+        reportingEnabled = true;
+        post({ type: 'ready', generation: activeGen });
+      });
+    },
+    applyStyle: function(cssText) {
+      let el = document.getElementById('novels-epub-theme');
+      if (!el) {
+        el = document.createElement('style');
+        el.id = 'novels-epub-theme';
+        (document.head || document.documentElement).appendChild(el);
+      }
+      el.textContent = cssText;
+    },
+    scrollToFragment: function(fragment) {
+      const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(function() { sendScroll(true); }, 350);
+      }
+    },
+    scrollToBottom: function() {
+      const doc = document.documentElement;
+      const body = document.body;
+      const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
+      window.scrollTo({ top: scrollHeight, behavior: 'smooth' });
+      setTimeout(function() { sendScroll(true); }, 400);
+    }
+  };
+})();
+"""

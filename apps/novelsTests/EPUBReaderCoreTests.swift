@@ -70,9 +70,25 @@ final class EPUBReaderCoreTests: XCTestCase {
         XCTAssertFalse(csp.contains("https:"))
     }
 
-    func testHTMLPreparerNormalizesSelfClosingTagsStripsMetaRefreshAndInjectsNoScripts() throws {
+    func testOfflineContentRuleListCompilesInWebKit() async throws {
+        let store = try XCTUnwrap(WKContentRuleListStore.default())
+        let compiled = try await store.compileContentRuleList(
+            forIdentifier: "test.novels.epubOfflineBlock.\(UUID().uuidString)",
+            encodedContentRuleList: EPUBOfflineContentRules.rulesJSON
+        )
+        XCTAssertNotNil(compiled)
+    }
+
+    func testHTMLPreparerNormalizesSelfClosingTagsStripsNetworkHintsAndInjectsNoScripts() throws {
         let raw = """
-        <html><head><meta http-equiv="refresh" content="0;url=ch2.xhtml"></head>
+        <html><head>
+          <base href="https://evil.test/">
+          <meta http-equiv="refresh" content="0;url=ch2.xhtml">
+          <link rel="dns-prefetch" href="//evil.test">
+          <link rel="preconnect" href="https://evil.test">
+          <link rel="stylesheet" href="https://evil.test/remote.css">
+          <link rel="stylesheet" href="../Styles/local.css">
+        </head>
         <body><a id="n1"/><b>Đậm</b> <i>Nghiêng</i><div/><table><tr><td>Ô</td></tr></table></body></html>
         """
         let css = EPUBThemeCSS.build(theme: .dem, typography: .default, isMac: false)
@@ -84,7 +100,12 @@ final class EPUBReaderCoreTests: XCTestCase {
         XCTAssertTrue(prepared.contains("<div></div>"))
         XCTAssertTrue(prepared.contains("<b>Đậm</b>"))
         XCTAssertTrue(prepared.contains("<table><tr><td>Ô</td></tr></table>"))
+        XCTAssertTrue(prepared.contains("../Styles/local.css"))
         XCTAssertFalse(prepared.lowercased().contains("http-equiv=\"refresh\""))
+        XCTAssertFalse(prepared.lowercased().contains("dns-prefetch"))
+        XCTAssertFalse(prepared.lowercased().contains("preconnect"))
+        XCTAssertFalse(prepared.lowercased().contains("evil.test"))
+        XCTAssertFalse(prepared.lowercased().contains("<base"))
         XCTAssertFalse(prepared.lowercased().contains("<script"))
     }
 
@@ -262,6 +283,79 @@ final class EPUBReaderCoreTests: XCTestCase {
         XCTAssertFalse(viewModel.canGoNext)
         viewModel.navigateTo(spineIndex: 2, fragment: "n1")
         XCTAssertEqual(viewModel.spineIndex, 2)
+
+        // Active-generation load failure sets chapterLoadError; stale generation is ignored; retry clears and
+        // increments
+        let gen3 = viewModel.loadGeneration
+        viewModel.handleChapterLoadFailure(generation: gen1, message: "Stale")
+        XCTAssertNil(viewModel.chapterLoadError)
+        viewModel.handleChapterLoadFailure(generation: gen3, message: "Không thể hiển thị chương này")
+        XCTAssertEqual(viewModel.chapterLoadError, "Không thể hiển thị chương này")
+        viewModel.retryCurrentChapter()
+        XCTAssertNil(viewModel.chapterLoadError)
+        XCTAssertEqual(viewModel.loadGeneration, gen3 + 1)
+    }
+
+    func testSchemeHandlerReleasesTasksAfterFinishAndStopAndServesExtensionlessSpineXHTML() throws {
+        let opf = """
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>NoExt</dc:title></metadata>
+          <manifest>
+            <item id="ch1" href="Text/chapter01" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine><itemref idref="ch1"/></spine>
+        </package>
+        """
+        let epubURL = tempDir.appendingPathComponent("noext.epub")
+        try EPUBTestZIPBuilder.writeZIP(entries: [
+            .init(name: "OEBPS/content.opf", data: Data(opf.utf8)),
+            .init(name: "OEBPS/Text/chapter01", data: Data("<html><body><p>Extensionless</p></body></html>".utf8)),
+        ], to: epubURL)
+        let archive = try EPUBArchive(url: epubURL)
+        let book = try EPUBParser.parse(archive: archive, fallbackTitle: "NoExt")
+        let css = EPUBThemeCSS.build(theme: .sach, typography: .default, isMac: false)
+        let handler = EPUBSchemeHandler(book: book, archive: archive, initialCSS: css)
+        let webView = WKWebView()
+
+        // 1. Extensionless spine XHTML is recognized via spine MIME and served with HTML CSP + theme CSS,
+        // and the WKURLSchemeTask deallocates cleanly after finish (no retain cycle).
+        weak var weakFinishedTask: FakeSchemeTask?
+        do {
+            let exp = expectation(description: "extensionless xhtml finished")
+            let task = try FakeSchemeTask(url: XCTUnwrap(URL(string: "novels-epub://book/OEBPS/Text/chapter01")))
+            weakFinishedTask = task
+            task.onComplete = {
+                XCTAssertTrue(task.didFinishCalled)
+                let http = task.receivedResponse as? HTTPURLResponse
+                XCTAssertEqual(http?.value(forHTTPHeaderField: "Content-Type"), "text/html; charset=utf-8")
+                XCTAssertEqual(
+                    http?.value(forHTTPHeaderField: "Content-Security-Policy"),
+                    EPUBThemeCSS.contentSecurityPolicy
+                )
+                let body = String(data: task.receivedData, encoding: .utf8) ?? ""
+                XCTAssertTrue(body.contains("Extensionless"))
+                XCTAssertTrue(body.contains("novels-epub-theme"))
+                exp.fulfill()
+            }
+            handler.webView(webView, start: task)
+            wait(for: [exp], timeout: 2)
+            task.onComplete = nil
+        }
+
+        // 2. Stopped task also deallocates cleanly after queue drain
+        weak var weakStoppedTask: FakeSchemeTask?
+        do {
+            let stopped = try FakeSchemeTask(url: XCTUnwrap(URL(string: "novels-epub://book/OEBPS/Text/chapter01")))
+            weakStoppedTask = stopped
+            handler.webView(webView, start: stopped)
+            handler.webView(webView, stop: stopped)
+        }
+
+        let drainExp = expectation(description: "drain io and main queues")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { drainExp.fulfill() }
+        wait(for: [drainExp], timeout: 2)
+        XCTAssertNil(weakFinishedTask, "Finished scheme task leaked via retain cycle")
+        XCTAssertNil(weakStoppedTask, "Stopped scheme task leaked via retain cycle")
     }
 }
 

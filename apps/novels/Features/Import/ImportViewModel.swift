@@ -26,6 +26,7 @@ final class ImportViewModel {
     var catalogState: CatalogState = .idle
     var importState: ImportState = .idle
     var sortOption: SortOption = .nameAZ
+    var onBlockingStateChange: ((Bool) -> Void)?
     private var loadedBooks: [ExportedBook] = []
 
     var sortedBooks: [ExportedBook] {
@@ -87,6 +88,12 @@ final class ImportViewModel {
         guard importState == .idle else { return }
         try Task.checkCancellation()
         importState = .downloading
+        onBlockingStateChange?(true)
+        defer { onBlockingStateChange?(false) }
+        try await performImport(exported)
+    }
+
+    private func performImport(_ exported: ExportedBook) async throws {
         // One requestId correlates start -> success/fail in the Log viewer.
         let logCtx = ImportLogContext(
             requestId: UUID(),

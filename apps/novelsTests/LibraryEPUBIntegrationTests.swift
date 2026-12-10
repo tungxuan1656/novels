@@ -2,34 +2,82 @@ import Foundation
 @testable import novels
 import XCTest
 
-private struct FailingEPUBRepository: EPUBBookRepository {
+private final class ToggleableEPUBRepository: EPUBBookRepository, @unchecked Sendable {
+    var shouldFail = true
+    private let backing: FileEPUBRepository
+
+    init(root: URL) {
+        backing = FileEPUBRepository(root: root)
+    }
+
     func listBooks() throws -> [EPUBBook] {
-        throw EPUBError.invalidArchive
+        if shouldFail {
+            throw EPUBError.invalidArchive
+        }
+        return try backing.listBooks()
     }
 
     func book(slug: String) throws -> EPUBBook? {
-        nil
+        try backing.book(slug: slug)
     }
 
     func archiveURL(slug: String) throws -> URL {
-        throw EPUBError.bookNotFound(slug: slug)
+        try backing.archiveURL(slug: slug)
     }
 
     func coverURL(for book: EPUBBook) -> URL? {
-        nil
+        backing.coverURL(for: book)
     }
 
     func stageImport(from sourceURL: URL) throws -> StagedEPUBImport {
-        throw EPUBError.invalidArchive
+        try backing.stageImport(from: sourceURL)
     }
 
     func commitImport(_ staged: StagedEPUBImport) throws {
-        throw EPUBError.saveFailed
+        try backing.commitImport(staged)
     }
 
-    func discardImport(_ staged: StagedEPUBImport) {}
+    func discardImport(_ staged: StagedEPUBImport) {
+        backing.discardImport(staged)
+    }
+
     func deleteBook(slug: String) throws {
-        throw EPUBError.bookNotFound(slug: slug)
+        try backing.deleteBook(slug: slug)
+    }
+}
+
+private struct EmptyCatalogStub: CatalogFetching {
+    func fetchCatalog() async throws -> [ExportedBook] {
+        []
+    }
+}
+
+private actor SuspendedDownloaderStub: Downloader {
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var startedWaiter: CheckedContinuation<Void, Never>?
+    private var hasStarted = false
+
+    func download(from url: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { cont in
+            continuation = cont
+            hasStarted = true
+            startedWaiter?.resume()
+            startedWaiter = nil
+        }
+    }
+
+    func waitUntilStarted() async {
+        if hasStarted {
+            return
+        }
+        await withCheckedContinuation { cont in
+            startedWaiter = cont
+        }
+    }
+
+    func finishWithFailure() {
+        continuation?.resume(throwing: URLError(.cancelled))
+        continuation = nil
     }
 }
 
@@ -115,17 +163,46 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
         XCTAssertEqual(settings.session?.onScreen, true)
     }
 
-    func testEPUBLoadFailurePreservesZIPNovels() async throws {
+    func testEPUBLoadFailurePreservesZIPNovelsAndRecoversOnRetry() async throws {
         try writeZIPNovel(slug: "zip-ok", name: "ZIP Ok")
+        let epubURL = tempDir.appendingPathComponent("retry.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, title: "EPUB Retry")
+        let toggleRepo = ToggleableEPUBRepository(root: epubsRoot)
+        let staged = try toggleRepo.stageImport(from: epubURL)
+        try toggleRepo.commitImport(staged)
+
         let vm = LibraryViewModel(
             repository: FileBookRepository(root: booksRoot),
-            epubRepository: FailingEPUBRepository(),
+            epubRepository: toggleRepo,
             epubProgressStore: EPUBProgressStore(defaults: defaults),
             settingsStore: SettingsStore(userDefaults: defaults)
         )
         await vm.load(force: true)
         XCTAssertEqual(vm.books.map(\.id), ["zip-ok"])
         XCTAssertTrue(vm.epubBooks.isEmpty)
+        XCTAssertTrue(vm.epubLoadFailed)
+        XCTAssertFalse(vm.zipLoadFailed)
+        vm.filter = .epubs
+        XCTAssertTrue(vm.isCurrentFilterLoadFailed)
+
+        // Retry after transient failure clears error flag and loads EPUB
+        toggleRepo.shouldFail = false
+        await vm.load(force: true)
+        XCTAssertFalse(vm.epubLoadFailed)
+        XCTAssertFalse(vm.isCurrentFilterLoadFailed)
+        XCTAssertEqual(vm.epubBooks.map(\.id), ["epub-retry"])
+    }
+
+    func testSafeErrorCodeRedactsFilePaths() {
+        let pathError = NSError(
+            domain: NSCocoaErrorDomain,
+            code: 513,
+            userInfo: [NSFilePathErrorKey: "/Users/secret/private/book.epub"]
+        )
+        let logged = LibraryViewModel.safeErrorCode(pathError)
+        XCTAssertEqual(logged, "\(NSCocoaErrorDomain):513")
+        XCTAssertFalse(logged.contains("/Users/"))
+        XCTAssertEqual(LibraryViewModel.safeErrorCode(EPUBError.drmProtected), "drmProtected")
     }
 
     func testOverwriteTransactionAndBidirectionalModalLock() async throws {
@@ -225,7 +302,7 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
         XCTAssertEqual(relaunchRouter.path, [.epubReading(bookId: staged.book.id)])
     }
 
-    func testExternalOpenRefusesToPopLockedZIPImport() {
+    func testExternalOpenRefusesToPopLockedZIPImportDuringRealImport() async {
         let epubRepo = FileEPUBRepository(root: epubsRoot)
         let router = makeRouter(
             settings: SettingsStore(userDefaults: defaults),
@@ -234,9 +311,47 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
         )
         let addID = UUID()
         router.push(.addBook(addID))
-        router.isBlockingZIPImport = true
+
+        let downloader = SuspendedDownloaderStub()
+        let importVM = ImportViewModel(
+            catalogService: EmptyCatalogStub(),
+            repository: FileBookRepository(root: booksRoot),
+            downloader: downloader
+        )
+        importVM.onBlockingStateChange = { router.isBlockingZIPImport = $0 }
+        let sampleExport = ExportedBook(
+            id: 1,
+            bookId: 1,
+            exportUrl: "https://example.com/book.zip",
+            fileSize: 1024,
+            exportFormat: "zip",
+            exportedAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            book: BookMeta(
+                id: 1,
+                name: "Test",
+                slug: "test",
+                author: nil,
+                chapterCount: 1,
+                status: nil,
+                synopsis: nil,
+                lastUpdated: nil
+            )
+        )
+
+        let importTask = Task {
+            try? await importVM.importBook(sampleExport)
+        }
+        await downloader.waitUntilStarted()
+
+        // Lock must already be active without waiting for any SwiftUI onChange render pass
+        XCTAssertTrue(router.isBlockingZIPImport)
         XCTAssertFalse(router.handleExternalEPUBOpen(isLibraryBusy: false, busyMessage: ""))
         XCTAssertEqual(router.path, [.addBook(addID)])
+
+        await downloader.finishWithFailure()
+        await importTask.value
+        XCTAssertFalse(router.isBlockingZIPImport)
     }
 
     private func makeRouter(

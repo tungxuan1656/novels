@@ -1,4 +1,3 @@
-// swiftlint:disable trailing_comma
 import Foundation
 import SwiftSoup
 import ZIPFoundation
@@ -11,11 +10,6 @@ nonisolated struct EPUBManifestItem: Sendable {
 }
 
 nonisolated enum EPUBParser {
-    private static let allowedFontObfuscationAlgorithms: Set<String> = [
-        "http://www.idpf.org/2008/embedding",
-        "http://ns.adobe.com/pdf/enc#RC",
-    ]
-
     private static let fontExtensions: Set<String> = ["ttf", "otf", "woff", "woff2"]
 
     static func parse(archive: EPUBArchive, fallbackTitle: String) throws -> EPUBBook {
@@ -31,12 +25,15 @@ nonisolated enum EPUBParser {
         }
 
         let manifest = try parseManifest(opfDoc: opfDoc, opfBasePath: opfBasePath, archive: archive)
+        let rawSpine = try parseSpine(opfDoc: opfDoc, manifest: manifest)
+        let spinePaths = Set(rawSpine.map(\.href))
         let obfuscatedFonts = try validateEncryptionAndCollectObfuscatedFonts(
             archive: archive,
             manifestByPath: Dictionary(
                 manifest.values.map { ($0.canonicalPath, $0) },
                 uniquingKeysWith: { first, _ in first }
-            )
+            ),
+            spinePaths: spinePaths
         )
 
         let rawTitle = extractTitle(opfDoc: opfDoc, fallbackTitle: fallbackTitle)
@@ -48,7 +45,6 @@ nonisolated enum EPUBParser {
         let language = extractFirstTagText(opfDoc: opfDoc, localNames: ["language"])
         let coverPath = extractCoverPath(opfDoc: opfDoc, manifest: manifest)
 
-        let rawSpine = try parseSpine(opfDoc: opfDoc, manifest: manifest)
         let toc = EPUBTOCParser.parse(
             archive: archive,
             opfDoc: opfDoc,
@@ -74,12 +70,24 @@ nonisolated enum EPUBParser {
     }
 
     static func decodeText(_ data: Data) -> String? {
+        if data.count >= 2 {
+            let b0 = data[data.startIndex]
+            let b1 = data[data.index(after: data.startIndex)]
+            if (b0 == 0xFE && b1 == 0xFF) || (b0 == 0xFF && b1 == 0xFE) {
+                return String(data: data, encoding: .utf16)
+            }
+            if data.count >= 4, data.count % 2 == 0 {
+                if b0 == 0x00, b1 == 0x3C, let utf16BE = String(data: data, encoding: .utf16BigEndian) {
+                    return utf16BE
+                }
+                if b0 == 0x3C, b1 == 0x00, let utf16LE = String(data: data, encoding: .utf16LittleEndian) {
+                    return utf16LE
+                }
+            }
+        }
         let stripped = stripUTF8BOM(data)
         if let utf8 = String(data: stripped, encoding: .utf8) {
             return utf8
-        }
-        if let utf16 = String(data: data, encoding: .utf16) {
-            return utf16
         }
         if let cp1252 = String(data: data, encoding: .windowsCP1252) {
             return cp1252
@@ -202,7 +210,8 @@ nonisolated enum EPUBParser {
 
     private static func validateEncryptionAndCollectObfuscatedFonts(
         archive: EPUBArchive,
-        manifestByPath: [String: EPUBManifestItem]
+        manifestByPath: [String: EPUBManifestItem],
+        spinePaths: Set<String>
     ) throws -> Set<String> {
         let entry: Entry
         // swiftlint:disable switch_case_alignment
@@ -222,33 +231,13 @@ nonisolated enum EPUBParser {
         } catch {
             throw EPUBError.drmProtected
         }
-        guard let xml = decodeText(data),
-              let doc = try? SwiftSoup.parse(xml, "", Parser.xmlParser())
-        else {
-            throw EPUBError.drmProtected
-        }
 
-        let encryptedNodes = elements(in: doc, matchingLocalName: "encrypteddata")
-        if encryptedNodes.isEmpty {
-            let hasOtherElements = (try? doc.getAllElements().array().contains { element in
-                let name = localTagName(element)
-                return !name.isEmpty && name != "#root" && name != "encryption"
-            }) ?? true
-            if hasOtherElements {
-                throw EPUBError.drmProtected
-            }
-            return []
-        }
-
+        let encryptionEntries = try EPUBEncryptionXMLParser.parse(data)
         var obfuscatedFonts = Set<String>()
-        for node in encryptedNodes {
-            guard let methodNode = elements(in: node, matchingLocalName: "encryptionmethod").first,
-                  let algorithm = try? methodNode.attr("Algorithm"),
-                  allowedFontObfuscationAlgorithms.contains(algorithm),
-                  let cipherRef = elements(in: node, matchingLocalName: "cipherreference").first,
-                  let rawURI = try? cipherRef.attr("URI"),
-                  let resolved = EPUBPathResolver.resolveReference(rawURI, relativeToBaseDir: ""),
-                  !resolved.path.isEmpty
+        for item in encryptionEntries {
+            guard let resolved = EPUBPathResolver.resolveReference(item.rawURI, relativeToBaseDir: ""),
+                  !resolved.path.isEmpty,
+                  resolved.fragment == nil
             else {
                 throw EPUBError.drmProtected
             }
@@ -263,7 +252,9 @@ nonisolated enum EPUBParser {
             }
             // swiftlint:enable switch_case_alignment
 
-            guard isFontResource(path: canonicalPath, manifestItem: manifestByPath[canonicalPath]) else {
+            guard !spinePaths.contains(canonicalPath),
+                  isVerifiedFontResource(path: canonicalPath, manifestItem: manifestByPath[canonicalPath])
+            else {
                 throw EPUBError.drmProtected
             }
             obfuscatedFonts.insert(canonicalPath)
@@ -273,15 +264,19 @@ nonisolated enum EPUBParser {
 }
 
 private nonisolated extension EPUBParser {
-    static func isFontResource(path: String, manifestItem: EPUBManifestItem?) -> Bool {
+    static func isVerifiedFontResource(path: String, manifestItem: EPUBManifestItem?) -> Bool {
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        guard fontExtensions.contains(ext) else {
+            return false
+        }
         if let mediaType = manifestItem?.mediaType.lowercased() {
             return mediaType.hasPrefix("font/")
                 || mediaType.hasPrefix("application/font-")
                 || mediaType.hasPrefix("application/x-font-")
                 || mediaType == "application/vnd.ms-opentype"
+                || mediaType == "application/octet-stream"
         }
-        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
-        return fontExtensions.contains(ext)
+        return true
     }
 
     // MARK: - Metadata Helpers
@@ -395,5 +390,3 @@ nonisolated extension EPUBParser {
         return raw
     }
 }
-
-// swiftlint:enable trailing_comma
