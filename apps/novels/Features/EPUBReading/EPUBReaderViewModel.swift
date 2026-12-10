@@ -49,7 +49,8 @@ final class EPUBReaderViewModel {
         EPUBThemeCSS.build(
             theme: settingsStore.readingTheme,
             typography: settingsStore.typography,
-            isMac: isMac
+            isMac: isMac,
+            textAlignment: settingsStore.epubTextAlignment
         )
     }
 

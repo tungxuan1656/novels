@@ -26,6 +26,7 @@ All keys are strings (or string-stored numbers/JSON) in `UserDefaults`. Sanitiza
 | `AI_MODE` | `string` | `none` | App-wide AI reading mode (`none` / `rewrite` / `bilingual`; labels Bản gốc / Dịch / Song ngữ); unknown → `none` |
 | `bilingualEnglishPrimary` | `boolean` | `false` | App-wide bilingual appearance only; true swaps primary styling to English; Reader sheet only; no AI/cache changes |
 | `readingTheme` | `string` | `sach` | Reading theme Full 5 (`sach` / `xanhDiu` / `xanhLam` / `dem` / `amoled`); unknown → `sach`; offline-first via `SettingsStore` |
+| `epubTextAlignment` | `string` | `original` | EPUB paragraph alignment (`original` / `left` / `justified`; labels Mặc định / Trái / Đều 2 bên); EPUB Reader sheet only; unknown → `original` |
 | `DIAGNOSTICS_VERBOSE` | `boolean` | `false` | Opt-in snippet detail for Log timeline (body ≤100/200 chars, host+path); secrets stay `<redacted>`, prompt never raw |
 | Typography: `font`, `fontSize`, `lineHeight` | mixed | per `../../docs/product/business-rules.md` BR-11 | Persisted, applies to every render; missing → defaults |
 
@@ -44,6 +45,7 @@ UI groups: catalog address, AI (URL AI/model/API key/provider/thinking/headers/b
 - **Prefetch N block-vs-coerce:** the editor **blocks** invalid or out-of-range input (save disabled, old value kept — it never writes a fallback). `save()` → `sanitize()` **coerces** an out-of-range stored value (`PREFETCH_COUNT` → `3`). Chunk size follows the same shape with fallback `1300`. Out of range or NaN on read → `1300` / `3`.
 - **AI mode:** rawValue string of `AIMode`; missing or not `none`/`rewrite`/`bilingual` → `none`.
 - **Reading theme:** rawValue string of `ReadingTheme` (`sach` / `xanhDiu` / `xanhLam` / `dem` / `amoled`); missing, non-string, unknown, or legacy trio (`vangGiay` / `trang` / `den`) → `sach`. Persisted via `UserDefaults` key `readingTheme`, applied live to `ReaderView` + `ReaderBottomSheet`.
+- **EPUB text alignment:** rawValue string of `EPUBTextAlignment` (`original` / `left` / `justified`); missing or unknown → `original`. Persisted via `UserDefaults` key `epubTextAlignment`, applied live to `EPUBReaderView` CSS via `ReaderBottomSheet`.
 - **Diagnostics verbose:** boolean, default `false`; unknown → `false`.
 - **Typography:** `fontSize 12..40 step 1`, `lineHeight 1.0..50 step 0.5`; invalid → defaults.
 

@@ -92,7 +92,7 @@ struct EPUBReaderView: View {
                     viewModel: nil,
                     onClose: { showSheet = false }
                 )
-                .presentationDetents([.height(420), .large])
+                .presentationDetents([.height(460), .large])
                 .preferredColorScheme(theme.preferredColorScheme)
             }
             .onAppear {
