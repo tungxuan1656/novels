@@ -41,7 +41,10 @@ final nonisolated class EPUBEncryptionXMLParser: NSObject, XMLParserDelegate {
     private var entries: [EPUBEncryptionEntry] = []
 
     static func parse(_ data: Data) throws -> [EPUBEncryptionEntry] {
-        guard !data.isEmpty else {
+        let decoded = try decodeStrictOCFXML(data)
+        guard decoded.range(of: "<!doctype", options: .caseInsensitive) == nil,
+              decoded.range(of: "<!entity", options: .caseInsensitive) == nil
+        else {
             throw EPUBError.drmProtected
         }
         let delegate = EPUBEncryptionXMLParser()
@@ -52,7 +55,7 @@ final nonisolated class EPUBEncryptionXMLParser: NSObject, XMLParserDelegate {
         parser.shouldResolveExternalEntities = false
 
         let ok = parser.parse()
-        guard ok, !delegate.failed, delegate.sawRoot, delegate.stack.isEmpty else {
+        guard ok, !delegate.failed, delegate.sawRoot, delegate.stack.isEmpty, !delegate.entries.isEmpty else {
             throw EPUBError.drmProtected
         }
         return delegate.entries
@@ -260,6 +263,95 @@ final nonisolated class EPUBEncryptionXMLParser: NSObject, XMLParserDelegate {
     private func fail(_ parser: XMLParser) {
         failed = true
         parser.abortParsing()
+    }
+}
+
+private nonisolated extension EPUBEncryptionXMLParser {
+    enum StrictEncoding {
+        case utf8
+        case utf16
+    }
+
+    /// Enforces EPUB OCF's UTF-8 / UTF-16-with-BOM encoding boundary and rejects mismatched XML prolog
+    /// encodings or NUL bytes so the DTD preflight and Foundation `XMLParser` interpret identical text.
+    static func decodeStrictOCFXML(_ data: Data) throws -> String {
+        guard !data.isEmpty else {
+            throw EPUBError.drmProtected
+        }
+        // Reject UTF-32 BOMs explicitly (FF FE 00 00 would otherwise look like a UTF-16LE BOM).
+        if data.count >= 4 {
+            let b0 = data[data.startIndex]
+            let b1 = data[data.index(data.startIndex, offsetBy: 1)]
+            let b2 = data[data.index(data.startIndex, offsetBy: 2)]
+            let b3 = data[data.index(data.startIndex, offsetBy: 3)]
+            if (b0 == 0x00 && b1 == 0x00 && b2 == 0xFE && b3 == 0xFF)
+                || (b0 == 0xFF && b1 == 0xFE && b2 == 0x00 && b3 == 0x00)
+            { // swiftlint:disable:this opening_brace
+                throw EPUBError.drmProtected
+            }
+        }
+
+        let decoded: String
+        let detectedEncoding: StrictEncoding
+        if data.count >= 2,
+           (data[data.startIndex] == 0xFE && data[data.index(after: data.startIndex)] == 0xFF)
+           || (data[data.startIndex] == 0xFF && data[data.index(after: data.startIndex)] == 0xFE)
+        { // swiftlint:disable:this opening_brace
+            guard data.count % 2 == 0,
+                  let text = String(data: data, encoding: .utf16),
+                  !text.unicodeScalars.contains(where: { $0.value == 0 })
+            else {
+                throw EPUBError.drmProtected
+            }
+            decoded = text
+            detectedEncoding = .utf16
+        } else {
+            // Reject any NUL byte (blocks BOM-less UTF-16/UTF-32 and NUL-padded UTF-8).
+            guard !data.contains(0),
+                  let text = String(data: stripUTF8BOM(data), encoding: .utf8)
+            else {
+                throw EPUBError.drmProtected
+            }
+            decoded = text
+            detectedEncoding = .utf8
+        }
+
+        try validateDeclaredEncodingIfPresent(in: decoded, expected: detectedEncoding)
+        return decoded
+    }
+
+    static func validateDeclaredEncodingIfPresent(in xml: String, expected: StrictEncoding) throws {
+        var trimmed = xml
+        if trimmed.unicodeScalars.first == "\u{FEFF}" {
+            trimmed.removeFirst()
+        }
+        guard trimmed.lowercased().hasPrefix("<?xml") else {
+            return
+        }
+        guard let closeRange = trimmed.range(of: "?>") else {
+            throw EPUBError.drmProtected
+        }
+        let prolog = String(trimmed[trimmed.startIndex ..< closeRange.lowerBound])
+        guard prolog.range(of: "encoding", options: .caseInsensitive) != nil else {
+            return
+        }
+        guard let regex = try? NSRegularExpression(
+            pattern: "encoding\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')",
+            options: [.caseInsensitive]
+        ),
+            let match = regex.firstMatch(in: prolog, range: NSRange(prolog.startIndex..., in: prolog))
+        else {
+            throw EPUBError.drmProtected
+        }
+        let valueRange = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
+        guard let swiftRange = Range(valueRange, in: prolog) else {
+            throw EPUBError.drmProtected
+        }
+        let declared = prolog[swiftRange].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let allowed: Set<String> = expected == .utf8 ? ["utf-8"] : ["utf-16", "utf-16be", "utf-16le"]
+        guard allowed.contains(declared) else {
+            throw EPUBError.drmProtected
+        }
     }
 }
 

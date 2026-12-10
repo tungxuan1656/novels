@@ -66,7 +66,10 @@ struct AddBookView: View {
             }
             .disabled(viewModel.importState != .idle)
             .task {
-                viewModel.onBlockingStateChange = { router.isBlockingZIPImport = $0 }
+                let activeRouter = router
+                viewModel.onBlockingStateChange = { [weak activeRouter] isBlocking in
+                    activeRouter?.isBlockingZIPImport = isBlocking
+                }
                 await viewModel.loadCatalog()
             }
             .refreshable {
@@ -129,15 +132,18 @@ struct AddBookView: View {
                     Section {
                         ForEach(viewModel.sortedBooks, id: \.id) { exp in
                             BookRowButton(accessory: .download) {
-                                guard viewModel.importState == .idle, !router.isBlockingZIPImport else { return }
-                                router.isBlockingZIPImport = true
-                                viewModel.onBlockingStateChange = { router.isBlockingZIPImport = $0 }
+                                let activeRouter = router
+                                guard viewModel.importState == .idle, !activeRouter.isBlockingZIPImport else { return }
+                                activeRouter.isBlockingZIPImport = true
+                                viewModel.onBlockingStateChange = { [weak activeRouter] isBlocking in
+                                    activeRouter?.isBlockingZIPImport = isBlocking
+                                }
                                 Task {
-                                    defer { router.isBlockingZIPImport = false }
+                                    defer { activeRouter.isBlockingZIPImport = false }
                                     do {
                                         try await viewModel.importBook(exp)
                                         toast.show("Đã nhập sách", type: .success)
-                                        router.pop(ifTop: .addBook(id))
+                                        activeRouter.pop(ifTop: .addBook(id))
                                     } catch let error as ImportError {
                                         switch error {
                                             case .downloadFailed:

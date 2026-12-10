@@ -296,20 +296,25 @@ final class EPUBReaderCoreTests: XCTestCase {
         XCTAssertEqual(viewModel.loadGeneration, gen3 + 1)
     }
 
-    func testSchemeHandlerReleasesTasksAfterFinishAndStopAndServesExtensionlessSpineXHTML() throws {
+    func testSchemeHandlerReleasesTasksAfterFinishAndStopAndServesSpineMIMEVariants() throws {
         let opf = """
         <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
           <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>NoExt</dc:title></metadata>
           <manifest>
-            <item id="ch1" href="Text/chapter01" media-type="application/xhtml+xml"/>
+            <item id="ch1" href="Text/chapter01" media-type="application/xhtml+xml; charset=utf-8"/>
+            <item id="ch2" href="Text/mislabeled.xhtml" media-type="text/plain"/>
           </manifest>
-          <spine><itemref idref="ch1"/></spine>
+          <spine>
+            <itemref idref="ch1"/>
+            <itemref idref="ch2"/>
+          </spine>
         </package>
         """
         let epubURL = tempDir.appendingPathComponent("noext.epub")
         try EPUBTestZIPBuilder.writeZIP(entries: [
             .init(name: "OEBPS/content.opf", data: Data(opf.utf8)),
             .init(name: "OEBPS/Text/chapter01", data: Data("<html><body><p>Extensionless</p></body></html>".utf8)),
+            .init(name: "OEBPS/Text/mislabeled.xhtml", data: Data("<html><body><p>Mislabeled</p></body></html>".utf8)),
         ], to: epubURL)
         let archive = try EPUBArchive(url: epubURL)
         let book = try EPUBParser.parse(archive: archive, fallbackTitle: "NoExt")
@@ -317,29 +322,17 @@ final class EPUBReaderCoreTests: XCTestCase {
         let handler = EPUBSchemeHandler(book: book, archive: archive, initialCSS: css)
         let webView = WKWebView()
 
-        // 1. Extensionless spine XHTML is recognized via spine MIME and served with HTML CSP + theme CSS,
+        // 1. Parameterized extensionless XHTML and mislabeled `.xhtml` (`text/plain`) both render as HTML,
         // and the WKURLSchemeTask deallocates cleanly after finish (no retain cycle).
         weak var weakFinishedTask: FakeSchemeTask?
-        do {
-            let exp = expectation(description: "extensionless xhtml finished")
-            let task = try FakeSchemeTask(url: XCTUnwrap(URL(string: "novels-epub://book/OEBPS/Text/chapter01")))
-            weakFinishedTask = task
-            task.onComplete = {
-                XCTAssertTrue(task.didFinishCalled)
-                let http = task.receivedResponse as? HTTPURLResponse
-                XCTAssertEqual(http?.value(forHTTPHeaderField: "Content-Type"), "text/html; charset=utf-8")
-                XCTAssertEqual(
-                    http?.value(forHTTPHeaderField: "Content-Security-Policy"),
-                    EPUBThemeCSS.contentSecurityPolicy
-                )
-                let body = String(data: task.receivedData, encoding: .utf8) ?? ""
-                XCTAssertTrue(body.contains("Extensionless"))
-                XCTAssertTrue(body.contains("novels-epub-theme"))
-                exp.fulfill()
+        for (path, marker) in [
+            ("OEBPS/Text/chapter01", "Extensionless"),
+            ("OEBPS/Text/mislabeled.xhtml", "Mislabeled"),
+        ] {
+            let task = try runHTMLSchemeRequest(handler: handler, webView: webView, path: path, expectedText: marker)
+            if path == "OEBPS/Text/chapter01" {
+                weakFinishedTask = task
             }
-            handler.webView(webView, start: task)
-            wait(for: [exp], timeout: 2)
-            task.onComplete = nil
         }
 
         // 2. Stopped task also deallocates cleanly after queue drain
@@ -356,6 +349,33 @@ final class EPUBReaderCoreTests: XCTestCase {
         wait(for: [drainExp], timeout: 2)
         XCTAssertNil(weakFinishedTask, "Finished scheme task leaked via retain cycle")
         XCTAssertNil(weakStoppedTask, "Stopped scheme task leaked via retain cycle")
+    }
+
+    private func runHTMLSchemeRequest(
+        handler: EPUBSchemeHandler,
+        webView: WKWebView,
+        path: String,
+        expectedText: String
+    ) throws -> FakeSchemeTask {
+        let exp = expectation(description: "serve \(path)")
+        let task = try FakeSchemeTask(url: XCTUnwrap(URL(string: "novels-epub://book/\(path)")))
+        task.onComplete = {
+            XCTAssertTrue(task.didFinishCalled)
+            let http = task.receivedResponse as? HTTPURLResponse
+            XCTAssertEqual(http?.value(forHTTPHeaderField: "Content-Type"), "text/html; charset=utf-8")
+            XCTAssertEqual(
+                http?.value(forHTTPHeaderField: "Content-Security-Policy"),
+                EPUBThemeCSS.contentSecurityPolicy
+            )
+            let body = String(data: task.receivedData, encoding: .utf8) ?? ""
+            XCTAssertTrue(body.contains(expectedText))
+            XCTAssertTrue(body.contains("novels-epub-theme"))
+            exp.fulfill()
+        }
+        handler.webView(webView, start: task)
+        wait(for: [exp], timeout: 2)
+        task.onComplete = nil
+        return task
     }
 }
 

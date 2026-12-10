@@ -49,13 +49,18 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
         var lower: [String: [(Entry, String)]] = [:]
         var paths: [String] = []
         var fileEntries: [Entry] = []
-        var totalEntriesSeen: UInt64 = 0
+        var totalEntriesSeen = 0
 
         for entry in opened {
+            let entryIndex = totalEntriesSeen
             totalEntriesSeen += 1
-            if totalEntriesSeen > UInt64(maxEntryCount) {
+            if totalEntriesSeen > maxEntryCount {
                 throw EPUBError.archiveTooLarge
             }
+            guard entryIndex < cdSummary.entries.count else {
+                throw EPUBError.invalidArchive
+            }
+            try Self.verifyEntryParity(entry, matches: cdSummary.entries[entryIndex])
             if entry.type == .directory {
                 if !entry.path.isEmpty {
                     let trimmed = entry.path.hasSuffix("/") ? String(entry.path.dropLast()) : entry.path
@@ -80,7 +85,7 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
             paths.append(canonical)
         }
 
-        guard totalEntriesSeen == cdSummary.entryCount else {
+        guard UInt64(totalEntriesSeen) == cdSummary.entryCount else {
             throw EPUBError.invalidArchive
         }
 
@@ -170,6 +175,23 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
             throw EPUBError.invalidArchive
         }
         return buffer
+    }
+
+    private static func verifyEntryParity(
+        _ entry: Entry,
+        matches expected: ZIPCentralDirectoryEntryIdentity
+    ) throws {
+        guard entry.path(using: .isoLatin1) == expected.rawNameLatin1 else {
+            throw EPUBError.invalidArchive
+        }
+        if expected.uncompressedSize32 != UInt32.max,
+           entry.uncompressedSize != UInt64(expected.uncompressedSize32)
+        { // swiftlint:disable:this opening_brace
+            throw EPUBError.invalidArchive
+        }
+        if !expected.usesDataDescriptor, entry.type != .directory, entry.checksum != expected.crc32 {
+            throw EPUBError.invalidArchive
+        }
     }
 
     static func mimeType(forPath path: String, manifestMediaType: String? = nil) -> String {

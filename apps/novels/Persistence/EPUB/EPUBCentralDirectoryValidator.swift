@@ -1,13 +1,22 @@
 import Foundation
 
+nonisolated struct ZIPCentralDirectoryEntryIdentity: Sendable, Equatable {
+    let rawNameLatin1: String
+    let crc32: UInt32
+    let uncompressedSize32: UInt32
+    let usesDataDescriptor: Bool
+}
+
 nonisolated struct ZIPCentralDirectorySummary: Sendable {
     let entryCount: UInt64
     let offset: UInt64
     let size: UInt64
+    let entries: [ZIPCentralDirectoryEntryIdentity]
 }
 
 /// Independently verifies ZIP EOCD (and ZIP64 EOCD when present) plus every Central Directory header
-/// so truncated/corrupt tail entries or ZIP-encrypted entries cannot silently slip past `ZIPFoundation`'s iterator.
+/// using the exact EOCD/ZIP64 rules of `ZIPFoundation 0.9.21`, returning per-entry identities so
+/// `EPUBArchive` can prove both readers walk the exact same Central Directory.
 nonisolated enum EPUBCentralDirectoryValidator {
     private static let eocdSignature: UInt32 = 0x0605_4B50
     private static let zip64LocatorSignature: UInt32 = 0x0706_4B50
@@ -17,9 +26,16 @@ nonisolated enum EPUBCentralDirectoryValidator {
     private static let eocdMinSize = 22
     private static let zip64LocatorSize = 20
     private static let zip64EOCDMinSize = 56
+    private static let zip64StandardRecordSize: UInt64 = 44
     private static let cdHeaderFixedSize = 46
     private static let maxCommentLength = 65535
     private static let maxCentralDirectoryBytes: UInt64 = 32 * 1024 * 1024
+
+    private struct CentralDirectoryRegion {
+        let entryCount: UInt64
+        let offset: UInt64
+        let size: UInt64
+    }
 
     static func validate(url: URL, maxEntryCount: Int) throws -> ZIPCentralDirectorySummary {
         let handle: FileHandle
@@ -40,21 +56,26 @@ nonisolated enum EPUBCentralDirectoryValidator {
             throw EPUBError.invalidArchive
         }
 
-        let summary = try locateCentralDirectory(handle: handle, fileSize: fileSize, maxEntryCount: maxEntryCount)
-        try walkCentralDirectory(handle: handle, summary: summary)
-        return summary
+        let region = try locateCentralDirectory(handle: handle, fileSize: fileSize, maxEntryCount: maxEntryCount)
+        let entries = try walkCentralDirectory(handle: handle, region: region)
+        return ZIPCentralDirectorySummary(
+            entryCount: region.entryCount,
+            offset: region.offset,
+            size: region.size,
+            entries: entries
+        )
     }
 
     private static func locateCentralDirectory(
         handle: FileHandle,
         fileSize: UInt64,
         maxEntryCount: Int
-    ) throws -> ZIPCentralDirectorySummary {
+    ) throws -> CentralDirectoryRegion {
         let searchWindow = min(fileSize, UInt64(eocdMinSize + maxCommentLength))
         let windowStart = fileSize - searchWindow
         let tailData = try readSlice(handle: handle, offset: windowStart, count: Int(searchWindow))
 
-        guard let eocdRelative = findEOCDOffset(in: tailData) else {
+        guard let eocdRelative = findUnambiguousLastEOCDOffset(in: tailData) else {
             throw EPUBError.invalidArchive
         }
         let eocdOffset = windowStart + UInt64(eocdRelative)
@@ -66,9 +87,9 @@ nonisolated enum EPUBCentralDirectoryValidator {
         let cdSize32 = readUInt32(tailData, at: eocdRelative + 12)
         let cdOffset32 = readUInt32(tailData, at: eocdRelative + 16)
 
-        if let zip64 = try readZIP64SummaryIfPresent(handle: handle, eocdOffset: eocdOffset) {
-            try validateBounds(summary: zip64.summary, upperBound: zip64.upperBound, maxEntryCount: maxEntryCount)
-            return zip64.summary
+        if let zip64 = try readZIP64RegionIfPresent(handle: handle, eocdOffset: eocdOffset) {
+            try validateBounds(region: zip64.region, upperBound: zip64.upperBound, maxEntryCount: maxEntryCount)
+            return zip64.region
         }
 
         guard diskNumber == 0,
@@ -81,32 +102,32 @@ nonisolated enum EPUBCentralDirectoryValidator {
             throw EPUBError.invalidArchive
         }
 
-        let summary = ZIPCentralDirectorySummary(
+        let region = CentralDirectoryRegion(
             entryCount: UInt64(totalEntries16),
             offset: UInt64(cdOffset32),
             size: UInt64(cdSize32)
         )
-        try validateBounds(summary: summary, upperBound: eocdOffset, maxEntryCount: maxEntryCount)
-        return summary
+        try validateBounds(region: region, upperBound: eocdOffset, maxEntryCount: maxEntryCount)
+        return region
     }
 
-    private static func findEOCDOffset(in tailData: Data) -> Int? {
+    /// Matches `ZIPFoundation 0.9.21`'s backwards scan by taking the LAST EOCD signature in the tail window
+    /// and rejecting the archive if that signature's comment does not terminate cleanly at EOF.
+    private static func findUnambiguousLastEOCDOffset(in tailData: Data) -> Int? {
         guard tailData.count >= eocdMinSize else { return nil }
         for offset in stride(from: tailData.count - eocdMinSize, through: 0, by: -1)
             where readUInt32(tailData, at: offset) == eocdSignature
         { // swiftlint:disable:this opening_brace
             let commentLength = Int(readUInt16(tailData, at: offset + 20))
-            if offset + eocdMinSize + commentLength == tailData.count {
-                return offset
-            }
+            return offset + eocdMinSize + commentLength == tailData.count ? offset : nil
         }
         return nil
     }
 
-    private static func readZIP64SummaryIfPresent(
+    private static func readZIP64RegionIfPresent(
         handle: FileHandle,
         eocdOffset: UInt64
-    ) throws -> (summary: ZIPCentralDirectorySummary, upperBound: UInt64)? {
+    ) throws -> (region: CentralDirectoryRegion, upperBound: UInt64)? {
         guard eocdOffset >= UInt64(zip64LocatorSize) else { return nil }
         let locatorOffset = eocdOffset - UInt64(zip64LocatorSize)
         let locator = try readSlice(handle: handle, offset: locatorOffset, count: zip64LocatorSize)
@@ -117,9 +138,15 @@ nonisolated enum EPUBCentralDirectoryValidator {
         let startDisk = readUInt32(locator, at: 4)
         let zip64EOCDOffset = readUInt64(locator, at: 8)
         let totalDisks = readUInt32(locator, at: 16)
+        let (recordMinEnd, minOverflow) = zip64EOCDOffset.addingReportingOverflow(UInt64(zip64EOCDMinSize))
+        // `ZIPFoundation 0.9.21` reads the 56-byte ZIP64 EOCD immediately preceding the locator;
+        // enforce exact alignment so both readers cannot select different ZIP64 records.
         guard startDisk == 0,
               totalDisks <= 1,
-              zip64EOCDOffset + UInt64(zip64EOCDMinSize) <= locatorOffset
+              !minOverflow,
+              recordMinEnd <= locatorOffset,
+              locatorOffset >= UInt64(zip64EOCDMinSize),
+              zip64EOCDOffset == locatorOffset - UInt64(zip64EOCDMinSize)
         else {
             throw EPUBError.invalidArchive
         }
@@ -128,6 +155,17 @@ nonisolated enum EPUBCentralDirectoryValidator {
         guard readUInt32(record, at: 0) == zip64EOCDSignature else {
             throw EPUBError.invalidArchive
         }
+        let recordSize = readUInt64(record, at: 4)
+        let (fullRecordSize, sizeOverflow) = recordSize.addingReportingOverflow(12)
+        let (fullRecordEnd, endOverflow) = zip64EOCDOffset.addingReportingOverflow(fullRecordSize)
+        guard recordSize == zip64StandardRecordSize,
+              !sizeOverflow,
+              !endOverflow,
+              fullRecordEnd == locatorOffset
+        else {
+            throw EPUBError.invalidArchive
+        }
+
         let diskNumber = readUInt32(record, at: 16)
         let cdDisk = readUInt32(record, at: 20)
         let entriesOnDisk = readUInt64(record, at: 24)
@@ -139,23 +177,23 @@ nonisolated enum EPUBCentralDirectoryValidator {
             throw EPUBError.invalidArchive
         }
         return (
-            ZIPCentralDirectorySummary(entryCount: totalEntries, offset: cdOffset, size: cdSize),
+            CentralDirectoryRegion(entryCount: totalEntries, offset: cdOffset, size: cdSize),
             zip64EOCDOffset
         )
     }
 
     private static func validateBounds(
-        summary: ZIPCentralDirectorySummary,
+        region: CentralDirectoryRegion,
         upperBound: UInt64,
         maxEntryCount: Int
     ) throws {
-        if summary.entryCount > UInt64(maxEntryCount) {
+        if region.entryCount > UInt64(maxEntryCount) {
             throw EPUBError.archiveTooLarge
         }
-        if summary.size > maxCentralDirectoryBytes {
+        if region.size > maxCentralDirectoryBytes {
             throw EPUBError.archiveTooLarge
         }
-        let (cdEnd, overflow) = summary.offset.addingReportingOverflow(summary.size)
+        let (cdEnd, overflow) = region.offset.addingReportingOverflow(region.size)
         guard !overflow, cdEnd <= upperBound else {
             throw EPUBError.invalidArchive
         }
@@ -163,11 +201,12 @@ nonisolated enum EPUBCentralDirectoryValidator {
 
     private static func walkCentralDirectory(
         handle: FileHandle,
-        summary: ZIPCentralDirectorySummary
-    ) throws {
-        let cdData = try readSlice(handle: handle, offset: summary.offset, count: Int(summary.size))
+        region: CentralDirectoryRegion
+    ) throws -> [ZIPCentralDirectoryEntryIdentity] {
+        let cdData = try readSlice(handle: handle, offset: region.offset, count: Int(region.size))
         var cursor = 0
-        var count: UInt64 = 0
+        var entries: [ZIPCentralDirectoryEntryIdentity] = []
+        entries.reserveCapacity(Int(region.entryCount))
 
         while cursor < cdData.count {
             guard cursor + cdHeaderFixedSize <= cdData.count else {
@@ -181,24 +220,36 @@ nonisolated enum EPUBCentralDirectoryValidator {
             if (generalPurposeFlags & 0x0001) != 0 {
                 throw EPUBError.drmProtected
             }
-
+            let crc32 = readUInt32(cdData, at: cursor + 16)
+            let uncompressedSize32 = readUInt32(cdData, at: cursor + 24)
             let nameLength = Int(readUInt16(cdData, at: cursor + 28))
             let extraLength = Int(readUInt16(cdData, at: cursor + 30))
             let commentLength = Int(readUInt16(cdData, at: cursor + 32))
-            let nextCursor = cursor + cdHeaderFixedSize + nameLength + extraLength + commentLength
+            let nameStart = cursor + cdHeaderFixedSize
+            let nameEnd = nameStart + nameLength
+            let nextCursor = nameEnd + extraLength + commentLength
             guard nextCursor <= cdData.count else {
                 throw EPUBError.invalidArchive
             }
+
+            let rawNameData = cdData.subdata(in: nameStart ..< nameEnd)
+            let rawNameLatin1 = String(data: rawNameData, encoding: .isoLatin1) ?? ""
+            entries.append(ZIPCentralDirectoryEntryIdentity(
+                rawNameLatin1: rawNameLatin1,
+                crc32: crc32,
+                uncompressedSize32: uncompressedSize32,
+                usesDataDescriptor: (generalPurposeFlags & 0x0008) != 0
+            ))
             cursor = nextCursor
-            count += 1
-            if count > summary.entryCount {
+            if UInt64(entries.count) > region.entryCount {
                 throw EPUBError.invalidArchive
             }
         }
 
-        guard count == summary.entryCount, cursor == cdData.count else {
+        guard UInt64(entries.count) == region.entryCount, cursor == cdData.count else {
             throw EPUBError.invalidArchive
         }
+        return entries
     }
 
     private static func readSlice(handle: FileHandle, offset: UInt64, count: Int) throws -> Data {

@@ -163,8 +163,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 do {
                     let rawData = try archive.extractData(forEntry: entry)
                     let spineMIME = spineMediaTypesByPath[canonicalPath]
-                    let serveAsHTML = spineMIME.map { htmlMediaTypes.contains($0) }
-                        ?? isHTMLDocument(path: canonicalPath)
+                    let normalizedSpineMIME = spineMIME.map(normalizedMediaType)
+                    let serveAsHTML = normalizedSpineMIME.map { htmlMediaTypes.contains($0) } == true
+                        || isHTMLDocument(path: canonicalPath)
                     if serveAsHTML {
                         let prepared = EPUBHTMLPreparer.prepareChapterHTML(rawData, css: css)
                         let response = makeResponse(
@@ -175,7 +176,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                         )
                         return .success((response, prepared))
                     }
-                    let mime = spineMIME ?? EPUBArchive.mimeType(forPath: canonicalPath)
+                    let mime = normalizedSpineMIME ?? EPUBArchive.mimeType(forPath: canonicalPath)
                     let response = makeResponse(
                         url: url,
                         mime: mime,
@@ -242,6 +243,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             ]
         ) ?? URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
         return .success((response, data))
+    }
+
+    private nonisolated static func normalizedMediaType(_ mediaType: String) -> String {
+        let base = mediaType.split(separator: ";", maxSplits: 1).first ?? Substring(mediaType)
+        return base.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private nonisolated static func isHTMLDocument(path: String) -> Bool {
