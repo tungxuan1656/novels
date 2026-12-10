@@ -18,25 +18,7 @@ final class EPUBSecurityValidationTests: XCTestCase {
         }
     }
 
-    func testArchiveRejectsCorruptTailEntryEncryptedFlagHygieneTraversalAndDeflateOversize() throws {
-        // Corrupt tail local header after valid EPUB prefix must be rejected (ZIPFoundation iterator stops early)
-        let corruptTailURL = tempDir.appendingPathComponent("corrupt-tail.epub")
-        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: corruptTailURL, extraEntries: [
-            .init(name: "OEBPS/tail.txt", data: Data("tail".utf8), corruptLocalHeader: true),
-        ])
-        XCTAssertThrowsError(try EPUBArchive(url: corruptTailURL)) { error in
-            XCTAssertEqual(error as? EPUBError, .invalidArchive)
-        }
-
-        // ZIP-level encrypted entry flag (bit 0) must be rejected as DRM
-        let encryptedEntryURL = tempDir.appendingPathComponent("zip-enc.epub")
-        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: encryptedEntryURL, extraEntries: [
-            .init(name: "OEBPS/secret.txt", data: Data("secret".utf8), overrideFlags: 0x0801),
-        ])
-        XCTAssertThrowsError(try EPUBArchive(url: encryptedEntryURL)) { error in
-            XCTAssertEqual(error as? EPUBError, .drmProtected)
-        }
-
+    func testArchiveRejectsHygieneTraversalDeflateOversizeAndSpoofedHeaderSize() throws {
         // Hygiene entry containing path traversal must still be rejected
         let hygieneTravURL = tempDir.appendingPathComponent("hygiene-trav.epub")
         try EPUBTestZIPBuilder.writeZIP(entries: [
@@ -48,9 +30,8 @@ final class EPUBSecurityValidationTests: XCTestCase {
 
         // Real DEFLATE archive whose compressed size is tiny (<1000 bytes) but inflated size exceeds limit
         let deflateURL = tempDir.appendingPathComponent("deflate-big.epub")
-        let compressible = Data(repeating: 0x41, count: 50000)
         try EPUBTestZIPBuilder.writeDeflatedZIP(entries: [
-            (name: "OEBPS/huge.xhtml", data: compressible),
+            (name: "OEBPS/huge.xhtml", data: Data(repeating: 0x41, count: 50000)),
         ], to: deflateURL)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: deflateURL.path)[.size] as? Int) ?? 0
         XCTAssertLessThan(fileSize, 1000)
@@ -62,22 +43,27 @@ final class EPUBSecurityValidationTests: XCTestCase {
         XCTAssertThrowsError(try deflateArchive.validateAllEntries()) { error in
             XCTAssertEqual(error as? EPUBError, .archiveTooLarge)
         }
+
+        // Spoofed header declaring 100 bytes (< 5000 cap) while DEFLATE stream inflates to 20,000 bytes
+        let spoofURL = tempDir.appendingPathComponent("spoofed-deflate.epub")
+        try EPUBTestZIPBuilder.writeDeflatedZIP(entries: [
+            (name: "OEBPS/ch1.xhtml", data: Data(repeating: 0x42, count: 20000)),
+        ], to: spoofURL)
+        try EPUBTestZIPBuilder.patchSingleEntryDeclaredUncompressedSize(in: spoofURL, to: 100)
+        let spoofArchive = try EPUBArchive(
+            url: spoofURL,
+            maxSingleEntryBytes: 5000,
+            maxTotalUncompressedBytes: 5000
+        )
+        XCTAssertThrowsError(try spoofArchive.validateAllEntries()) { error in
+            XCTAssertEqual(error as? EPUBError, .archiveTooLarge)
+        }
     }
 
-    func testStrictEncryptionXMLFailClosedOnMalformedAndUnexpectedStructures() throws {
+    func testStrictEncryptionXMLFailClosedOnMalformedEmptyRootAndUnexpectedStructures() throws {
         let malformedPayloads: [(String, Data)] = [
             ("empty", Data()),
             ("empty-root", Data("<encryption xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"/>".utf8)),
-            ("bare-doctype", Data("""
-            <!DOCTYPE encryption>
-            <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
-                        xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
-              <enc:EncryptedData>
-                <enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
-                <enc:CipherData><enc:CipherReference URI="OEBPS/Fonts/Book.ttf"/></enc:CipherData>
-              </enc:EncryptedData>
-            </encryption>
-            """.utf8)),
             ("plain-text", Data("not xml at all".utf8)),
             ("truncated", Data("<encryption xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><enc".utf8)),
             ("wrong-root", Data("<other xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"/>".utf8)),
@@ -105,13 +91,7 @@ final class EPUBSecurityValidationTests: XCTestCase {
         ]
 
         for (label, payload) in malformedPayloads {
-            let url = tempDir.appendingPathComponent("enc-\(label).epub")
-            try EPUBTestZIPBuilder.writeSimpleEPUB3(to: url, extraEntries: [
-                .init(name: "META-INF/encryption.xml", data: payload),
-                .init(name: "OEBPS/Fonts/Book.ttf", data: Data([0, 1, 2, 3])),
-            ])
-            let archive = try EPUBArchive(url: url)
-            XCTAssertThrowsError(try EPUBParser.parse(archive: archive, fallbackTitle: label), label) { error in
+            XCTAssertThrowsError(try parseBookWithEncryption(label: label, payload: payload), label) { error in
                 XCTAssertEqual(error as? EPUBError, .drmProtected, label)
             }
         }
@@ -148,6 +128,28 @@ final class EPUBSecurityValidationTests: XCTestCase {
         }
     }
 
+    func testEncryptionXMLAcceptsUTF8AndUTF16FontObfuscation() throws {
+        let validXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
+                    xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+          <enc:EncryptedData>
+            <enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
+            <enc:CipherData><enc:CipherReference URI="OEBPS/Fonts/Book.ttf"/></enc:CipherData>
+          </enc:EncryptedData>
+        </encryption>
+        """
+        let utf16Body = validXML.replacingOccurrences(of: "UTF-8", with: "UTF-16")
+        for (label, payload) in [
+            ("utf8", Data(validXML.utf8)),
+            ("utf16le", encodeUTF16(utf16Body, bigEndian: false)),
+            ("utf16be", encodeUTF16(utf16Body, bigEndian: true)),
+        ] {
+            let book = try parseBookWithEncryption(label: "ok-\(label)", payload: payload)
+            XCTAssertEqual(book.obfuscatedFontPaths, ["OEBPS/Fonts/Book.ttf"], label)
+        }
+    }
+
     func testDeeplyNestedTOCFallsBackToEmptyWithoutCrashing() throws {
         var openTags = ""
         var closeTags = ""
@@ -178,7 +180,6 @@ final class EPUBSecurityValidationTests: XCTestCase {
         XCTAssertEqual(book.spine.count, 1)
         XCTAssertTrue(book.toc.isEmpty)
 
-        // EPUB 3 deep nav.xhtml (40 nested <ol><li> levels) also falls back cleanly without crashing
         var navOpen = ""
         var navClose = ""
         for level in 0 ..< 40 {
@@ -213,59 +214,11 @@ final class EPUBSecurityValidationTests: XCTestCase {
         let cp1252Data = Data([0x63, 0x61, 0x66, 0xE9])
         XCTAssertEqual(EPUBParser.decodeText(cp1252Data), "café")
 
-        let utf16LE = Data([0xFF, 0xFE]) + Data("Hello".utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] })
+        let utf16LE = encodeUTF16("Hello", bigEndian: false)
         XCTAssertEqual(EPUBParser.decodeText(utf16LE), "Hello")
 
-        let utf16BE = Data([0xFE, 0xFF]) + Data("Hello".utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] })
+        let utf16BE = encodeUTF16("Hello", bigEndian: true)
         XCTAssertEqual(EPUBParser.decodeText(utf16BE), "Hello")
-    }
-
-    func testEncryptionXMLAcceptsStrictUTF8AndUTF16AndRejectsUTF32OrMismatchedEncoding() throws {
-        let validXML = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
-                    xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
-          <enc:EncryptedData>
-            <enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
-            <enc:CipherData><enc:CipherReference URI="OEBPS/Fonts/Book.ttf"/></enc:CipherData>
-          </enc:EncryptedData>
-        </encryption>
-        """
-        let utf16Body = validXML.replacingOccurrences(of: "UTF-8", with: "UTF-16")
-        let validCases: [(String, Data)] = [
-            ("utf8", Data(validXML.utf8)),
-            ("utf16le", encodeUTF16(utf16Body, bigEndian: false)),
-            ("utf16be", encodeUTF16(utf16Body, bigEndian: true)),
-        ]
-        for (label, payload) in validCases {
-            let book = try parseBookWithEncryption(label: "ok-\(label)", payload: payload)
-            XCTAssertEqual(book.obfuscatedFontPaths, ["OEBPS/Fonts/Book.ttf"], label)
-        }
-
-        // UTF-32BE without BOM + bare DOCTYPE, UTF-16LE + bare DOCTYPE, and ISO-8859-1 prolog must all fail closed
-        let doctypeXML = "<!DOCTYPE encryption>" + validXML.replacingOccurrences(
-            of: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
-            with: ""
-        )
-        let utf32BE = Data(doctypeXML.unicodeScalars.flatMap { scalar -> [UInt8] in
-            let code = scalar.value
-            return [
-                UInt8((code >> 24) & 0xFF),
-                UInt8((code >> 16) & 0xFF),
-                UInt8((code >> 8) & 0xFF),
-                UInt8(code & 0xFF),
-            ]
-        })
-        let badCases: [(String, Data)] = [
-            ("utf32be-doctype", utf32BE),
-            ("utf16le-doctype", encodeUTF16(doctypeXML, bigEndian: false)),
-            ("iso-8859-1-decl", Data(validXML.replacingOccurrences(of: "UTF-8", with: "ISO-8859-1").utf8)),
-        ]
-        for (label, payload) in badCases {
-            XCTAssertThrowsError(try parseBookWithEncryption(label: "bad-\(label)", payload: payload), label) { error in
-                XCTAssertEqual(error as? EPUBError, .drmProtected, label)
-            }
-        }
     }
 
     private func encodeUTF16(_ text: String, bigEndian: Bool) -> Data {

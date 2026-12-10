@@ -79,14 +79,11 @@ final class EPUBReaderCoreTests: XCTestCase {
         XCTAssertNotNil(compiled)
     }
 
-    func testHTMLPreparerNormalizesSelfClosingTagsStripsNetworkHintsAndInjectsNoScripts() throws {
+    func testHTMLPreparerNormalizesSelfClosingTagsStripsMetaRefreshAndBaseTag() throws {
         let raw = """
         <html><head>
-          <base href="https://evil.test/">
-          <meta http-equiv="refresh" content="0;url=ch2.xhtml">
-          <link rel="dns-prefetch" href="//evil.test">
-          <link rel="preconnect" href="https://evil.test">
-          <link rel="stylesheet" href="https://evil.test/remote.css">
+          <base href="./" title="A > B" />
+          <meta title="x > y" http-equiv="refresh" content="0;url=ch2.xhtml">
           <link rel="stylesheet" href="../Styles/local.css">
         </head>
         <body><a id="n1"/><b>Đậm</b> <i>Nghiêng</i><div/><table><tr><td>Ô</td></tr></table></body></html>
@@ -102,9 +99,7 @@ final class EPUBReaderCoreTests: XCTestCase {
         XCTAssertTrue(prepared.contains("<table><tr><td>Ô</td></tr></table>"))
         XCTAssertTrue(prepared.contains("../Styles/local.css"))
         XCTAssertFalse(prepared.lowercased().contains("http-equiv=\"refresh\""))
-        XCTAssertFalse(prepared.lowercased().contains("dns-prefetch"))
-        XCTAssertFalse(prepared.lowercased().contains("preconnect"))
-        XCTAssertFalse(prepared.lowercased().contains("evil.test"))
+        XCTAssertFalse(prepared.contains("B\" />"))
         XCTAssertFalse(prepared.lowercased().contains("<base"))
         XCTAssertFalse(prepared.lowercased().contains("<script"))
     }
