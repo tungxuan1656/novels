@@ -151,6 +151,7 @@ nonisolated enum EPUBThemeCSS {
         html {
           background-color: var(--novels-bg) !important;
           color: var(--novels-fg) !important;
+          font-size: \(fontSize)px !important;
           margin: 0 !important;
           scroll-padding-top: 72px !important;
           -webkit-text-size-adjust: 100%;

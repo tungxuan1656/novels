@@ -182,7 +182,7 @@ let epubBridgeUserScript = """
       }
       requestAnimationFrame(function() {
         reportingEnabled = true;
-        post({ type: 'ready', generation: activeGen });
+        post({ type: 'ready', generation: activeGen, progress: currentProgress() });
       });
     },
     applyStyle: function(cssText) {

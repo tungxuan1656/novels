@@ -82,6 +82,11 @@ final class EPUBReaderCoreTests: XCTestCase {
             XCTAssertTrue(macCSS.contains(palette.background))
             XCTAssertTrue(macCSS.contains(palette.textPrimary))
             XCTAssertTrue(macCSS.contains("scroll-padding-top: 72px !important;"))
+            let expectedFontSize = String(format: "%.1f", TypographySetting.default.fontSize)
+            XCTAssertTrue(macCSS
+                .contains(
+                    "html {\n  background-color: var(--novels-bg) !important;\n  color: var(--novels-fg) !important;\n  font-size: \(expectedFontSize)px !important;"
+                ))
             XCTAssertTrue(macCSS
                 .contains("font, b, strong, i, em, u, s, small, big, sup, sub, caption, label, pre, code"))
             XCTAssertTrue(macCSS.contains("table, tbody, thead, tfoot, caption, tr, td, font, h1, h2, h3, h4, h5, h6"))
@@ -181,12 +186,16 @@ final class EPUBReaderCoreTests: XCTestCase {
         viewModel.flushProgress()
         XCTAssertEqual(progressStore.position(for: staged.book)?.scrollProgress ?? -1, 0.75, accuracy: 0.001)
 
-        // Navigate to next linear chapter -> stale generation callback ignored
+        // Navigate to next linear chapter -> position stays on previous chapter until ready
         viewModel.goNext()
         XCTAssertEqual(viewModel.spineIndex, 1)
         let gen2 = viewModel.loadGeneration
         XCTAssertNotEqual(gen2, gen1)
-        viewModel.handleBridgeReady(generation: gen2)
+        XCTAssertEqual(progressStore.position(for: staged.book)?.spineIndex, 0)
+        XCTAssertEqual(progressStore.position(for: staged.book)?.scrollProgress ?? -1, 0.75, accuracy: 0.001)
+
+        // Ready commits destination; stale generation callback ignored
+        viewModel.handleBridgeReady(generation: gen2, progress: 0)
         viewModel.handleBridgeScroll(generation: gen1, progress: 0.99) // stale from gen1!
         viewModel.flushProgress()
         XCTAssertEqual(progressStore.position(for: staged.book)?.spineIndex, 1)
@@ -197,15 +206,18 @@ final class EPUBReaderCoreTests: XCTestCase {
         viewModel.navigateTo(spineIndex: 2, fragment: "n1")
         XCTAssertEqual(viewModel.spineIndex, 2)
 
-        // Active-generation load failure sets chapterLoadError; stale generation is ignored; retry clears and
-        // increments
+        // Active-generation load failure preserves last good position; retry + ready saves anchor offset
         let gen3 = viewModel.loadGeneration
         viewModel.handleChapterLoadFailure(generation: gen1, message: "Stale")
         XCTAssertNil(viewModel.chapterLoadError)
         viewModel.handleChapterLoadFailure(generation: gen3, message: "Không thể hiển thị chương này")
         XCTAssertEqual(viewModel.chapterLoadError, "Không thể hiển thị chương này")
+        XCTAssertEqual(progressStore.position(for: staged.book)?.spineIndex, 1)
         viewModel.retryCurrentChapter()
         XCTAssertNil(viewModel.chapterLoadError)
         XCTAssertEqual(viewModel.loadGeneration, gen3 + 1)
+        viewModel.handleBridgeReady(generation: gen3 + 1, progress: 0.33)
+        XCTAssertEqual(progressStore.position(for: staged.book)?.spineIndex, 2)
+        XCTAssertEqual(progressStore.position(for: staged.book)?.scrollProgress ?? -1, 0.33, accuracy: 0.001)
     }
 }

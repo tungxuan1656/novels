@@ -143,8 +143,8 @@ struct EPUBReaderView: View {
                     restoreFragment: viewModel.pendingRestoreFragment,
                     scrollToBottomTrigger: viewModel.scrollToBottomTrigger,
                     fragmentRequest: viewModel.scrollToFragmentRequest,
-                    onReady: { generation in
-                        viewModel.handleBridgeReady(generation: generation)
+                    onReady: { generation, progress in
+                        viewModel.handleBridgeReady(generation: generation, progress: progress)
                     },
                     onScroll: { generation, progress in
                         viewModel.handleBridgeScroll(generation: generation, progress: progress)

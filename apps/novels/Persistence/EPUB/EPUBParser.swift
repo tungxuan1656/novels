@@ -180,18 +180,18 @@ nonisolated enum EPUBParser {
         manifest: [String: EPUBManifestItem]
     ) throws -> [EPUBSpineItem] {
         var items: [EPUBSpineItem] = []
-        var usedIds = Set<String>()
+        var idCounts: [String: Int] = [:]
         for element in elements(in: opfDoc, matchingLocalName: "itemref") {
+            if items.count >= EPUBArchive.defaultMaxEntryCount {
+                throw EPUBError.archiveTooLarge
+            }
             let idref = (try? element.attr("idref"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !idref.isEmpty, let manifestItem = manifest[idref] else { continue }
             let linearAttr = (try? element.attr("linear"))?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let linear = linearAttr != "no"
-            var uniqueId = idref
-            var suffix = 2
-            while !usedIds.insert(uniqueId).inserted {
-                uniqueId = "\(idref)-\(suffix)"
-                suffix += 1
-            }
+            let count = (idCounts[idref] ?? 0) + 1
+            idCounts[idref] = count
+            let uniqueId = count == 1 ? idref : "\(idref)-\(count)"
             items.append(EPUBSpineItem(
                 id: uniqueId,
                 href: manifestItem.canonicalPath,

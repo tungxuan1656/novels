@@ -143,18 +143,23 @@ final class EPUBReaderViewModel {
         }
         flushProgress()
         beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: fragment)
-        progressStore.savePosition(book: book, spineIndex: target, scrollProgress: 0)
     }
 
     func requestScrollToBottom() {
         scrollToBottomTrigger += 1
     }
 
-    func handleBridgeReady(generation: Int) {
+    func handleBridgeReady(generation: Int, progress: Double? = nil) {
         guard generation == loadGeneration else { return }
         chapterLoadError = nil
         isRestoring = false
         pendingRestoreFragment = nil
+        if let progress {
+            latestScrollProgress = min(max(0, progress), 1)
+        }
+        if let book {
+            progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
+        }
     }
 
     func handleChapterLoadFailure(generation: Int, message: String) {

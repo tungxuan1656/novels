@@ -57,8 +57,11 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     private var latestState: EPUBWebRenderState?
     private weak var attachedWebView: WKWebView?
     private var ruleLoadTask: Task<Void, Never>?
+    private var readyGeneration = -1
+    private var pendingScrollToBottomGeneration: Int?
+    private var pendingFragmentRequest: (generation: Int, fragment: String)?
 
-    var onReady: (Int) -> Void
+    var onReady: (Int, Double) -> Void
     var onScroll: (Int, Double) -> Void
     var onNavigateInternal: (Int, String?) -> Void
     var onLoadFailed: (Int, String) -> Void
@@ -67,7 +70,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         book: EPUBBook,
         archive: EPUBArchive,
         initialCSS: String,
-        onReady: @escaping (Int) -> Void,
+        onReady: @escaping (Int, Double) -> Void,
         onScroll: @escaping (Int, Double) -> Void,
         onNavigateInternal: @escaping (Int, String?) -> Void,
         onLoadFailed: @escaping (Int, String) -> Void
@@ -155,21 +158,19 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
 
         if state.scrollToBottomTrigger != lastScrollToBottomTrigger {
             lastScrollToBottomTrigger = state.scrollToBottomTrigger
-            webView.evaluateJavaScript(
-                "window.__novelsBridge && window.__novelsBridge.scrollToBottom();",
-                in: nil,
-                in: epubBridgeWorld
-            ) { _ in }
+            if readyGeneration == state.generation {
+                dispatchScrollToBottom(in: webView)
+            } else {
+                pendingScrollToBottomGeneration = state.generation
+            }
         }
 
         if let fragmentRequest = state.fragmentRequest, fragmentRequest.id != lastFragmentRequestID {
             lastFragmentRequestID = fragmentRequest.id
-            if let encoded = jsonStringLiteral(fragmentRequest.fragment) {
-                webView.evaluateJavaScript(
-                    "window.__novelsBridge && window.__novelsBridge.scrollToFragment(\(encoded));",
-                    in: nil,
-                    in: epubBridgeWorld
-                ) { _ in }
+            if readyGeneration == state.generation {
+                dispatchScrollToFragment(fragmentRequest.fragment, in: webView)
+            } else {
+                pendingFragmentRequest = (state.generation, fragmentRequest.fragment)
             }
         }
     }
@@ -284,6 +285,11 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         handleNavigationFailure(navigation: navigation, error: error)
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        readyGeneration = -1
+        onLoadFailed(currentGeneration, "Trình đọc cần tải lại chương này")
+    }
+
     private func handleNavigationFailure(navigation: WKNavigation?, error: Error) {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
@@ -307,9 +313,39 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
               let generation = body["generation"] as? Int
         else { return }
         if type == "ready" {
-            onReady(generation)
+            let progress = body["progress"] as? Double ?? 0
+            readyGeneration = generation
+            onReady(generation, progress)
+            if generation == currentGeneration, let webView = attachedWebView {
+                if pendingScrollToBottomGeneration == generation {
+                    pendingScrollToBottomGeneration = nil
+                    dispatchScrollToBottom(in: webView)
+                }
+                if let pending = pendingFragmentRequest, pending.generation == generation {
+                    pendingFragmentRequest = nil
+                    dispatchScrollToFragment(pending.fragment, in: webView)
+                }
+            }
         } else if type == "scroll", let progress = body["progress"] as? Double {
             onScroll(generation, progress)
+        }
+    }
+
+    private func dispatchScrollToBottom(in webView: WKWebView) {
+        webView.evaluateJavaScript(
+            "window.__novelsBridge && window.__novelsBridge.scrollToBottom();",
+            in: nil,
+            in: epubBridgeWorld
+        ) { _ in }
+    }
+
+    private func dispatchScrollToFragment(_ fragment: String, in webView: WKWebView) {
+        if let encoded = jsonStringLiteral(fragment) {
+            webView.evaluateJavaScript(
+                "window.__novelsBridge && window.__novelsBridge.scrollToFragment(\(encoded));",
+                in: nil,
+                in: epubBridgeWorld
+            ) { _ in }
         }
     }
 
@@ -339,7 +375,7 @@ struct EPUBWebView: UIViewRepresentable {
     let restoreFragment: String?
     let scrollToBottomTrigger: Int
     let fragmentRequest: (id: UUID, fragment: String)?
-    let onReady: (Int) -> Void
+    let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
@@ -392,7 +428,7 @@ struct EPUBWebView: NSViewRepresentable {
     let restoreFragment: String?
     let scrollToBottomTrigger: Int
     let fragmentRequest: (id: UUID, fragment: String)?
-    let onReady: (Int) -> Void
+    let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
