@@ -233,20 +233,29 @@ private struct ChapterTransitionPage: View {
     var body: some View {
         ZStack {
             theme.background
-            VStack(spacing: DesignTokens.spacing8) {
+
+            ProgressView()
+                .controlSize(.small)
+                .tint(theme.textMuted)
+                .opacity(0.45 * progress)
+
+            VStack(spacing: DesignTokens.spacing4) {
                 Text(info.counter)
-                    .font(info.title == nil ? .title3.weight(.semibold) : .subheadline.weight(.medium))
-                    .foregroundStyle(info.title == nil ? theme.textPrimary : theme.textMuted)
+                    .font(info.title == nil ? .subheadline.weight(.medium) : .caption.weight(.medium))
+                    .foregroundStyle(info.title == nil ? theme.textPrimary.opacity(0.75) : theme.textMuted)
                 if let title = info.title, !title.isEmpty {
                     Text(title)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(theme.textPrimary)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(theme.textPrimary.opacity(0.75))
                         .multilineTextAlignment(.center)
-                        .lineLimit(3)
+                        .lineLimit(2)
                         .padding(.horizontal, DesignTokens.sidePadding)
                 }
             }
-            .opacity(0.6 + 0.4 * progress)
+            .opacity(0.45 + 0.45 * progress)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: direction == .next ? .top : .bottom)
+            .padding(.top, direction == .next ? 64 : 0)
+            .padding(.bottom, direction == .prev ? 56 : 0)
         }
         .overlay(alignment: direction == .next ? .top : .bottom) {
             Rectangle()
