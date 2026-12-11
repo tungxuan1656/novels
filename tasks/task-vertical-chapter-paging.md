@@ -12,7 +12,7 @@ Add TikTok-style vertical chapter paging on iOS for both ZIP novels (`ReaderView
 - **In scope:**
   - Pure boundary, direction, velocity-snap, and clamping logic (`VerticalChapterPagerDecision`, `VerticalScrollBoundary`) in `apps/novels/Features/Reading/VerticalPagerDriver.swift`.
   - Direct UIKit `UIPanGestureRecognizer` attachment (`VerticalPagerGestureDriver` + `VerticalPagerScrollAnchor`) onto the reader's `UIScrollView` (`SwiftUI.ScrollView` backing scroll view and `WKWebView.scrollView`) using `require(toFail:)` to prevent double-bounce.
-  - Shared `VerticalChapterPager` + `ChapterTransitionPage` in `apps/novels/Features/Reading/VerticalChapterPager.swift` showing theme-matched next/previous chapter preview cards (`"Chương tiếp theo"` / `"Chương trước"`, counter, and title) and holding the cover card until the new chapter is ready.
+  - Shared `VerticalChapterPager` + `ChapterTransitionPage` in `apps/novels/Features/Reading/VerticalChapterPager.swift` showing theme-matched next/previous chapter preview cards (counter and title) and holding the cover card until the new chapter is ready.
   - Stationary horizontal `DragGesture` routing with vertical-pan suppression (`shouldSuppressHorizontalSwipe`) so curved vertical thumb swipes never trigger false horizontal chapter switches.
   - Full finger-travel tracking across `.began` so quick TikTok-style flicks commit reliably.
   - Focused unit + live simulator attachment tests in `apps/novelsTests/VerticalChapterPagerTests.swift`.

@@ -13,7 +13,7 @@ Add TikTok-style vertical chapter paging (Y-axis paging with velocity snap) to b
   - Pulling up while resting at the bottom (`canGoNext`) or pulling down while resting at the top (`canGoPrev`) hands off the vertical pan to the outer pager without inner scroll double-bounce.
   - Short chapters (`contentSize.height <= bounds.height`) are simultaneously at top and bottom and allow pulling in either available direction.
 - **Adjacent page preview (Option 2 — lightweight theme-matched transition card):**
-  - Displays a full-height page matching the active `ReadingTheme` with a subtle hairline boundary (`theme.borderColor`), directional chevron, Vietnamese label (`"Chương tiếp theo"` / `"Chương trước"`), chapter counter (`"Chương N / Total"` for ZIP, `"【N/Total】"` for EPUB), and chapter title when available (`Book.references` for ZIP, linear spine title for EPUB).
+  - Displays a full-height page matching the active `ReadingTheme` with a subtle hairline boundary (`theme.borderColor`), chapter counter (`"Chương N / Total"` for ZIP, `"【N/Total】"` for EPUB), and chapter title when available (`Book.references` for ZIP, linear spine title for EPUB).
   - Avoids spawning extra `WKWebView` instances or speculative AI requests while dragging.
 - **Paging snap & seamless chapter swap:**
   - Commits on fast flick (`directedVelocity >= 420 pt/s`, total travel `>= 16 pt`) or slow drag past `22%` of viewport height (unless reversed with `directedVelocity <= -200 pt/s`).

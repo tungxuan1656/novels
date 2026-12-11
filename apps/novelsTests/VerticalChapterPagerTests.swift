@@ -136,11 +136,9 @@ final class VerticalChapterPagerTests: XCTestCase {
         )
         epubVM.loadBookIfNeeded()
         XCTAssertNil(epubVM.prevPageInfo)
-        XCTAssertEqual(epubVM.nextPageInfo?.label, "Chương tiếp theo")
         XCTAssertEqual(epubVM.nextPageInfo?.counter, "【2/2】")
 
         epubVM.goNext()
-        XCTAssertEqual(epubVM.prevPageInfo?.label, "Chương trước")
         XCTAssertEqual(epubVM.prevPageInfo?.counter, "【1/2】")
         XCTAssertNil(epubVM.nextPageInfo)
 
@@ -156,13 +154,13 @@ final class VerticalChapterPagerTests: XCTestCase {
         XCTAssertNil(zipVM.prevPageInfo)
         XCTAssertEqual(
             zipVM.nextPageInfo,
-            ChapterTransitionPageInfo(label: "Chương tiếp theo", counter: "Chương 2 / 2", title: "Kết thúc")
+            ChapterTransitionPageInfo(counter: "Chương 2 / 2", title: "Kết thúc")
         )
 
         zipVM.chapterNumber = 2
         XCTAssertEqual(
             zipVM.prevPageInfo,
-            ChapterTransitionPageInfo(label: "Chương trước", counter: "Chương 1 / 2", title: "Khởi đầu")
+            ChapterTransitionPageInfo(counter: "Chương 1 / 2", title: "Khởi đầu")
         )
         XCTAssertNil(zipVM.nextPageInfo)
     }

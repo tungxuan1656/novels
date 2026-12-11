@@ -233,16 +233,10 @@ private struct ChapterTransitionPage: View {
     var body: some View {
         ZStack {
             theme.background
-            VStack(spacing: DesignTokens.spacing12) {
-                Image(systemName: direction == .next ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(theme.textMuted)
-                Text(info.label)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(theme.textMuted)
+            VStack(spacing: DesignTokens.spacing8) {
                 Text(info.counter)
-                    .font(info.title == nil ? .title3.weight(.semibold) : .headline)
-                    .foregroundStyle(theme.textPrimary)
+                    .font(info.title == nil ? .title3.weight(.semibold) : .subheadline.weight(.medium))
+                    .foregroundStyle(info.title == nil ? theme.textPrimary : theme.textMuted)
                 if let title = info.title, !title.isEmpty {
                     Text(title)
                         .font(.title3.weight(.semibold))

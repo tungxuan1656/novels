@@ -146,21 +146,20 @@ enum ReaderScrollRestore {
 
 extension ReaderViewModel {
     var prevPageInfo: ChapterTransitionPageInfo? {
-        adjacentPageInfo(delta: -1, label: "Chương trước")
+        adjacentPageInfo(delta: -1)
     }
 
     var nextPageInfo: ChapterTransitionPageInfo? {
-        adjacentPageInfo(delta: 1, label: "Chương tiếp theo")
+        adjacentPageInfo(delta: 1)
     }
 
-    private func adjacentPageInfo(delta: Int, label: String) -> ChapterTransitionPageInfo? {
+    private func adjacentPageInfo(delta: Int) -> ChapterTransitionPageInfo? {
         guard let total = book?.count, total > 0 else { return nil }
         let target = chapterNumber + delta
         guard (1 ... total).contains(target) else { return nil }
         let rawTitle = book?.references.indices.contains(target - 1) == true ? book?.references[target - 1] : nil
         let trimmed = rawTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ChapterTransitionPageInfo(
-            label: label,
             counter: "Chương \(target) / \(total)",
             title: trimmed?.isEmpty == false ? trimmed : nil
         )

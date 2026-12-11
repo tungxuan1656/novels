@@ -37,7 +37,6 @@ nonisolated struct VerticalScrollBoundary: Equatable, Sendable {
 }
 
 nonisolated struct ChapterTransitionPageInfo: Equatable, Sendable {
-    let label: String
     let counter: String
     let title: String?
 }
