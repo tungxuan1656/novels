@@ -55,16 +55,35 @@ struct EPUBReaderView: View {
     var body: some View {
         GeometryReader { outer in
             ZStack(alignment: .top) {
-                contentBody
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                #if os(iOS)
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 10)
-                            .onEnded { value in
-                                handleEdgeSwipe(value: value, width: outer.size.width)
-                            }
-                    )
-                #endif
+                VerticalChapterPager(
+                    height: outer.size.height,
+                    theme: theme,
+                    isEnabled: viewModel.book != nil && viewModel.chapterLoadError == nil && !viewModel.isRestoring,
+                    contentKey: viewModel.loadGeneration,
+                    isContentReady: !viewModel.isRestoring || viewModel.chapterLoadError != nil,
+                    prevPage: viewModel.prevPageInfo,
+                    nextPage: viewModel.nextPageInfo,
+                    onHorizontalSwipe: { value in
+                        #if os(iOS)
+                        handleEdgeSwipe(value: value, width: outer.size.width)
+                        #endif
+                    },
+                    onCommit: { direction in
+                        #if os(iOS)
+                        lastEdgeSwitch = Date()
+                        hapticTrigger += 1
+                        #endif
+                        if direction == .next {
+                            viewModel.goNext()
+                        } else {
+                            viewModel.goPrev()
+                        }
+                    },
+                    content: { pagerDriver in
+                        contentBody(pagerDriver: pagerDriver)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                )
 
                 headerBar
 
@@ -113,7 +132,7 @@ struct EPUBReaderView: View {
     }
 
     @ViewBuilder
-    private var contentBody: some View {
+    private func contentBody(pagerDriver: VerticalPagerGestureDriver) -> some View {
         if viewModel.isLoading {
             VStack {
                 Spacer()
@@ -157,26 +176,31 @@ struct EPUBReaderView: View {
                     },
                     onLoadFailed: { generation, message in
                         viewModel.handleChapterLoadFailure(generation: generation, message: message)
-                    }
+                    },
+                    pagerDriver: pagerDriver
                 )
                 if let chapterError = viewModel.chapterLoadError {
-                    VStack(spacing: DesignTokens.spacing12) {
-                        Text(chapterError)
-                            .font(.subheadline)
-                            .foregroundStyle(theme.textMuted)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, DesignTokens.sidePadding)
-                        Button("Thử lại") {
-                            viewModel.retryCurrentChapter()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(DesignTokens.accent)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(theme.background)
+                    chapterErrorOverlay(chapterError)
                 }
             }
         }
+    }
+
+    private func chapterErrorOverlay(_ message: String) -> some View {
+        VStack(spacing: DesignTokens.spacing12) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(theme.textMuted)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, DesignTokens.sidePadding)
+            Button("Thử lại") {
+                viewModel.retryCurrentChapter()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(DesignTokens.accent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.background)
     }
 
     private var headerBar: some View {

@@ -22,25 +22,6 @@ private final class WeakScriptMessageProxy: NSObject, WKScriptMessageHandler {
     }
 }
 
-struct EPUBWebRenderState {
-    let chapterURL: URL?
-    let spineIndex: Int
-    let generation: Int
-    let css: String
-    let restoreProgress: Double
-    let restoreFragment: String?
-    let scrollToBottomTrigger: Int
-    let fragmentRequest: (id: UUID, fragment: String)?
-}
-
-struct EPUBWebCallbacks {
-    let onReady: (Int, Double) -> Void
-    let onScroll: (Int, Double) -> Void
-    let onSwipeBlockedChange: (Int, Bool) -> Void
-    let onNavigateInternal: (Int, String?) -> Void
-    let onLoadFailed: (Int, String) -> Void
-}
-
 @MainActor
 final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private enum RuleListState {
@@ -70,17 +51,20 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     private var pendingFragmentRequest: (generation: Int, fragment: String)?
 
     let callbacks: EPUBWebCallbacks
+    weak var pagerDriver: VerticalPagerGestureDriver?
 
     init(
         book: EPUBBook,
         archive: EPUBArchive,
         initialCSS: String,
-        callbacks: EPUBWebCallbacks
+        callbacks: EPUBWebCallbacks,
+        pagerDriver: VerticalPagerGestureDriver? = nil
     ) {
         self.book = book
         schemeHandler = EPUBSchemeHandler(book: book, archive: archive, initialCSS: initialCSS)
         lastAppliedCSS = initialCSS
         self.callbacks = callbacks
+        self.pagerDriver = pagerDriver
     }
 
     func makeWebView() -> WKWebView {
@@ -119,6 +103,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         webView.setValue(false, forKey: "drawsBackground")
         #endif
         attachedWebView = webView
+        attachPager(to: webView)
         if ruleListState == .loading {
             installOfflineRuleList(into: webView)
         }
@@ -127,6 +112,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
 
     func update(webView: WKWebView, state: EPUBWebRenderState) {
         attachedWebView = webView
+        attachPager(to: webView)
         latestState = state
         let previousSpineIndex = currentSpineIndex
         let previousGeneration = currentGeneration
@@ -186,6 +172,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         ruleLoadTask?.cancel()
         ruleLoadTask = nil
         attachedWebView = nil
+        detachPager(from: webView)
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: "novelsBridge",
@@ -370,6 +357,20 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     }
 }
 
+private extension EPUBWebViewCoordinator {
+    func attachPager(to webView: WKWebView) {
+        #if os(iOS)
+        pagerDriver?.attach(to: webView.scrollView)
+        #endif
+    }
+
+    func detachPager(from webView: WKWebView) {
+        #if os(iOS)
+        pagerDriver?.detach(from: webView.scrollView)
+        #endif
+    }
+}
+
 #if os(iOS)
 struct EPUBWebView: UIViewRepresentable {
     let book: EPUBBook
@@ -387,6 +388,7 @@ struct EPUBWebView: UIViewRepresentable {
     let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
+    let pagerDriver: VerticalPagerGestureDriver?
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
         EPUBWebViewCoordinator(
@@ -399,7 +401,8 @@ struct EPUBWebView: UIViewRepresentable {
                 onSwipeBlockedChange: onSwipeBlockedChange,
                 onNavigateInternal: onNavigateInternal,
                 onLoadFailed: onLoadFailed
-            )
+            ),
+            pagerDriver: pagerDriver
         )
     }
 
@@ -444,6 +447,7 @@ struct EPUBWebView: NSViewRepresentable {
     let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
+    let pagerDriver: VerticalPagerGestureDriver?
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
         EPUBWebViewCoordinator(
@@ -456,7 +460,8 @@ struct EPUBWebView: NSViewRepresentable {
                 onSwipeBlockedChange: onSwipeBlockedChange,
                 onNavigateInternal: onNavigateInternal,
                 onLoadFailed: onLoadFailed
-            )
+            ),
+            pagerDriver: pagerDriver
         )
     }
 

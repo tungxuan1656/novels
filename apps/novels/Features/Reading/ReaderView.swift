@@ -60,64 +60,88 @@ struct ReaderView: View {
         GeometryReader { outer in
             ScrollViewReader { proxy in
                 ZStack(alignment: .top) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DesignTokens.spacing16) {
-                            if !isReaderReady || viewModel.isLoading || viewModel.isAIProcessing {
-                                ProgressView().frame(maxWidth: .infinity)
-                            } else {
-                                chapterContent
-                                    .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { hasLayout in
-                                        if hasLayout {
-                                            restoreScroll()
-                                        }
+                    VerticalChapterPager(
+                        height: outer.size.height,
+                        theme: theme,
+                        isEnabled: isReaderReady && !viewModel.isLoading && !viewModel.isAIProcessing,
+                        isExternalIdle: !isJumpingToBottom,
+                        contentKey: viewModel.chapterNumber,
+                        isContentReady: readyChapter == viewModel.chapterNumber && !viewModel.isLoading,
+                        prevPage: viewModel.prevPageInfo,
+                        nextPage: viewModel.nextPageInfo,
+                        onHorizontalSwipe: { value in
+                            handleEdgeSwipe(value: value, width: outer.size.width)
+                        },
+                        onCommit: { direction in
+                            hapticTrigger += 1
+                            changeChapter(forward: direction == .next)
+                        },
+                        content: { pagerDriver in
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: DesignTokens.spacing16) {
+                                    if !isReaderReady || viewModel.isLoading || viewModel.isAIProcessing {
+                                        ProgressView().frame(maxWidth: .infinity)
+                                    } else {
+                                        chapterContent
+                                            .onGeometryChange(for: Bool.self) { $0.size.height > 0
+                                            } action: { hasLayout in
+                                                if hasLayout {
+                                                    restoreScroll()
+                                                }
+                                            }
                                     }
+                                    Color.clear
+                                        .frame(height: 120)
+                                        .id("bottom")
+                                }
+                                .padding(DesignTokens.spacing16)
+                                #if os(macOS)
+                                    .frame(maxWidth: 800)
+                                    .frame(maxWidth: .infinity)
+                                #else
+                                    .background(VerticalPagerScrollAnchor(driver: pagerDriver))
+                                #endif
+                                    .id("top")
                             }
-                            Color.clear
-                                .frame(height: 120)
-                                .id("bottom")
-                        }
-                        .padding(DesignTokens.spacing16)
-                        #if os(macOS)
-                            .frame(maxWidth: 800)
-                            .frame(maxWidth: .infinity)
-                        #endif
-                            .id("top")
-                    }
-                    .safeAreaPadding(.top, 54)
-                    .scrollBounceBehavior(.always, axes: .vertical)
-                    .scrollPosition($scrollPosition)
-                    .id(viewModel.chapterNumber)
-                    .onChange(of: viewModel.chapterNumber) { _, chapter in
-                        dismissLearning()
-                        if isReaderReady, readyChapter != chapter {
-                            readyChapter = chapter
-                            pendingRestore = nil
-                            scrollToTop()
-                            saveChapterStart()
-                        }
-                    }
-                    .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { ids in
-                        visibleParagraph = ids.min()
-                    }
-                    .onScrollGeometryChange(for: Double.self) { geometry in
-                        max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-                    } action: { _, scrolled in
-                        if isJumpingToBottom || scrollPhase == .interacting || scrollPhase == .decelerating {
-                            pendingRestore = nil
-                            debouncedSave(scrolled)
-                        }
-                    }
-                    .onScrollPhaseChange { _, phase in
-                        scrollPhase = phase
-                        if phase == .idle {
-                            isJumpingToBottom = false
-                        }
-                    }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 10)
-                            .onEnded { value in
-                                handleEdgeSwipe(value: value, width: outer.size.width)
+                            .safeAreaPadding(.top, 54)
+                            .scrollBounceBehavior(.always, axes: .vertical)
+                            .scrollPosition($scrollPosition)
+                            .id(viewModel.chapterNumber)
+                            .onChange(of: viewModel.chapterNumber) { _, chapter in
+                                dismissLearning()
+                                if isReaderReady, readyChapter != chapter {
+                                    readyChapter = chapter
+                                    pendingRestore = nil
+                                    scrollToTop()
+                                    saveChapterStart()
+                                }
                             }
+                            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { ids in
+                                visibleParagraph = ids.min()
+                            }
+                            .onScrollGeometryChange(for: Double.self) { geometry in
+                                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+                            } action: { _, scrolled in
+                                if isJumpingToBottom || scrollPhase == .interacting || scrollPhase == .decelerating {
+                                    pendingRestore = nil
+                                    debouncedSave(scrolled)
+                                }
+                            }
+                            .onScrollPhaseChange { _, phase in
+                                scrollPhase = phase
+                                if phase == .idle {
+                                    isJumpingToBottom = false
+                                }
+                            }
+                            #if os(macOS)
+                            .simultaneousGesture(
+                                DragGesture(minimumDistance: 10)
+                                    .onEnded { value in
+                                        handleEdgeSwipe(value: value, width: outer.size.width)
+                                    }
+                            )
+                            #endif
+                        }
                     )
 
                     ReaderHeader(
