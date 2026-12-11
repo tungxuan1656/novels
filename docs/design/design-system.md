@@ -20,7 +20,7 @@ Tokens map to values and uses.
 
 - **background (reading)** — Full 5 per `ReadingTheme` (feat-026, code canonical): Sách `#F7F1E3` (default), Xanh dịu `#EEF3F0`, Xanh lam `#EEF4F8`, Đêm `#1C1C1E`, AMOLED `#000000`. `headerBg` matches `background` for a seamless scroll. No dark yellow / dark blue / dark purple for the main reading background (accents only).
 - **background (non-reading)** — #FFFFFF white for Library and Settings, #F5F5F5 light gray for grouped sections
-- **surface** — #FFFFFF for cards and sheets (non-reading; reading sheet uses `ultraThinMaterial` + forced scheme per theme)
+- **surface** — #FFFFFF for cards and sheets (non-reading; reading sheet uses the default Liquid Glass sheet + forced scheme per theme, with a white translucent wash on light themes on iOS so partial-height sheets stay bright over the dimmed backdrop)
 - **text (reading)** — per theme: Sách `#38342E`, Xanh dịu `#29332F`, Xanh lam `#29343B`, Đêm `#D2D2D2`, AMOLED `#C8C8C8` (pure white is not used for Đêm, to avoid glare). Body contrast AAA (~11–13:1).
 - **text (non-reading)** — #111111 near-black for titles
 - **muted/icon (reading)** — per theme: Sách `#655C4E`, Xanh dịu `#55645D`, Xanh lam `#55636E`, Đêm `#A8A8A8`, AMOLED `#A0A0A0` (muted keeps the same hue family as text for harmony; all reach AA ≥4.5:1 on their backgrounds, exceeding 3:1 for icons)
@@ -44,7 +44,7 @@ Reading Full 5 (approved feat-026, bg/text numbers kept verbatim):
 | Đêm | `#1C1C1E` | `#D2D2D2` | `#A8A8A8` | `#2C2C2E` | `#3A3A3C` | `#7AB8FF` |
 | AMOLED | `#000000` | `#C8C8C8` | `#A0A0A0` | `#1C1C1E` | `#2E2E30` | `#7AB8FF` |
 
-Principle: the reading theme overrides the system dark mode only inside the Reader stack (`preferredColorScheme` .light for Sách/Xanh dịu/Xanh lam, .dark for Đêm/AMOLED); disabled icon opacity 0.35 (light) / 0.42 (dark), keep `.disabled`; the sheet forces the scheme per theme so `ultraThinMaterial` does not glare. The `Màu nền` picker lays 5 across in one row (42pt swatch + 12pt label, 2.5pt accent ring + check + semibold when selected).
+Principle: the reading theme overrides the system dark mode only inside the Reader stack (`preferredColorScheme` .light for Sách/Xanh dịu/Xanh lam, .dark for Đêm/AMOLED); disabled icon opacity 0.35 (light) / 0.42 (dark), keep `.disabled`; the sheet forces the scheme per theme and adds a bright white translucent wash on light themes on iOS so partial-height Liquid Glass does not look muddy over the dimmed backdrop. The `Màu nền` picker lays 5 across in one row (42pt swatch + 12pt label, 2.5pt accent ring + check + semibold when selected).
 
 Icons use muted/iconTint for idle and surface for on-color. Contrast is 4.5:1 for text and 3:1 for icons.
 

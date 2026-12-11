@@ -102,6 +102,10 @@ struct ReaderBottomSheet: View {
                 .padding(.bottom, DesignTokens.spacing16)
             }
         }
+        #if os(iOS)
+        // Brighten partial-detent Liquid Glass on light themes over the dimmed reader backdrop.
+        .background(theme.isDark ? Color.clear : Color.white.opacity(0.75))
+        #endif
         .preferredColorScheme(theme.preferredColorScheme)
         .task {
             await diagnosticsStore.observe()
@@ -376,11 +380,11 @@ struct ReaderBottomSheet: View {
     }
 
     private var epubAlignmentSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack {
             Text("Căn lề")
                 .font(.subheadline)
                 .foregroundStyle(theme.textPrimary)
-
+            Spacer()
             Picker(
                 "Căn lề",
                 selection: Binding(
@@ -395,12 +399,12 @@ struct ReaderBottomSheet: View {
                     Text(option.title).tag(option)
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
+            .tint(theme.textPrimary)
             .accessibilityIdentifier("epubTextAlignmentPicker")
-            .frame(minHeight: 36)
         }
-        .padding(.top, 2)
+        .frame(minHeight: 36)
     }
 
     private func clampAndSaveFontSize(_ value: Double) {
