@@ -86,6 +86,14 @@ final class EPUBReaderViewModel {
         nextLinearSpineIndex() != nil
     }
 
+    var prevPageInfo: ChapterTransitionPageInfo? {
+        previousLinearSpineIndex().flatMap { pageInfo(forSpineIndex: $0, label: "Chương trước") }
+    }
+
+    var nextPageInfo: ChapterTransitionPageInfo? {
+        nextLinearSpineIndex().flatMap { pageInfo(forSpineIndex: $0, label: "Chương tiếp theo") }
+    }
+
     func loadBookIfNeeded() {
         guard book == nil else { return }
         isLoading = true
@@ -255,5 +263,18 @@ final class EPUBReaderViewModel {
             return pos + 1 < linear.count ? linear[pos + 1] : nil
         }
         return linear.first(where: { $0 > spineIndex })
+    }
+
+    private func pageInfo(forSpineIndex target: Int, label: String) -> ChapterTransitionPageInfo? {
+        guard let book, book.spine.indices.contains(target) else { return nil }
+        let linear = book.linearSpineIndices
+        let counter = linear.firstIndex(of: target).map { "【\($0 + 1)/\(linear.count)】" }
+            ?? "【\(target + 1)/\(book.spine.count)】"
+        let trimmed = book.spine[target].title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ChapterTransitionPageInfo(
+            label: label,
+            counter: counter,
+            title: trimmed?.isEmpty == false ? trimmed : nil
+        )
     }
 }

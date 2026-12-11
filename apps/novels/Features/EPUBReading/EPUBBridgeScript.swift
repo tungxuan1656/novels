@@ -1,6 +1,25 @@
 import Foundation
 import WebKit
 
+struct EPUBWebRenderState {
+    let chapterURL: URL?
+    let spineIndex: Int
+    let generation: Int
+    let css: String
+    let restoreProgress: Double
+    let restoreFragment: String?
+    let scrollToBottomTrigger: Int
+    let fragmentRequest: (id: UUID, fragment: String)?
+}
+
+struct EPUBWebCallbacks {
+    let onReady: (Int, Double) -> Void
+    let onScroll: (Int, Double) -> Void
+    let onSwipeBlockedChange: (Int, Bool) -> Void
+    let onNavigateInternal: (Int, String?) -> Void
+    let onLoadFailed: (Int, String) -> Void
+}
+
 let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.novels.epubBridge")
 
 nonisolated enum EPUBOfflineContentRules {
