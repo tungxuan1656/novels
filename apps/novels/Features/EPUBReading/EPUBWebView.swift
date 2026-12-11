@@ -33,6 +33,14 @@ struct EPUBWebRenderState {
     let fragmentRequest: (id: UUID, fragment: String)?
 }
 
+struct EPUBWebCallbacks {
+    let onReady: (Int, Double) -> Void
+    let onScroll: (Int, Double) -> Void
+    let onSwipeBlockedChange: (Int, Bool) -> Void
+    let onNavigateInternal: (Int, String?) -> Void
+    let onLoadFailed: (Int, String) -> Void
+}
+
 @MainActor
 final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private enum RuleListState {
@@ -61,27 +69,18 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     private var pendingScrollToBottomGeneration: Int?
     private var pendingFragmentRequest: (generation: Int, fragment: String)?
 
-    var onReady: (Int, Double) -> Void
-    var onScroll: (Int, Double) -> Void
-    var onNavigateInternal: (Int, String?) -> Void
-    var onLoadFailed: (Int, String) -> Void
+    let callbacks: EPUBWebCallbacks
 
     init(
         book: EPUBBook,
         archive: EPUBArchive,
         initialCSS: String,
-        onReady: @escaping (Int, Double) -> Void,
-        onScroll: @escaping (Int, Double) -> Void,
-        onNavigateInternal: @escaping (Int, String?) -> Void,
-        onLoadFailed: @escaping (Int, String) -> Void
+        callbacks: EPUBWebCallbacks
     ) {
         self.book = book
         schemeHandler = EPUBSchemeHandler(book: book, archive: archive, initialCSS: initialCSS)
         lastAppliedCSS = initialCSS
-        self.onReady = onReady
-        self.onScroll = onScroll
-        self.onNavigateInternal = onNavigateInternal
-        self.onLoadFailed = onLoadFailed
+        self.callbacks = callbacks
     }
 
     func makeWebView() -> WKWebView {
@@ -208,7 +207,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
                 guard !Task.isCancelled, let self else { return }
                 self.ruleListState = .failed
                 self.lastLoadedGeneration = self.currentGeneration
-                self.onLoadFailed(self.currentGeneration, "Không thể khởi tạo chế độ đọc ngoại tuyến")
+                self.callbacks.onLoadFailed(self.currentGeneration, "Không thể khởi tạo chế độ đọc ngoại tuyến")
             }
         }
     }
@@ -258,7 +257,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
                 }
                 decisionHandler(.cancel, preferences)
             case let .navigateInternal(targetIndex, fragment):
-                onNavigateInternal(targetIndex, fragment)
+                callbacks.onNavigateInternal(targetIndex, fragment)
                 decisionHandler(.cancel, preferences)
             case let .openExternal(externalURL):
                 openExternalURL(externalURL)
@@ -293,7 +292,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         readyGeneration = -1
-        onLoadFailed(currentGeneration, "Trình đọc cần tải lại chương này")
+        callbacks.onLoadFailed(currentGeneration, "Trình đọc cần tải lại chương này")
     }
 
     private func handleNavigationFailure(navigation: WKNavigation?, error: Error) {
@@ -305,7 +304,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         guard policy.isActiveNavigation(navID, currentGeneration: currentGeneration) else {
             return
         }
-        onLoadFailed(currentGeneration, "Không thể hiển thị chương này")
+        callbacks.onLoadFailed(currentGeneration, "Không thể hiển thị chương này")
     }
 
     // MARK: - WKScriptMessageHandler
@@ -321,7 +320,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         if type == "ready" {
             let progress = body["progress"] as? Double ?? 0
             readyGeneration = generation
-            onReady(generation, progress)
+            callbacks.onReady(generation, progress)
             if generation == currentGeneration, let webView = attachedWebView {
                 if pendingScrollToBottomGeneration == generation {
                     pendingScrollToBottomGeneration = nil
@@ -333,7 +332,9 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
                 }
             }
         } else if type == "scroll", let progress = body["progress"] as? Double {
-            onScroll(generation, progress)
+            callbacks.onScroll(generation, progress)
+        } else if type == "touch", let blockSwipe = body["blockSwipe"] as? Bool {
+            callbacks.onSwipeBlockedChange(generation, blockSwipe)
         }
     }
 
@@ -383,6 +384,7 @@ struct EPUBWebView: UIViewRepresentable {
     let fragmentRequest: (id: UUID, fragment: String)?
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
+    let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
 
@@ -391,10 +393,13 @@ struct EPUBWebView: UIViewRepresentable {
             book: book,
             archive: archive,
             initialCSS: css,
-            onReady: onReady,
-            onScroll: onScroll,
-            onNavigateInternal: onNavigateInternal,
-            onLoadFailed: onLoadFailed
+            callbacks: EPUBWebCallbacks(
+                onReady: onReady,
+                onScroll: onScroll,
+                onSwipeBlockedChange: onSwipeBlockedChange,
+                onNavigateInternal: onNavigateInternal,
+                onLoadFailed: onLoadFailed
+            )
         )
     }
 
@@ -436,6 +441,7 @@ struct EPUBWebView: NSViewRepresentable {
     let fragmentRequest: (id: UUID, fragment: String)?
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
+    let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
 
@@ -444,10 +450,13 @@ struct EPUBWebView: NSViewRepresentable {
             book: book,
             archive: archive,
             initialCSS: css,
-            onReady: onReady,
-            onScroll: onScroll,
-            onNavigateInternal: onNavigateInternal,
-            onLoadFailed: onLoadFailed
+            callbacks: EPUBWebCallbacks(
+                onReady: onReady,
+                onScroll: onScroll,
+                onSwipeBlockedChange: onSwipeBlockedChange,
+                onNavigateInternal: onNavigateInternal,
+                onLoadFailed: onLoadFailed
+            )
         )
     }
 

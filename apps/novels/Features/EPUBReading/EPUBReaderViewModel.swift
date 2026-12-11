@@ -22,6 +22,7 @@ final class EPUBReaderViewModel {
     var isLoading = true
     var errorMessage: String?
     var chapterLoadError: String?
+    @ObservationIgnored private(set) var isHorizontalSwipeBlocked = false
 
     private var latestScrollProgress: Double = 0
     private var hasReceivedScrollForCurrentLoad = false
@@ -185,6 +186,11 @@ final class EPUBReaderViewModel {
         scheduleDebouncedSave()
     }
 
+    func handleBridgeSwipeBlocked(generation: Int, isBlocked: Bool) {
+        guard generation == loadGeneration else { return }
+        isHorizontalSwipeBlocked = isBlocked
+    }
+
     /// Synchronously flushes the last scroll progress received from WebKit without changing `loadGeneration`.
     func flushProgress() {
         debounceTask?.cancel()
@@ -210,6 +216,7 @@ final class EPUBReaderViewModel {
         pendingRestoreFragment = restoreFragment
         latestScrollProgress = pendingRestoreProgress
         hasReceivedScrollForCurrentLoad = false
+        isHorizontalSwipeBlocked = false
     }
 
     private func scheduleDebouncedSave() {

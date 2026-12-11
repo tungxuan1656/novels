@@ -320,6 +320,66 @@ final class EPUBReaderCoreTests: XCTestCase {
     }
 }
 
+extension EPUBReaderCoreTests {
+    func testWebKitHorizontalScrollDetectionDistinguishesOverflowingBlocks() async throws {
+        let world = WKContentWorld.world(name: "test.novels.epubSwipe.\(UUID().uuidString)")
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(WKUserScript(
+            source: epubBridgeUserScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: world
+        ))
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        let waiter = WebViewFinishWaiter()
+        webView.navigationDelegate = waiter
+
+        let css = EPUBThemeCSS.build(theme: .sach, typography: .default, isMac: false)
+        let html = try XCTUnwrap(String(
+            data: EPUBHTMLPreparer.prepareChapterHTML(Data(Self.horizontalScrollFixtureHTML.utf8), css: css),
+            encoding: .utf8
+        ))
+        try await waiter.load(html: html, in: webView)
+        _ = try await Self.evalJS("window.__novelsBridge.init(1, 0, null); true;", in: webView, world: world)
+
+        let results = try await Self.readSwipeBlockStates(in: webView, world: world)
+        XCTAssertEqual(results["prose"], false)
+        XCTAssertEqual(results["proseText"], false)
+        XCTAssertEqual(results["narrowCell"], false)
+        XCTAssertEqual(results["wideCell"], true)
+        XCTAssertEqual(results["wideCellText"], true)
+        XCTAssertEqual(results["shortCode"], false)
+        XCTAssertEqual(results["wideCode"], true)
+        XCTAssertEqual(results["customWide"], true)
+    }
+
+    func testReaderViewModelSwipeBlockIsGenerationGatedAndResetsOnNavigate() throws {
+        let epubURL = tempDir.appendingPathComponent("swipe.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL)
+        let repo = FileEPUBRepository(root: tempDir.appendingPathComponent("epubs-swipe", isDirectory: true))
+        let staged = try repo.stageImport(from: epubURL)
+        try repo.commitImport(staged)
+
+        let viewModel = EPUBReaderViewModel(
+            bookId: staged.book.id,
+            repository: repo,
+            progressStore: EPUBProgressStore(defaults: defaults)
+        )
+        viewModel.loadBookIfNeeded()
+        let gen1 = viewModel.loadGeneration
+        XCTAssertFalse(viewModel.isHorizontalSwipeBlocked)
+        viewModel.handleBridgeSwipeBlocked(generation: gen1, isBlocked: true)
+        XCTAssertTrue(viewModel.isHorizontalSwipeBlocked)
+        viewModel.handleBridgeSwipeBlocked(generation: gen1 - 1, isBlocked: false)
+        XCTAssertTrue(viewModel.isHorizontalSwipeBlocked)
+        viewModel.goNext()
+        XCTAssertFalse(viewModel.isHorizontalSwipeBlocked)
+        viewModel.handleBridgeSwipeBlocked(generation: gen1, isBlocked: true)
+        XCTAssertFalse(viewModel.isHorizontalSwipeBlocked)
+    }
+}
+
 private extension EPUBReaderCoreTests {
     static let alignmentFixtureHTML = """
     <html><head><style>
@@ -346,6 +406,37 @@ private extension EPUBReaderCoreTests {
       <dl><dd>Chú giải<figure><figcaption id="ddCaption">Chú thích ảnh</figcaption></figure></dd></dl>
     </body></html>
     """
+
+    static let horizontalScrollFixtureHTML = """
+    <html><head></head><body>
+      <p id="prose">Đoạn văn bình thường trong chương sách</p>
+      <table><tr><td id="narrowCell">Ngắn</td><td>Gọn</td></tr></table>
+      <table><tr><td id="wideCell" style="min-width: 700px">Bảng rất rộng vượt khung</td><td>Cột 2</td></tr></table>
+      <pre><code id="shortCode">let x = 1</code></pre>
+      <pre><code id="wideCode">\(String(repeating: "a", count: 140))</code></pre>
+      <div style="overflow-x: auto"><div id="customWide" style="width: 700px">Khối cuộn ngang tùy chỉnh</div></div>
+    </body></html>
+    """
+
+    static func readSwipeBlockStates(in webView: WKWebView, world: WKContentWorld) async throws -> [String: Bool] {
+        let script = """
+        (function() {
+          const check = window.__novelsBridge.isHorizontallyScrollable;
+          return {
+            prose: check(document.getElementById('prose')),
+            proseText: check(document.getElementById('prose').firstChild),
+            narrowCell: check(document.getElementById('narrowCell')),
+            wideCell: check(document.getElementById('wideCell')),
+            wideCellText: check(document.getElementById('wideCell').firstChild),
+            shortCode: check(document.getElementById('shortCode')),
+            wideCode: check(document.getElementById('wideCode')),
+            customWide: check(document.getElementById('customWide'))
+          };
+        })()
+        """
+        let raw = try await evalJS(script, in: webView, world: world)
+        return try XCTUnwrap(raw as? [String: Bool])
+    }
 
     static func evalJS(_ script: String, in webView: WKWebView, world: WKContentWorld) async throws -> Any? {
         try await withCheckedThrowingContinuation { continuation in

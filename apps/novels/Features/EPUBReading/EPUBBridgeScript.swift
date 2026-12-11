@@ -193,11 +193,35 @@ let epubBridgeUserScript = """
     });
   }
 
+  function isHorizontallyScrollable(target) {
+    if (window.visualViewport && window.visualViewport.scale > 1.01) {
+      return true;
+    }
+    let el = target && target.nodeType === 1 ? target : target && target.parentElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+        const overflowX = window.getComputedStyle(el).overflowX;
+        if (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'overlay') {
+          return true;
+        }
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }
+
   window.addEventListener('scroll', onScrollEvent, { passive: true });
   window.addEventListener('scrollend', function() { sendScroll(true); }, { passive: true });
   window.addEventListener('touchend', function() { sendScroll(true); }, { passive: true });
+  window.addEventListener('touchstart', function(event) {
+    if (!activeGen) { return; }
+    const blocked = (event.touches && event.touches.length > 1) ||
+      isHorizontallyScrollable(event.target);
+    post({ type: 'touch', generation: activeGen, blockSwipe: blocked });
+  }, { passive: true });
 
   window.__novelsBridge = {
+    isHorizontallyScrollable: isHorizontallyScrollable,
     init: function(generation, progress, fragment) {
       activeGen = generation;
       reportingEnabled = false;

@@ -149,6 +149,9 @@ struct EPUBReaderView: View {
                     onScroll: { generation, progress in
                         viewModel.handleBridgeScroll(generation: generation, progress: progress)
                     },
+                    onSwipeBlockedChange: { generation, isBlocked in
+                        viewModel.handleBridgeSwipeBlocked(generation: generation, isBlocked: isBlocked)
+                    },
                     onNavigateInternal: { targetIndex, fragment in
                         viewModel.navigateTo(spineIndex: targetIndex, fragment: fragment)
                     },
@@ -299,12 +302,7 @@ private extension EPUBReaderView {
             dx: value.translation.width,
             dy: value.translation.height
         )
-        guard viewModel.book != nil, let direction else { return }
-        let edgeInset: CGFloat = 44
-        let isNearEdge = direction == .prev
-            ? value.startLocation.x <= edgeInset
-            : value.startLocation.x >= width - edgeInset
-        guard isNearEdge else { return }
+        guard viewModel.book != nil, !viewModel.isHorizontalSwipeBlocked, let direction else { return }
         let now = Date()
         guard EdgeSwipeDecision.isThrottleOk(now: now, lastSwitch: lastEdgeSwitch) else { return }
         lastEdgeSwitch = now
