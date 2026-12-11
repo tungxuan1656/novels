@@ -11,12 +11,12 @@ Add TikTok-style vertical chapter paging (Y-axis paging with velocity snap) to b
   - Normal vertical scrolling inside a chapter remains 100% native (`SwiftUI.ScrollView` for ZIP novels, `WKWebView.scrollView` for EPUBs).
   - Momentum deceleration hitting top or bottom settles at the boundary first and never auto-flips chapters.
   - Pulling up while resting at the bottom (`canGoNext`) or pulling down while resting at the top (`canGoPrev`) hands off the vertical pan to the outer pager without inner scroll double-bounce.
-  - Short chapters (`contentSize.height <= bounds.height`) are simultaneously at top and bottom and allow pulling in either available direction.
+  - Short chapters with no effective vertical scroll range after insets (`contentSize.height + adjustedContentInset.top + adjustedContentInset.bottom <= bounds.height`, i.e., `maxY <= minY` within the `4 pt` boundary tolerance) are simultaneously at top and bottom and allow pulling in either available direction.
 - **Adjacent page preview (Option 2 — lightweight theme-matched transition card):**
   - Displays a full-height page matching the active `ReadingTheme` with a subtle hairline boundary (`theme.borderColor`), subtle edge-aligned preview metadata (`padding(.top, 64)` for next chapter, `padding(.bottom, 56)` for previous chapter) in muted small typography (`caption` counter + `subheadline` title from `Book.references` or linear EPUB spine), and a subtle centered `ProgressView` for visual balance while loading.
   - Avoids spawning extra `WKWebView` instances or speculative AI requests while dragging.
 - **Paging snap & seamless chapter swap:**
-  - Commits on fast flick (`directedVelocity >= 420 pt/s`, total travel `>= 16 pt`) or slow drag past `22%` of viewport height (unless reversed with `directedVelocity <= -200 pt/s`).
+  - Commits when total travel `>= 16 pt` and `directedVelocity > -200 pt/s`, on either a fast flick (`directedVelocity >= 420 pt/s`) or a projected distance past `22%` of viewport height (`distance + max(0, directedVelocity) * 0.22 >= containerHeight * 0.22`).
   - Animates with a critically damped spring (`0.18s–0.28s`), keeps the transition card as a non-interactive cover until the target chapter is ready (with a `0.55s` safety fallback), then fades out (`0.14s`) to prevent flashing the previous chapter.
 - **Horizontal swipe coexistence:**
   - Vertical pans only begin when `|dy| > 1.2 * |dx|`.

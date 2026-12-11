@@ -48,6 +48,6 @@ Add TikTok-style vertical chapter paging on iOS for both ZIP novels (`ReaderView
   - `xcodebuild build -project apps/novels.xcodeproj -scheme novels -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO -quiet` — pass.
   - `xcodebuild test -project apps/novels.xcodeproj -scheme novels -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5" -only-testing:novelsTests -parallel-testing-enabled NO -quiet` — pass.
 - **Focused suite (`VerticalChapterPagerTests`):** 9/9 tests passed, including live `UIHostingController` + `SwiftUI.ScrollView` attachment, `WKWebView.scrollView` attachment, fast-flick commit, and horizontal-swipe suppression.
-- **Manual testing:** Verified by owner on device/simulator after fixing horizontal `DragGesture` coordinate-space collision and fast-flick travel tracking.
-- **Handoff state:** Uncommitted changes on branch `feat/vertical-chapter-paging`.
+- **Physical-device manual testing (pass):** Verified by owner on **iPhone 14 Pro (iOS 27)** across both ZIP and EPUB readers — top/bottom vertical chapter paging, fast-flick snaps, preview card presentation, and horizontal swipe coexistence (confirmed no false reverse-chapter jumps).
+- **Handoff state:** Branch `feat/vertical-chapter-paging` (PR #50); documentation updates from review feedback are currently uncommitted locally.
 - **Coverage limits:** iOS 26.5 simulator checks and unsigned macOS builds do not prove minimum-OS (iOS/macOS 26.0) runtime behavior or real iCloud sync.
