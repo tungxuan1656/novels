@@ -37,14 +37,15 @@ final class EPUBExitProgressFlushTests: XCTestCase {
             }
         }
 
-        // Scroll to y=120 with trusted scroll/scrollend suppressed, then in one synchronous JS turn emit
-        // leading scroll at y=120 and jump to y=600 so the 120ms trailing timer is guaranteed pending.
+        // Scroll to y=120 with trusted scroll/scrollend suppressed, then hold trailing timers and in one
+        // JS turn emit leading scroll at y=120 + jump to y=600 so the trailing timer stays deterministically pending.
         _ = try await evalJS("window.scrollTo({ top: 120, behavior: 'instant' }); true;", in: harness.webView)
         try await waitForScrollY(atLeast: 100, in: harness.webView)
 
         let leadingExp = expectation(description: "leading scroll")
         harness.spy.onFirstScroll = { leadingExp.fulfill() }
-        let triggerPending = "window.dispatchEvent(new Event('scroll'));"
+        let triggerPending = "window.__holdTimers = true;"
+            + "window.dispatchEvent(new Event('scroll'));"
             + "window.scrollTo({ top: 600, behavior: 'instant' });"
             + "window.dispatchEvent(new Event('scroll')); true;"
         _ = try await evalJS(triggerPending, in: harness.webView)
@@ -52,7 +53,10 @@ final class EPUBExitProgressFlushTests: XCTestCase {
         try await waitForScrollY(atLeast: 580, in: harness.webView)
         let leadingProgress = try XCTUnwrap(harness.spy.scrolls.first)
         let expectedFinal = try await currentExpectedProgress(in: harness.webView)
+        let rawHeld = try await evalJS("window.__heldTimers.filter(Boolean).length", in: harness.webView)
+        let heldCount = try XCTUnwrap(rawHeld as? Int)
         XCTAssertGreaterThan(expectedFinal, leadingProgress + 0.1)
+        XCTAssertEqual(heldCount, 1)
         XCTAssertEqual(harness.spy.scrolls.count, 1)
 
         await harness.viewModel.flushLiveProgress()
@@ -61,6 +65,43 @@ final class EPUBExitProgressFlushTests: XCTestCase {
 
         let saved = try XCTUnwrap(harness.store.position(for: harness.book))
         XCTAssertEqual(saved.scrollProgress, expectedFinal, accuracy: 0.01)
+    }
+
+    func testReadOnlySampleDoesNotCancelPendingTrailingScrollUpdate() async throws {
+        let harness = try await makeLoadedExitHarness()
+        defer {
+            harness.cleanup()
+            harness.coordinator.dismantle(webView: harness.webView)
+        }
+
+        _ = try await evalJS("window.scrollTo({ top: 120, behavior: 'instant' }); true;", in: harness.webView)
+        try await waitForScrollY(atLeast: 100, in: harness.webView)
+
+        let leadingExp = expectation(description: "leading scroll")
+        harness.spy.onFirstScroll = { leadingExp.fulfill() }
+        let triggerPending = "window.__holdTimers = true;"
+            + "window.dispatchEvent(new Event('scroll'));"
+            + "window.scrollTo({ top: 600, behavior: 'instant' });"
+            + "window.dispatchEvent(new Event('scroll')); true;"
+        _ = try await evalJS(triggerPending, in: harness.webView)
+        await fulfillment(of: [leadingExp], timeout: 2)
+        try await waitForScrollY(atLeast: 580, in: harness.webView)
+        let expectedFinal = try await currentExpectedProgress(in: harness.webView)
+
+        // Simulate a timed-out live sample where Swift discarded the result and WebView stays alive.
+        let sampled = await harness.coordinator.sampleCurrentProgress()
+        XCTAssertEqual(sampled?.progress ?? -1, expectedFinal, accuracy: 0.01)
+
+        // The pending trailing timer must still be intact and still deliver the latest offset to Swift.
+        let trailingExp = expectation(description: "trailing scroll after read-only sample")
+        harness.spy.onNextScroll = { trailingExp.fulfill() }
+        _ = try await evalJS(
+            "const cb = window.__heldTimers.find(Boolean); if (cb) { cb(); } true;",
+            in: harness.webView
+        )
+        await fulfillment(of: [trailingExp], timeout: 2)
+        XCTAssertEqual(harness.spy.scrolls.count, 2)
+        XCTAssertEqual(harness.spy.scrolls.last ?? -1, expectedFinal, accuracy: 0.01)
     }
 
     func testFlushLiveProgressFallsBackToLastBridgeSampleWhenSamplerTimesOut() async throws {
@@ -89,6 +130,26 @@ final class EPUBExitProgressFlushTests: XCTestCase {
 }
 
 private extension EPUBExitProgressFlushTests {
+    static let testGuardsScript = """
+    const guardTrusted = function(e) { if (e.isTrusted) { e.stopImmediatePropagation(); } };
+    window.addEventListener('scroll', guardTrusted, true);
+    window.addEventListener('scrollend', guardTrusted, true);
+    const origSetTimeout = window.setTimeout.bind(window);
+    const origClearTimeout = window.clearTimeout.bind(window);
+    window.__heldTimers = [];
+    window.setTimeout = function(fn, delay) {
+      if (window.__holdTimers) { return window.__heldTimers.push(fn); }
+      return origSetTimeout(fn, delay);
+    };
+    window.clearTimeout = function(id) {
+      if (window.__holdTimers && id >= 1 && id <= window.__heldTimers.length) {
+        window.__heldTimers[id - 1] = null;
+        return;
+      }
+      origClearTimeout(id);
+    };
+    """
+
     func makeLoadedExitHarness() async throws -> ExitFlushHarness {
         let epubURL = try writeTallChapterEPUB()
         let repo = FileEPUBRepository(root: tempDir.appendingPathComponent("epubs-exit", isDirectory: true))
@@ -126,13 +187,8 @@ private extension EPUBExitProgressFlushTests {
             )
         )
         let webView = coordinator.makeWebView()
-        let blockTrusted = """
-        const guardTrusted = function(e) { if (e.isTrusted) { e.stopImmediatePropagation(); } };
-        window.addEventListener('scroll', guardTrusted, true);
-        window.addEventListener('scrollend', guardTrusted, true);
-        """
         webView.configuration.userContentController.addUserScript(WKUserScript(
-            source: blockTrusted, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: epubBridgeWorld
+            source: Self.testGuardsScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: epubBridgeWorld
         ))
         let cleanup = hostInWindow(webView)
         coordinator.update(
@@ -234,6 +290,7 @@ private struct ExitFlushHarness {
 private final class ScrollEventSpy {
     private(set) var scrolls: [Double] = []
     var onFirstScroll: (() -> Void)?
+    var onNextScroll: (() -> Void)?
 
     func record(_ progress: Double) {
         scrolls.append(progress)
@@ -241,6 +298,8 @@ private final class ScrollEventSpy {
             onFirstScroll?()
             onFirstScroll = nil
         }
+        onNextScroll?()
+        onNextScroll = nil
     }
 }
 

@@ -327,11 +327,10 @@ private extension EPUBReaderView {
 
     func openContents() {
         guard !isExiting else { return }
-        let currentIndex = viewModel.spineIndex
         Task {
             await viewModel.flushLiveProgress()
             guard !isExiting else { return }
-            onContents(currentIndex)
+            onContents(viewModel.spineIndex)
         }
     }
 

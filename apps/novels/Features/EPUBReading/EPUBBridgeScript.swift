@@ -281,11 +281,7 @@ let epubBridgeUserScript = """
     isHorizontallyScrollable: isHorizontallyScrollable,
     sampleProgress: function() {
       if (!reportingEnabled) { return null; }
-      clearScrollTimer();
-      lastScrollCheckAt = performance.now();
-      const p = currentProgress();
-      lastReported = p;
-      return { generation: activeGen, progress: p };
+      return { generation: activeGen, progress: currentProgress() };
     },
     init: function(generation, progress, fragment) {
       clearScrollTimer();
