@@ -5,6 +5,17 @@ final class EPUBProgressStore {
     static let shared = EPUBProgressStore()
 
     private let defaults: UserDefaults
+    private let positionsDecoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
+    private let positionsEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -23,6 +34,13 @@ final class EPUBProgressStore {
         let clampedIndex = min(max(0, spineIndex), book.spine.count - 1)
         let clampedProgress = min(max(0, scrollProgress), 1)
         var all = loadPositions()
+        if let existing = all[book.id],
+           existing.importId == book.importId,
+           existing.spineIndex == clampedIndex,
+           existing.scrollProgress == clampedProgress
+        { // swiftlint:disable:this opening_brace
+            return
+        }
         all[book.id] = EPUBReadingPosition(
             bookId: book.id,
             importId: book.importId,
@@ -60,15 +78,11 @@ final class EPUBProgressStore {
 
     private func loadPositions() -> [String: EPUBReadingPosition] {
         guard let data = defaults.data(forKey: DefaultsKeys.epubPositions) else { return [:] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([String: EPUBReadingPosition].self, from: data)) ?? [:]
+        return (try? positionsDecoder.decode([String: EPUBReadingPosition].self, from: data)) ?? [:]
     }
 
     private func persistPositions(_ positions: [String: EPUBReadingPosition]) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(positions) {
+        if let data = try? positionsEncoder.encode(positions) {
             defaults.set(data, forKey: DefaultsKeys.epubPositions)
         }
     }

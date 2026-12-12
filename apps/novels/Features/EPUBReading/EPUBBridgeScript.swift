@@ -12,12 +12,15 @@ struct EPUBWebRenderState {
     let fragmentRequest: (id: UUID, fragment: String)?
 }
 
+typealias EPUBProgressSampler = @MainActor () async -> (generation: Int, progress: Double)?
+
 struct EPUBWebCallbacks {
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
     let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
+    var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
 }
 
 let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.novels.epubBridge")
@@ -121,13 +124,32 @@ enum EPUBContentRuleListCache {
 }
 
 /// Runs inside `epubBridgeWorld` (isolated from disabled book JS).
-/// Wraps tables for horizontal scrolling and reports rAF-throttled scroll progress + ready events.
+/// Wraps tables for horizontal scrolling and reports throttled, deduplicated scroll progress + ready events.
 let epubBridgeUserScript = """
 (function() {
+  const SCROLL_THROTTLE_MS = 120;
   let activeGen = 0;
   let reportingEnabled = false;
-  let rafPending = false;
+  let scrollTimer = null;
+  let lastScrollCheckAt = -Infinity;
   let lastReported = -1;
+  let forceNextReport = false;
+  let lastSwipeBlocked = false;
+
+  function normalizeCSS(text) {
+    return typeof text === 'string' ? text.trim() : '';
+  }
+
+  function cssNeedsProseMarking(cssText) {
+    return typeof cssText === 'string' && cssText.indexOf('[data-novels-prose]') !== -1;
+  }
+
+  function clearScrollTimer() {
+    if (scrollTimer !== null) {
+      clearTimeout(scrollTimer);
+      scrollTimer = null;
+    }
+  }
 
   function markProseBlocks() {
     if (document.documentElement.hasAttribute('data-novels-prose-marked')) {
@@ -195,21 +217,39 @@ let epubBridgeUserScript = """
 
   function sendScroll(force) {
     if (!reportingEnabled) { return; }
-    const p = currentProgress();
-    if (!force && lastReported >= 0 && Math.abs(p - lastReported) < 0.0005 && p > 0 && p < 1) {
-      return;
+    if (force) {
+      clearScrollTimer();
+      lastScrollCheckAt = performance.now();
     }
+    const p = currentProgress();
+    if (!forceNextReport) {
+      if (lastReported >= 0 && p === lastReported) {
+        return;
+      }
+      if (!force && lastReported >= 0 && Math.abs(p - lastReported) < 0.0005 && p > 0 && p < 1) {
+        return;
+      }
+    }
+    forceNextReport = false;
     lastReported = p;
     post({ type: 'scroll', generation: activeGen, progress: p });
   }
 
   function onScrollEvent() {
-    if (!reportingEnabled || rafPending) { return; }
-    rafPending = true;
-    requestAnimationFrame(function() {
-      rafPending = false;
+    if (!reportingEnabled) { return; }
+    const now = performance.now();
+    const elapsed = now - lastScrollCheckAt;
+    if (elapsed >= SCROLL_THROTTLE_MS) {
+      clearScrollTimer();
+      lastScrollCheckAt = now;
       sendScroll(false);
-    });
+    } else if (scrollTimer === null) {
+      scrollTimer = setTimeout(function() {
+        scrollTimer = null;
+        lastScrollCheckAt = performance.now();
+        sendScroll(false);
+      }, Math.max(0, SCROLL_THROTTLE_MS - elapsed));
+    }
   }
 
   function isHorizontallyScrollable(target) {
@@ -236,16 +276,33 @@ let epubBridgeUserScript = """
     if (!activeGen) { return; }
     const blocked = (event.touches && event.touches.length > 1) ||
       isHorizontallyScrollable(event.target);
+    if (blocked === lastSwipeBlocked) { return; }
+    lastSwipeBlocked = blocked;
     post({ type: 'touch', generation: activeGen, blockSwipe: blocked });
   }, { passive: true });
 
   window.__novelsBridge = {
     isHorizontallyScrollable: isHorizontallyScrollable,
+    sampleProgress: function() {
+      if (!reportingEnabled) { return null; }
+      const p = currentProgress();
+      if (lastReported < 0 || p !== lastReported) {
+        forceNextReport = true;
+      }
+      return { generation: activeGen, progress: p };
+    },
     init: function(generation, progress, fragment) {
+      clearScrollTimer();
       activeGen = generation;
       reportingEnabled = false;
+      lastScrollCheckAt = -Infinity;
       lastReported = -1;
-      markProseBlocks();
+      forceNextReport = false;
+      lastSwipeBlocked = false;
+      const themeStyle = document.getElementById('novels-epub-theme');
+      if (themeStyle && cssNeedsProseMarking(themeStyle.textContent)) {
+        markProseBlocks();
+      }
       wrapTables();
       if (fragment) {
         const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];
@@ -257,13 +314,23 @@ let epubBridgeUserScript = """
         const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
         window.scrollTo({ top: progress * maxScroll, behavior: 'instant' });
       }
+      const initGen = generation;
       requestAnimationFrame(function() {
+        if (activeGen !== initGen) { return; }
         reportingEnabled = true;
-        post({ type: 'ready', generation: activeGen, progress: currentProgress() });
+        const readyProgress = currentProgress();
+        lastReported = readyProgress;
+        post({ type: 'ready', generation: activeGen, progress: readyProgress });
       });
     },
     applyStyle: function(cssText) {
+      if (cssNeedsProseMarking(cssText)) {
+        markProseBlocks();
+      }
       let el = document.getElementById('novels-epub-theme');
+      if (el && normalizeCSS(el.textContent) === normalizeCSS(cssText)) {
+        return;
+      }
       if (!el) {
         el = document.createElement('style');
         el.id = 'novels-epub-theme';
