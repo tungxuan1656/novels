@@ -108,6 +108,7 @@ struct ReaderBottomSheet: View {
         #endif
         .preferredColorScheme(theme.preferredColorScheme)
         .task {
+            guard viewModel != nil else { return }
             await diagnosticsStore.observe()
         }
     }

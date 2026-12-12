@@ -25,7 +25,8 @@ final class EPUBReaderViewModel {
     @ObservationIgnored private(set) var isHorizontalSwipeBlocked = false
 
     private var latestScrollProgress: Double = 0
-    private var hasReceivedScrollForCurrentLoad = false
+    private var lastSavedProgress: Double?
+    private var hasUnsavedScrollProgress = false
     private var debounceTask: Task<Void, Never>?
 
     init(
@@ -169,6 +170,8 @@ final class EPUBReaderViewModel {
         }
         if let book {
             progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
+            lastSavedProgress = latestScrollProgress
+            hasUnsavedScrollProgress = false
         }
     }
 
@@ -189,8 +192,18 @@ final class EPUBReaderViewModel {
     func handleBridgeScroll(generation: Int, progress: Double) {
         guard generation == loadGeneration, !isRestoring else { return }
         let clamped = min(max(0, progress), 1)
+        if clamped == lastSavedProgress {
+            debounceTask?.cancel()
+            debounceTask = nil
+            latestScrollProgress = clamped
+            hasUnsavedScrollProgress = false
+            return
+        }
+        if hasUnsavedScrollProgress, clamped == latestScrollProgress {
+            return
+        }
         latestScrollProgress = clamped
-        hasReceivedScrollForCurrentLoad = true
+        hasUnsavedScrollProgress = true
         scheduleDebouncedSave()
     }
 
@@ -199,12 +212,14 @@ final class EPUBReaderViewModel {
         isHorizontalSwipeBlocked = isBlocked
     }
 
-    /// Synchronously flushes the last scroll progress received from WebKit without changing `loadGeneration`.
+    /// Synchronously flushes the last unsaved scroll progress received from WebKit without changing `loadGeneration`.
     func flushProgress() {
         debounceTask?.cancel()
         debounceTask = nil
-        guard let book, !isRestoring, hasReceivedScrollForCurrentLoad else { return }
+        guard let book, !isRestoring, hasUnsavedScrollProgress else { return }
         progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
+        lastSavedProgress = latestScrollProgress
+        hasUnsavedScrollProgress = false
     }
 
     // MARK: - Private
@@ -223,7 +238,8 @@ final class EPUBReaderViewModel {
         pendingRestoreProgress = min(max(0, restoreProgress), 1)
         pendingRestoreFragment = restoreFragment
         latestScrollProgress = pendingRestoreProgress
-        hasReceivedScrollForCurrentLoad = false
+        lastSavedProgress = nil
+        hasUnsavedScrollProgress = false
         isHorizontalSwipeBlocked = false
     }
 
@@ -244,6 +260,10 @@ final class EPUBReaderViewModel {
                 spineIndex: capturedIndex,
                 scrollProgress: capturedProgress
             )
+            self.lastSavedProgress = capturedProgress
+            if self.latestScrollProgress == capturedProgress {
+                self.hasUnsavedScrollProgress = false
+            }
         }
     }
 

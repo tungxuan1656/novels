@@ -121,13 +121,31 @@ enum EPUBContentRuleListCache {
 }
 
 /// Runs inside `epubBridgeWorld` (isolated from disabled book JS).
-/// Wraps tables for horizontal scrolling and reports rAF-throttled scroll progress + ready events.
+/// Wraps tables for horizontal scrolling and reports throttled, deduplicated scroll progress + ready events.
 let epubBridgeUserScript = """
 (function() {
+  const SCROLL_THROTTLE_MS = 120;
   let activeGen = 0;
   let reportingEnabled = false;
-  let rafPending = false;
+  let scrollTimer = null;
+  let lastScrollCheckAt = 0;
   let lastReported = -1;
+  let lastSwipeBlocked = false;
+
+  function normalizeCSS(text) {
+    return typeof text === 'string' ? text.trim() : '';
+  }
+
+  function cssNeedsProseMarking(cssText) {
+    return typeof cssText === 'string' && cssText.indexOf('[data-novels-prose]') !== -1;
+  }
+
+  function clearScrollTimer() {
+    if (scrollTimer !== null) {
+      clearTimeout(scrollTimer);
+      scrollTimer = null;
+    }
+  }
 
   function markProseBlocks() {
     if (document.documentElement.hasAttribute('data-novels-prose-marked')) {
@@ -195,7 +213,14 @@ let epubBridgeUserScript = """
 
   function sendScroll(force) {
     if (!reportingEnabled) { return; }
+    if (force) {
+      clearScrollTimer();
+      lastScrollCheckAt = Date.now();
+    }
     const p = currentProgress();
+    if (lastReported >= 0 && p === lastReported) {
+      return;
+    }
     if (!force && lastReported >= 0 && Math.abs(p - lastReported) < 0.0005 && p > 0 && p < 1) {
       return;
     }
@@ -204,12 +229,20 @@ let epubBridgeUserScript = """
   }
 
   function onScrollEvent() {
-    if (!reportingEnabled || rafPending) { return; }
-    rafPending = true;
-    requestAnimationFrame(function() {
-      rafPending = false;
+    if (!reportingEnabled) { return; }
+    const now = Date.now();
+    const elapsed = now - lastScrollCheckAt;
+    if (elapsed >= SCROLL_THROTTLE_MS) {
+      clearScrollTimer();
+      lastScrollCheckAt = now;
       sendScroll(false);
-    });
+    } else if (scrollTimer === null) {
+      scrollTimer = setTimeout(function() {
+        scrollTimer = null;
+        lastScrollCheckAt = Date.now();
+        sendScroll(false);
+      }, SCROLL_THROTTLE_MS - elapsed);
+    }
   }
 
   function isHorizontallyScrollable(target) {
@@ -236,16 +269,24 @@ let epubBridgeUserScript = """
     if (!activeGen) { return; }
     const blocked = (event.touches && event.touches.length > 1) ||
       isHorizontallyScrollable(event.target);
+    if (blocked === lastSwipeBlocked) { return; }
+    lastSwipeBlocked = blocked;
     post({ type: 'touch', generation: activeGen, blockSwipe: blocked });
   }, { passive: true });
 
   window.__novelsBridge = {
     isHorizontallyScrollable: isHorizontallyScrollable,
     init: function(generation, progress, fragment) {
+      clearScrollTimer();
       activeGen = generation;
       reportingEnabled = false;
+      lastScrollCheckAt = 0;
       lastReported = -1;
-      markProseBlocks();
+      lastSwipeBlocked = false;
+      const themeStyle = document.getElementById('novels-epub-theme');
+      if (themeStyle && cssNeedsProseMarking(themeStyle.textContent)) {
+        markProseBlocks();
+      }
       wrapTables();
       if (fragment) {
         const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];
@@ -257,13 +298,23 @@ let epubBridgeUserScript = """
         const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
         window.scrollTo({ top: progress * maxScroll, behavior: 'instant' });
       }
+      const initGen = generation;
       requestAnimationFrame(function() {
+        if (activeGen !== initGen) { return; }
         reportingEnabled = true;
-        post({ type: 'ready', generation: activeGen, progress: currentProgress() });
+        const readyProgress = currentProgress();
+        lastReported = readyProgress;
+        post({ type: 'ready', generation: activeGen, progress: readyProgress });
       });
     },
     applyStyle: function(cssText) {
+      if (cssNeedsProseMarking(cssText)) {
+        markProseBlocks();
+      }
       let el = document.getElementById('novels-epub-theme');
+      if (el && normalizeCSS(el.textContent) === normalizeCSS(cssText)) {
+        return;
+      }
       if (!el) {
         el = document.createElement('style');
         el.id = 'novels-epub-theme';
