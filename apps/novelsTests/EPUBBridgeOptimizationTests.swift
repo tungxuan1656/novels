@@ -96,9 +96,9 @@ final class EPUBBridgeOptimizationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(harness.spy.messages(ofType: "scroll").count, 0)
 
-        // Suppress trusted scroll/scrollend (hooked at documentStart before bridge) so only synthetic
-        // scroll events + the 120ms trailing timer drive the throttle assertions.
-        let prepLeading = "window.__suppressTrustedScroll = true;"
+        // Backward wall-clock jump (Date.now) must not stall performance.now()-based throttling.
+        let prepLeading = "Date.now = function() { return 1000; };"
+            + "window.__suppressTrustedScroll = true;"
             + "window.scrollTo({ top: 120, behavior: 'instant' }); true;"
         _ = try await evalJS(prepLeading, in: harness)
         try await waitForScrollY(atLeast: 100, in: harness)
@@ -195,22 +195,23 @@ final class EPUBBridgeOptimizationTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: DefaultsKeys.epubPositions), afterReadyData)
         XCTAssertEqual(store.position(for: staged.book)?.updatedAt, afterReadyTime)
 
-        // New progress flushes once; repeated flushProgress is a no-op.
+        // New progress flushes once.
         viewModel.handleBridgeScroll(generation: gen1, progress: 0.42)
         viewModel.flushProgress()
-        let afterFlushData = try XCTUnwrap(defaults.data(forKey: DefaultsKeys.epubPositions))
         XCTAssertEqual(store.position(for: staged.book)?.scrollProgress ?? -1, 0.42, accuracy: 0.001)
 
-        try await Task.sleep(for: .milliseconds(1100))
-        viewModel.flushProgress()
-        XCTAssertEqual(defaults.data(forKey: DefaultsKeys.epubPositions), afterFlushData)
+        // Clear persisted record so any redundant ViewModel -> store call would recreate it,
+        // proving both flush deduplication and scroll-back debounce cancellation independently of store dedup.
+        store.removePosition(bookId: staged.book.id)
+        XCTAssertNil(store.position(for: staged.book))
 
-        // Scrolling away then immediately back to lastSavedProgress cancels pending debounce without rewriting.
+        viewModel.flushProgress()
+        XCTAssertNil(store.position(for: staged.book))
+
         viewModel.handleBridgeScroll(generation: gen1, progress: 0.7)
         viewModel.handleBridgeScroll(generation: gen1, progress: 0.42)
         try await Task.sleep(for: .milliseconds(400))
-        XCTAssertEqual(defaults.data(forKey: DefaultsKeys.epubPositions), afterFlushData)
-        XCTAssertEqual(store.position(for: staged.book)?.scrollProgress ?? -1, 0.42, accuracy: 0.001)
+        XCTAssertNil(store.position(for: staged.book))
     }
 
     func testCoordinatorPreservesPreparedStyleAndKeepsFallbackWhenHeadCommentTrapsInjection() async throws {

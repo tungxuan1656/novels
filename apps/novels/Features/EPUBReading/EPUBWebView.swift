@@ -104,6 +104,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         #endif
         attachedWebView = webView
         attachPager(to: webView)
+        registerSampler()
         if ruleListState == .loading {
             installOfflineRuleList(into: webView)
         }
@@ -171,6 +172,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     func dismantle(webView: WKWebView) {
         ruleLoadTask?.cancel()
         ruleLoadTask = nil
+        callbacks.onSamplerChange?(nil)
         attachedWebView = nil
         detachPager(from: webView)
         webView.navigationDelegate = nil
@@ -325,24 +327,6 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         }
     }
 
-    private func dispatchScrollToBottom(in webView: WKWebView) {
-        webView.evaluateJavaScript(
-            "window.__novelsBridge && window.__novelsBridge.scrollToBottom();",
-            in: nil,
-            in: epubBridgeWorld
-        ) { _ in }
-    }
-
-    private func dispatchScrollToFragment(_ fragment: String, in webView: WKWebView) {
-        if let encoded = jsonStringLiteral(fragment) {
-            webView.evaluateJavaScript(
-                "window.__novelsBridge && window.__novelsBridge.scrollToFragment(\(encoded));",
-                in: nil,
-                in: epubBridgeWorld
-            ) { _ in }
-        }
-    }
-
     private func openExternalURL(_ url: URL) {
         #if os(iOS)
         UIApplication.shared.open(url)
@@ -357,7 +341,56 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     }
 }
 
+extension EPUBWebViewCoordinator {
+    func sampleCurrentProgress() async -> (generation: Int, progress: Double)? {
+        guard let webView = attachedWebView, readyGeneration == currentGeneration else {
+            return nil
+        }
+        return await withCheckedContinuation { continuation in
+            webView.evaluateJavaScript(
+                "window.__novelsBridge ? window.__novelsBridge.sampleProgress() : null;",
+                in: nil,
+                in: epubBridgeWorld
+            ) { result in
+                guard case let .success(raw) = result,
+                      let dict = raw as? [String: Any],
+                      let generation = dict["generation"] as? Int,
+                      let progress = dict["progress"] as? Double
+                else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: (generation, progress))
+            }
+        }
+    }
+}
+
 private extension EPUBWebViewCoordinator {
+    func registerSampler() {
+        callbacks.onSamplerChange? { [weak self] in
+            await self?.sampleCurrentProgress()
+        }
+    }
+
+    func dispatchScrollToBottom(in webView: WKWebView) {
+        webView.evaluateJavaScript(
+            "window.__novelsBridge && window.__novelsBridge.scrollToBottom();",
+            in: nil,
+            in: epubBridgeWorld
+        ) { _ in }
+    }
+
+    func dispatchScrollToFragment(_ fragment: String, in webView: WKWebView) {
+        if let encoded = jsonStringLiteral(fragment) {
+            webView.evaluateJavaScript(
+                "window.__novelsBridge && window.__novelsBridge.scrollToFragment(\(encoded));",
+                in: nil,
+                in: epubBridgeWorld
+            ) { _ in }
+        }
+    }
+
     func attachPager(to webView: WKWebView) {
         #if os(iOS)
         pagerDriver?.attach(to: webView.scrollView)
@@ -371,8 +404,7 @@ private extension EPUBWebViewCoordinator {
     }
 }
 
-#if os(iOS)
-struct EPUBWebView: UIViewRepresentable {
+struct EPUBWebView {
     let book: EPUBBook
     let archive: EPUBArchive
     let chapterURL: URL?
@@ -388,6 +420,7 @@ struct EPUBWebView: UIViewRepresentable {
     let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
+    var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
     let pagerDriver: VerticalPagerGestureDriver?
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
@@ -400,30 +433,35 @@ struct EPUBWebView: UIViewRepresentable {
                 onScroll: onScroll,
                 onSwipeBlockedChange: onSwipeBlockedChange,
                 onNavigateInternal: onNavigateInternal,
-                onLoadFailed: onLoadFailed
+                onLoadFailed: onLoadFailed,
+                onSamplerChange: onSamplerChange
             ),
             pagerDriver: pagerDriver
         )
     }
 
+    private var renderState: EPUBWebRenderState {
+        EPUBWebRenderState(
+            chapterURL: chapterURL,
+            spineIndex: spineIndex,
+            generation: generation,
+            css: css,
+            restoreProgress: restoreProgress,
+            restoreFragment: restoreFragment,
+            scrollToBottomTrigger: scrollToBottomTrigger,
+            fragmentRequest: fragmentRequest
+        )
+    }
+}
+
+#if os(iOS)
+extension EPUBWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         context.coordinator.makeWebView()
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
-        context.coordinator.update(
-            webView: uiView,
-            state: EPUBWebRenderState(
-                chapterURL: chapterURL,
-                spineIndex: spineIndex,
-                generation: generation,
-                css: css,
-                restoreProgress: restoreProgress,
-                restoreFragment: restoreFragment,
-                scrollToBottomTrigger: scrollToBottomTrigger,
-                fragmentRequest: fragmentRequest
-            )
-        )
+        context.coordinator.update(webView: uiView, state: renderState)
     }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: EPUBWebViewCoordinator) {
@@ -431,58 +469,13 @@ struct EPUBWebView: UIViewRepresentable {
     }
 }
 #else
-struct EPUBWebView: NSViewRepresentable {
-    let book: EPUBBook
-    let archive: EPUBArchive
-    let chapterURL: URL?
-    let spineIndex: Int
-    let generation: Int
-    let css: String
-    let restoreProgress: Double
-    let restoreFragment: String?
-    let scrollToBottomTrigger: Int
-    let fragmentRequest: (id: UUID, fragment: String)?
-    let onReady: (Int, Double) -> Void
-    let onScroll: (Int, Double) -> Void
-    let onSwipeBlockedChange: (Int, Bool) -> Void
-    let onNavigateInternal: (Int, String?) -> Void
-    let onLoadFailed: (Int, String) -> Void
-    let pagerDriver: VerticalPagerGestureDriver?
-
-    func makeCoordinator() -> EPUBWebViewCoordinator {
-        EPUBWebViewCoordinator(
-            book: book,
-            archive: archive,
-            initialCSS: css,
-            callbacks: EPUBWebCallbacks(
-                onReady: onReady,
-                onScroll: onScroll,
-                onSwipeBlockedChange: onSwipeBlockedChange,
-                onNavigateInternal: onNavigateInternal,
-                onLoadFailed: onLoadFailed
-            ),
-            pagerDriver: pagerDriver
-        )
-    }
-
+extension EPUBWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         context.coordinator.makeWebView()
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
-        context.coordinator.update(
-            webView: nsView,
-            state: EPUBWebRenderState(
-                chapterURL: chapterURL,
-                spineIndex: spineIndex,
-                generation: generation,
-                css: css,
-                restoreProgress: restoreProgress,
-                restoreFragment: restoreFragment,
-                scrollToBottomTrigger: scrollToBottomTrigger,
-                fragmentRequest: fragmentRequest
-            )
-        )
+        context.coordinator.update(webView: nsView, state: renderState)
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: EPUBWebViewCoordinator) {

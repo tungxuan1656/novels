@@ -23,6 +23,7 @@ final class EPUBReaderViewModel {
     var errorMessage: String?
     var chapterLoadError: String?
     @ObservationIgnored private(set) var isHorizontalSwipeBlocked = false
+    @ObservationIgnored var liveProgressSampler: EPUBProgressSampler?
 
     private var latestScrollProgress: Double = 0
     private var lastSavedProgress: Double?
@@ -222,6 +223,24 @@ final class EPUBReaderViewModel {
         hasUnsavedScrollProgress = false
     }
 
+    /// Samples the live WebKit offset before flushing so explicit exit never drops a pending throttled scroll.
+    func flushLiveProgress(timeoutMilliseconds: Int = 100) async {
+        guard book != nil, !isRestoring else { return }
+        let expectedGeneration = loadGeneration
+        if let sampler = liveProgressSampler,
+           let sample = await Self.sampleWithTimeout(milliseconds: timeoutMilliseconds, sampler: sampler)
+        { // swiftlint:disable:this opening_brace
+            guard loadGeneration == expectedGeneration, !isRestoring else { return }
+            if sample.generation == expectedGeneration {
+                let clamped = min(max(0, sample.progress), 1)
+                latestScrollProgress = clamped
+                hasUnsavedScrollProgress = clamped != lastSavedProgress
+            }
+        }
+        guard loadGeneration == expectedGeneration else { return }
+        flushProgress()
+    }
+
     // MARK: - Private
 
     private func beginDocumentLoad(
@@ -263,6 +282,29 @@ final class EPUBReaderViewModel {
             self.lastSavedProgress = capturedProgress
             if self.latestScrollProgress == capturedProgress {
                 self.hasUnsavedScrollProgress = false
+            }
+        }
+    }
+
+    private static func sampleWithTimeout(
+        milliseconds: Int,
+        sampler: @escaping EPUBProgressSampler
+    ) async -> (generation: Int, progress: Double)? {
+        await withCheckedContinuation { continuation in
+            var resumed = false
+            let finish: @MainActor ((generation: Int, progress: Double)?) -> Void = { value in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: value)
+            }
+            let timeoutTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(milliseconds))
+                finish(nil)
+            }
+            Task { @MainActor in
+                let value = await sampler()
+                timeoutTask.cancel()
+                finish(value)
             }
         }
     }

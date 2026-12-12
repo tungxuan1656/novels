@@ -12,12 +12,15 @@ struct EPUBWebRenderState {
     let fragmentRequest: (id: UUID, fragment: String)?
 }
 
+typealias EPUBProgressSampler = @MainActor () async -> (generation: Int, progress: Double)?
+
 struct EPUBWebCallbacks {
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
     let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
+    var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
 }
 
 let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.novels.epubBridge")
@@ -128,7 +131,7 @@ let epubBridgeUserScript = """
   let activeGen = 0;
   let reportingEnabled = false;
   let scrollTimer = null;
-  let lastScrollCheckAt = 0;
+  let lastScrollCheckAt = -Infinity;
   let lastReported = -1;
   let lastSwipeBlocked = false;
 
@@ -215,7 +218,7 @@ let epubBridgeUserScript = """
     if (!reportingEnabled) { return; }
     if (force) {
       clearScrollTimer();
-      lastScrollCheckAt = Date.now();
+      lastScrollCheckAt = performance.now();
     }
     const p = currentProgress();
     if (lastReported >= 0 && p === lastReported) {
@@ -230,7 +233,7 @@ let epubBridgeUserScript = """
 
   function onScrollEvent() {
     if (!reportingEnabled) { return; }
-    const now = Date.now();
+    const now = performance.now();
     const elapsed = now - lastScrollCheckAt;
     if (elapsed >= SCROLL_THROTTLE_MS) {
       clearScrollTimer();
@@ -239,9 +242,9 @@ let epubBridgeUserScript = """
     } else if (scrollTimer === null) {
       scrollTimer = setTimeout(function() {
         scrollTimer = null;
-        lastScrollCheckAt = Date.now();
+        lastScrollCheckAt = performance.now();
         sendScroll(false);
-      }, SCROLL_THROTTLE_MS - elapsed);
+      }, Math.max(0, SCROLL_THROTTLE_MS - elapsed));
     }
   }
 
@@ -276,11 +279,19 @@ let epubBridgeUserScript = """
 
   window.__novelsBridge = {
     isHorizontallyScrollable: isHorizontallyScrollable,
+    sampleProgress: function() {
+      if (!reportingEnabled) { return null; }
+      clearScrollTimer();
+      lastScrollCheckAt = performance.now();
+      const p = currentProgress();
+      lastReported = p;
+      return { generation: activeGen, progress: p };
+    },
     init: function(generation, progress, fragment) {
       clearScrollTimer();
       activeGen = generation;
       reportingEnabled = false;
-      lastScrollCheckAt = 0;
+      lastScrollCheckAt = -Infinity;
       lastReported = -1;
       lastSwipeBlocked = false;
       const themeStyle = document.getElementById('novels-epub-theme');

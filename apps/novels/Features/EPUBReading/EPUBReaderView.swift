@@ -18,6 +18,7 @@ struct EPUBReaderView: View {
     @State private var viewModel: EPUBReaderViewModel
     @State private var settingsStore: SettingsStore
     @State private var showSheet = false
+    @State private var isExiting = false
     #if os(iOS)
     @State private var lastEdgeSwitch = Date.distantPast
     @State private var hapticTrigger = 0
@@ -124,9 +125,11 @@ struct EPUBReaderView: View {
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase != .active {
                     viewModel.flushProgress()
+                    Task { await viewModel.flushLiveProgress() }
                 }
             }
             .onDisappear {
+                isExiting = false
                 viewModel.flushProgress()
             }
     }
@@ -177,6 +180,9 @@ struct EPUBReaderView: View {
                     onLoadFailed: { generation, message in
                         viewModel.handleChapterLoadFailure(generation: generation, message: message)
                     },
+                    onSamplerChange: { sampler in
+                        viewModel.liveProgressSampler = sampler
+                    },
                     pagerDriver: pagerDriver
                 )
                 if let chapterError = viewModel.chapterLoadError {
@@ -219,8 +225,7 @@ struct EPUBReaderView: View {
 
             HStack {
                 ReaderIconButton(symbol: "chevron.left", theme: theme, iconSize: 13) {
-                    viewModel.flushProgress()
-                    onBack()
+                    exitReader()
                 }
                 .keyboardShortcut(isActive ? KeyboardShortcut("[") : nil)
                 .accessibilityIdentifier("epubBackButton")
@@ -270,8 +275,7 @@ struct EPUBReaderView: View {
                     .clipShape(Capsule())
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme) {
-                        viewModel.flushProgress()
-                        onContents(viewModel.spineIndex)
+                        openContents()
                     }
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("epubTocButton")
@@ -312,6 +316,25 @@ struct EPUBReaderView: View {
 }
 
 private extension EPUBReaderView {
+    func exitReader() {
+        guard !isExiting else { return }
+        isExiting = true
+        Task {
+            await viewModel.flushLiveProgress()
+            onBack()
+        }
+    }
+
+    func openContents() {
+        guard !isExiting else { return }
+        let currentIndex = viewModel.spineIndex
+        Task {
+            await viewModel.flushLiveProgress()
+            guard !isExiting else { return }
+            onContents(currentIndex)
+        }
+    }
+
     func applyPendingContentsSelection() {
         guard let selection = selectedTarget, viewModel.book != nil else { return }
         selectedTarget = nil
