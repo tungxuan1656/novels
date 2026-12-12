@@ -133,6 +133,7 @@ let epubBridgeUserScript = """
   let scrollTimer = null;
   let lastScrollCheckAt = -Infinity;
   let lastReported = -1;
+  let forceNextReport = false;
   let lastSwipeBlocked = false;
 
   function normalizeCSS(text) {
@@ -221,12 +222,15 @@ let epubBridgeUserScript = """
       lastScrollCheckAt = performance.now();
     }
     const p = currentProgress();
-    if (lastReported >= 0 && p === lastReported) {
-      return;
+    if (!forceNextReport) {
+      if (lastReported >= 0 && p === lastReported) {
+        return;
+      }
+      if (!force && lastReported >= 0 && Math.abs(p - lastReported) < 0.0005 && p > 0 && p < 1) {
+        return;
+      }
     }
-    if (!force && lastReported >= 0 && Math.abs(p - lastReported) < 0.0005 && p > 0 && p < 1) {
-      return;
-    }
+    forceNextReport = false;
     lastReported = p;
     post({ type: 'scroll', generation: activeGen, progress: p });
   }
@@ -281,7 +285,11 @@ let epubBridgeUserScript = """
     isHorizontallyScrollable: isHorizontallyScrollable,
     sampleProgress: function() {
       if (!reportingEnabled) { return null; }
-      return { generation: activeGen, progress: currentProgress() };
+      const p = currentProgress();
+      if (lastReported < 0 || p !== lastReported) {
+        forceNextReport = true;
+      }
+      return { generation: activeGen, progress: p };
     },
     init: function(generation, progress, fragment) {
       clearScrollTimer();
@@ -289,6 +297,7 @@ let epubBridgeUserScript = """
       reportingEnabled = false;
       lastScrollCheckAt = -Infinity;
       lastReported = -1;
+      forceNextReport = false;
       lastSwipeBlocked = false;
       const themeStyle = document.getElementById('novels-epub-theme');
       if (themeStyle && cssNeedsProseMarking(themeStyle.textContent)) {

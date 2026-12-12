@@ -104,6 +104,52 @@ final class EPUBExitProgressFlushTests: XCTestCase {
         XCTAssertEqual(harness.spy.scrolls.last ?? -1, expectedFinal, accuracy: 0.01)
     }
 
+    func testReturningToLastReportedOffsetAfterSampleStillUpdatesSavedProgress() async throws {
+        let harness = try await makeLoadedExitHarness()
+        defer {
+            harness.cleanup()
+            harness.coordinator.dismantle(webView: harness.webView)
+        }
+
+        _ = try await evalJS("window.scrollTo({ top: 120, behavior: 'instant' }); true;", in: harness.webView)
+        try await waitForScrollY(atLeast: 100, in: harness.webView)
+
+        let leadingExp = expectation(description: "leading scroll at A")
+        harness.spy.onFirstScroll = { leadingExp.fulfill() }
+        let triggerPending = "window.__holdTimers = true;"
+            + "window.dispatchEvent(new Event('scroll'));"
+            + "window.scrollTo({ top: 600, behavior: 'instant' });"
+            + "window.dispatchEvent(new Event('scroll')); true;"
+        _ = try await evalJS(triggerPending, in: harness.webView)
+        await fulfillment(of: [leadingExp], timeout: 2)
+        try await waitForScrollY(atLeast: 580, in: harness.webView)
+        let offsetA = try XCTUnwrap(harness.spy.scrolls.first)
+        let offsetB = try await currentExpectedProgress(in: harness.webView)
+
+        // Live flush saves sampled offset B while bridge's lastReported is still A.
+        await harness.viewModel.flushLiveProgress()
+        XCTAssertEqual(harness.store.position(for: harness.book)?.scrollProgress ?? -1, offsetB, accuracy: 0.01)
+
+        // Scroll back to A before the held trailing timer runs; next report must bypass dedup and restore A.
+        _ = try await evalJS("window.scrollTo({ top: 120, behavior: 'instant' }); true;", in: harness.webView)
+        try await waitForScrollY(atMost: 140, in: harness.webView)
+        let returnExp = expectation(description: "scroll report returning to A")
+        harness.spy.onNextScroll = { returnExp.fulfill() }
+        _ = try await evalJS(
+            "const cb = window.__heldTimers.find(Boolean); if (cb) { cb(); } true;",
+            in: harness.webView
+        )
+        await fulfillment(of: [returnExp], timeout: 2)
+        harness.viewModel.flushProgress()
+        XCTAssertEqual(harness.spy.scrolls.count, 2)
+        XCTAssertEqual(harness.store.position(for: harness.book)?.scrollProgress ?? -1, offsetA, accuracy: 0.01)
+
+        // Subsequent duplicate scrollend at A is deduplicated again.
+        _ = try await evalJS("window.dispatchEvent(new Event('scrollend')); true;", in: harness.webView)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(harness.spy.scrolls.count, 2)
+    }
+
     func testFlushLiveProgressFallsBackToLastBridgeSampleWhenSamplerTimesOut() async throws {
         let epubURL = tempDir.appendingPathComponent("timeout.epub")
         try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL)
@@ -256,6 +302,16 @@ private extension EPUBExitProgressFlushTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTFail("Expected window.scrollY to reach at least \(targetY)")
+    }
+
+    func waitForScrollY(atMost targetY: Double, in webView: WKWebView) async throws {
+        for _ in 0 ..< 50 {
+            if let currentY = try await evalJS("window.scrollY", in: webView) as? Double, currentY <= targetY {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Expected window.scrollY to return to at most \(targetY)")
     }
 
     func currentExpectedProgress(in webView: WKWebView) async throws -> Double {
