@@ -219,7 +219,7 @@ extension AIStudyViewModel {
 
 private extension AIStudyViewModel {
     func submitAction(_ action: PendingAISendAction) async {
-        guard !isStreaming, !isBooting, !isLoadingTranscript else { return }
+        guard !isStreaming, !isBooting, isSelectedSessionTranscriptReady else { return }
         guard !isSelectedSessionReadOnly else {
             errorMessage = String(
                 localized: "ai.error.readOnlyRevision",
@@ -293,9 +293,11 @@ private extension AIStudyViewModel {
         streamingText = ""
         streamingThinking = ""
         defer {
-            isStreaming = false
-            streamingText = ""
-            streamingThinking = ""
+            if activeSendGeneration == attemptGen {
+                isStreaming = false
+                streamingText = ""
+                streamingThinking = ""
+            }
         }
 
         let didSend = await performSendAttempt(
@@ -307,13 +309,15 @@ private extension AIStudyViewModel {
             model: model,
             provider: provider
         )
-        guard didSend else { return }
+        guard didSend, activeSendGeneration == attemptGen else { return }
 
         // Refresh sessions separately so a post-send refresh error never restores an already-sent draft.
         do {
             try await refreshSessions(selectFirstIfNeeded: false)
         } catch {
-            errorMessage = error.localizedDescription
+            if activeSendGeneration == attemptGen {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -329,7 +333,7 @@ private extension AIStudyViewModel {
     ) async -> Bool {
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
-            guard cancelledSendGeneration < attemptGen else { return false }
+            guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
             guard !isSelectedSessionReadOnly, !isBookDeleted, !isBookRevisionStale else {
                 errorMessage = BookToolError.revisionMismatch.localizedDescription
                 return false
@@ -340,7 +344,10 @@ private extension AIStudyViewModel {
             }
             let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let sessionId = try await resolveSessionIdForSend(context: context, model: model)
-            guard cancelledSendGeneration < attemptGen else { return false }
+            guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
+            guard let immutableSnapshot = verifyConsentedProviderSnapshot(for: provider, action: action) else {
+                return false
+            }
             if action == .draft {
                 draftText = ""
                 attachedPassage = nil
@@ -354,29 +361,58 @@ private extension AIStudyViewModel {
                 presetId: selectedPreset,
                 presetPrompt: settingsStore.promptText(for: selectedPreset),
                 model: model,
-                provider: provider,
-                providers: settingsStore.allProviders()
+                provider: immutableSnapshot.provider,
+                providers: immutableSnapshot.providers
             )
             handleCompletedSendResult(
                 result,
+                attemptGen: attemptGen,
                 action: action,
                 previousDraft: previousDraft,
                 previousPassage: previousPassage
             )
-            return true
+            return result.reason != "pre_admission_aborted"
         } catch {
-            restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
-            errorMessage = error.localizedDescription
+            if activeSendGeneration == attemptGen {
+                restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
+                errorMessage = error.localizedDescription
+            }
             return false
         }
     }
 
+    func verifyConsentedProviderSnapshot(
+        for originalProvider: AIProviderConfig,
+        action: PendingAISendAction
+    ) -> (provider: AIProviderConfig, providers: [AIProviderConfig])? {
+        let providersSnapshot = settingsStore.allProviders()
+        guard let liveProvider = providersSnapshot.first(where: { $0.id == originalProvider.id }) else {
+            showSettingsSheet = true
+            return nil
+        }
+        let originalKey = settingsStore.normalizedDestinationKey(for: originalProvider.baseUrl)
+        let liveKey = settingsStore.normalizedDestinationKey(for: liveProvider.baseUrl)
+        if liveKey != originalKey || !settingsStore.hasConsented(toDestination: liveProvider.baseUrl) {
+            outboundConsentProvider = liveProvider
+            pendingConsentAction = action
+            showOutboundConsentAlert = true
+            return nil
+        }
+        return (liveProvider, providersSnapshot)
+    }
+
     func handleCompletedSendResult(
         _ result: PiTurnResult,
+        attemptGen: Int,
         action: PendingAISendAction,
         previousDraft: String,
         previousPassage: PassageSelection?
     ) {
+        guard activeSendGeneration == attemptGen else { return }
+        if result.reason == "pre_admission_aborted" {
+            restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
+            return
+        }
         if result.status != "done", result.reason != "aborted" {
             restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
             errorMessage = (result.error?.isEmpty == false)
@@ -409,6 +445,7 @@ private extension AIStudyViewModel {
         )
         sessions.insert(created, at: 0)
         selectedSessionId = created.id
+        loadedTranscriptSessionId = created.id
         return created.id
     }
 

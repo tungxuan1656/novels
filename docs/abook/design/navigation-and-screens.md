@@ -13,7 +13,7 @@ ABook uses two layout classes driven by horizontal size class (`compact` vs `reg
 - **iPhone & Narrow iPad Windows (`compact`) — Single-Column + Sheets:**
   - **Library:** Single-column list with `+` import button, format filter, swipe for Info/Delete, and Settings button.
   - **Reader:** Full-screen EPUB/PDF canvas with compact header (`Back`, `Search`, `AI`, `TOC`, `Appearance`).
-  - **AI Agent & TOC:** Presented as `.sheet` modals (`.medium` / `.large` detents) so the active EPUB `WKWebView` or `PDFView` stays mounted without losing scroll position.
+  - **AI Agent:** Presented as a compact `.sheet` via `.inspector` (`.medium` / `.large` detents) so the active EPUB `WKWebView` or `PDFView` stays mounted without losing scroll position. **TOC / Outline** opens as a pushed route in the navigation stack.
 
 ## 2. Navigation Map
 

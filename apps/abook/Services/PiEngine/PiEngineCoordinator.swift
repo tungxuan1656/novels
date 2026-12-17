@@ -265,12 +265,23 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         activeAttemptId = attemptId
         defer { finishTurnAttempt(attemptId: attemptId, ownerId: ownerId) }
 
-        let providersToSync = pendingProvidersToSync ?? providers
-        pendingProvidersToSync = nil
-        try await activeEngine.syncProviders(providersToSync)
+        var providersForTurn = pendingProvidersToSync ?? providers
+        var keepPendingForAfterTurn = false
+        if let existingIdx = providersForTurn.firstIndex(where: { $0.id == provider.id }) {
+            if providersForTurn[existingIdx] != provider {
+                keepPendingForAfterTurn = pendingProvidersToSync != nil
+            }
+            providersForTurn[existingIdx] = provider
+        } else {
+            providersForTurn.append(provider)
+        }
+        if !keepPendingForAfterTurn {
+            pendingProvidersToSync = nil
+        }
+        try await activeEngine.syncProviders(providersForTurn)
 
         if cancelledAttemptIds.contains(attemptId) {
-            return PiTurnResult(status: "done", text: "", error: nil, reason: "aborted")
+            return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
         }
         guard !mutatingBookKeys.contains(context.bookKey), activeTurnOwnerId == ownerId else {
             throw StudyCoordinatorError.bookMutationInProgress
@@ -284,7 +295,13 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
             presetId: presetId,
             presetPrompt: presetPrompt,
             model: model,
-            provider: provider
+            provider: provider,
+            shouldAbortBeforeAdmission: { [weak self] in
+                guard let self else { return true }
+                return self.cancelledAttemptIds.contains(attemptId)
+                    || self.mutatingBookKeys.contains(context.bookKey)
+                    || self.activeTurnOwnerId != ownerId
+            }
         )
     }
 
@@ -370,12 +387,11 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
 private extension PiEngineCoordinator {
     func finishTurnAttempt(attemptId: UUID, ownerId: UUID) {
         cancelledAttemptIds.remove(attemptId)
-        if activeTurnOwnerId == ownerId {
-            activeTurnOwnerId = nil
-            activeTurnBookKey = nil
-            activeTurnSessionId = nil
-            activeAttemptId = nil
-        }
+        guard activeAttemptId == attemptId, activeTurnOwnerId == ownerId else { return }
+        activeTurnOwnerId = nil
+        activeTurnBookKey = nil
+        activeTurnSessionId = nil
+        activeAttemptId = nil
         if let deferred = pendingProvidersToSync {
             pendingProvidersToSync = nil
             Task { @MainActor [weak self] in

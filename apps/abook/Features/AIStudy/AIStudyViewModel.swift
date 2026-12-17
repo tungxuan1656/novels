@@ -24,9 +24,11 @@ final class AIStudyViewModel {
     @ObservationIgnored var libraryObserver: NSObjectProtocol?
     @ObservationIgnored var activeSendGeneration = 0
     @ObservationIgnored var cancelledSendGeneration = 0
+    @ObservationIgnored var transcriptLoadGeneration = 0
 
     var sessions: [StudySessionSummary] = []
     var selectedSessionId: Int?
+    var loadedTranscriptSessionId: Int?
     var transcriptItems: [StudyTranscriptItem] = []
     var quizzes: [StudyQuizPresentation] = []
     var isSessionInterrupted = false
@@ -131,8 +133,18 @@ final class AIStudyViewModel {
         configurationVersion += 1
     }
 
+    var isSelectedSessionTranscriptReady: Bool {
+        guard let selectedSessionId else { return true }
+        return !isLoadingTranscript && loadedTranscriptSessionId == selectedSessionId
+    }
+
     var canSendDraft: Bool {
-        guard !isStreaming, !isBooting, !isLoadingTranscript, !isSelectedSessionReadOnly, isProviderConfigured else {
+        guard !isStreaming,
+              !isBooting,
+              isSelectedSessionTranscriptReady,
+              !isSelectedSessionReadOnly,
+              isProviderConfigured
+        else {
             return false
         }
         let hasText = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -185,34 +197,50 @@ final class AIStudyViewModel {
     }
 
     func refreshSessions(selectFirstIfNeeded: Bool) async throws {
+        let hadSelectedSession = selectedSessionId != nil
         let loaded = try await coordinator.listSessions(bookKey: bookKey)
         sessions = loaded.sorted { ($0.lastActiveAt ?? $0.createdAt) > ($1.lastActiveAt ?? $1.createdAt) }
         if let currentId = selectedSessionId, sessions.contains(where: { $0.id == currentId }) {
             await loadTranscript(sessionId: currentId)
         } else if selectFirstIfNeeded, let first = sessions.first {
             selectedSessionId = first.id
+            loadedTranscriptSessionId = nil
+            spoilerGuardEnabled = true
             await loadTranscript(sessionId: first.id)
         } else {
             selectedSessionId = nil
+            loadedTranscriptSessionId = nil
             transcriptItems = []
             quizzes = []
             isSessionInterrupted = false
+            if hadSelectedSession {
+                spoilerGuardEnabled = true
+            }
         }
     }
 
     func selectSession(_ sessionId: Int) async {
         guard !isStreaming else { return }
         selectedSessionId = sessionId
+        loadedTranscriptSessionId = nil
+        // Fail closed until the selected session's saved Spoiler Guard finishes loading.
+        spoilerGuardEnabled = true
         errorMessage = nil
         await loadTranscript(sessionId: sessionId)
     }
 
     func loadTranscript(sessionId: Int) async {
+        transcriptLoadGeneration += 1
+        let gen = transcriptLoadGeneration
         isLoadingTranscript = true
-        defer { isLoadingTranscript = false }
+        defer {
+            if transcriptLoadGeneration == gen {
+                isLoadingTranscript = false
+            }
+        }
         do {
             let snap = try await coordinator.transcript(sessionId: sessionId)
-            guard selectedSessionId == sessionId else { return }
+            guard transcriptLoadGeneration == gen, selectedSessionId == sessionId else { return }
             transcriptItems = snap.items
             quizzes = snap.quizzes
             isSessionInterrupted = snap.interrupted || (snap.session?.interruptedTurn != nil)
@@ -222,7 +250,11 @@ final class AIStudyViewModel {
                     selectedPreset = preset
                 }
             }
+            loadedTranscriptSessionId = sessionId
         } catch {
+            guard transcriptLoadGeneration == gen else { return }
+            loadedTranscriptSessionId = nil
+            spoilerGuardEnabled = true
             errorMessage = error.localizedDescription
         }
     }
@@ -250,6 +282,7 @@ final class AIStudyViewModel {
             )
             sessions.insert(created, at: 0)
             selectedSessionId = created.id
+            loadedTranscriptSessionId = created.id
             transcriptItems = []
             quizzes = []
             isSessionInterrupted = false
@@ -265,6 +298,9 @@ final class AIStudyViewModel {
             try await coordinator.deleteSession(sessionId: sessionId)
             sessions.removeAll { $0.id == sessionId }
             selectedSessionId = sessions.first?.id
+            loadedTranscriptSessionId = nil
+            // Fail closed & restore default Spoiler Guard ON when switching or returning to empty composer.
+            spoilerGuardEnabled = true
             if let nextId = selectedSessionId {
                 await loadTranscript(sessionId: nextId)
             } else {

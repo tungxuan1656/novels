@@ -204,10 +204,14 @@ final class PiEngine: NSObject {
         presetId: StudyPromptPresetID,
         presetPrompt: String,
         model: ActiveModelSelection,
-        provider: AIProviderConfig
+        provider: AIProviderConfig,
+        shouldAbortBeforeAdmission: (@MainActor () -> Bool)? = nil
     ) async throws -> PiTurnResult {
         if let stoppingTurnTask {
             await stoppingTurnTask.value
+        }
+        if shouldAbortBeforeAdmission?() == true {
+            return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
         }
         guard activeTurnId == nil else {
             throw PiEngineError.turnAlreadyActive

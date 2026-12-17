@@ -1,0 +1,396 @@
+@testable import abook
+import Foundation
+import XCTest
+
+@MainActor
+private final class ConcurrencyProbeController: StudyEngineControlling {
+    var isTurnActive = false
+    var sessions: [StudySessionSummary] = []
+    var transcriptsBySessionId: [Int: PiTranscriptSnapshot] = [:]
+    var transcriptErrorsBySessionId: [Int: Error] = [:]
+    var nextSessionId = 200
+    var sendCallCount = 0
+    var createdSessionContexts: [TurnBookContext] = []
+    var nextSendResult = PiTurnResult(status: "done", text: "OK", error: nil, reason: nil)
+
+    var suspendNextEnsureStarted = false
+    var ensureStartedGates: [CheckedContinuation<Void, Never>] = []
+    var suspendNextSendTurn = false
+    var sendTurnGates: [CheckedContinuation<Void, Never>] = []
+    var suspendedTranscriptSessionIds: Set<Int> = []
+    var transcriptGates: [Int: CheckedContinuation<Void, Never>] = [:]
+
+    func registerEventHandler(ownerId: UUID, handler: @escaping (PiEngineStreamEvent) -> Void) {}
+    func unregisterEventHandler(ownerId: UUID) {}
+    func registerTerminationHandler(ownerId: UUID, handler: @escaping (PiOpenSnapshot?) -> Void) {}
+    func unregisterTerminationHandler(ownerId: UUID) {}
+
+    func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
+        if suspendNextEnsureStarted {
+            suspendNextEnsureStarted = false
+            await withCheckedContinuation { continuation in
+                ensureStartedGates.append(continuation)
+            }
+        }
+        return PiOpenSnapshot(sessions: sessions, interruptedIds: [])
+    }
+
+    func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {}
+
+    func listSessions(bookKey: String) async throws -> [StudySessionSummary] {
+        sessions.filter { $0.bookKey == bookKey }
+    }
+
+    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
+        if suspendedTranscriptSessionIds.contains(sessionId) {
+            suspendedTranscriptSessionIds.remove(sessionId)
+            await withCheckedContinuation { continuation in
+                transcriptGates[sessionId] = continuation
+            }
+        }
+        if let err = transcriptErrorsBySessionId[sessionId] {
+            throw err
+        }
+        if let snap = transcriptsBySessionId[sessionId] {
+            return snap
+        }
+        return PiTranscriptSnapshot(
+            session: sessions.first { $0.id == sessionId },
+            items: [],
+            quizzes: [],
+            interrupted: false
+        )
+    }
+
+    func createSession(
+        context: TurnBookContext,
+        title: String,
+        presetId: StudyPromptPresetID,
+        model: ActiveModelSelection
+    ) async throws -> StudySessionSummary {
+        createdSessionContexts.append(context)
+        let created = StudySessionSummary(
+            id: nextSessionId,
+            bookKey: context.bookKey,
+            importId: context.importId,
+            title: title,
+            createdAt: Date().timeIntervalSince1970,
+            lastActiveAt: Date().timeIntervalSince1970,
+            spoilerGuardEnabled: context.spoilerGuardEnabled,
+            presetId: presetId.rawValue,
+            modelProvider: model.providerId,
+            modelId: model.modelId,
+            interruptedTurn: nil
+        )
+        nextSessionId += 1
+        sessions.insert(created, at: 0)
+        return created
+    }
+
+    func deleteSession(sessionId: Int) async throws {
+        sessions.removeAll { $0.id == sessionId }
+        transcriptsBySessionId.removeValue(forKey: sessionId)
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func sendTurn(
+        ownerId: UUID,
+        sessionId: Int,
+        context: TurnBookContext,
+        text: String?,
+        continueInterrupted: Bool,
+        presetId: StudyPromptPresetID,
+        presetPrompt: String,
+        model: ActiveModelSelection,
+        provider: AIProviderConfig,
+        providers: [AIProviderConfig]
+    ) async throws -> PiTurnResult {
+        sendCallCount += 1
+        if suspendNextSendTurn {
+            suspendNextSendTurn = false
+            await withCheckedContinuation { continuation in
+                sendTurnGates.append(continuation)
+            }
+        }
+        return nextSendResult
+    }
+
+    func stopTurn(ownerId: UUID, sessionId: Int?) async {}
+}
+
+@MainActor
+final class AIStudyConcurrencyRegressionTests: XCTestCase {
+    private var tempDir: URL!
+    private var pdfsRoot: URL!
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+    private var settingsStore: SettingsStore!
+    private var keyStore: InMemoryAPIKeyStore!
+    private var controller: ConcurrencyProbeController!
+
+    override func setUpWithError() throws {
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ai-conc-\(UUID().uuidString)")
+        pdfsRoot = tempDir.appendingPathComponent("pdfs", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        suiteName = "ai-conc-\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        settingsStore = SettingsStore(userDefaults: defaults)
+        keyStore = InMemoryAPIKeyStore()
+        controller = ConcurrencyProbeController()
+    }
+
+    override func tearDownWithError() throws {
+        defaults?.removePersistentDomain(forName: suiteName)
+        if let tempDir {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+    }
+
+    private func makeBookAndViewModel() throws -> (PDFBook, AIStudyViewModel) {
+        let pdfURL = tempDir.appendingPathComponent("conc.pdf")
+        try PDFTestBuilder.writePDF(
+            to: pdfURL,
+            title: "Sách Đồng Thời",
+            pages: ["Nội dung trang một.", "Nội dung trang hai chưa đọc."]
+        )
+        let pdfRepo = FilePDFRepository(root: pdfsRoot)
+        let staged = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(staged)
+        let toolService = BookToolService(
+            epubRepository: FileEPUBRepository(root: tempDir.appendingPathComponent("epubs")),
+            pdfRepository: pdfRepo
+        )
+        let vm = AIStudyViewModel(
+            format: .pdf,
+            slug: staged.book.id,
+            importId: staged.book.importId.uuidString,
+            bookTitle: staged.book.title,
+            committedSpoilerUnitProvider: { 0 },
+            coordinator: controller,
+            settingsStore: settingsStore,
+            keyStore: keyStore,
+            bookToolService: toolService
+        )
+        return (staged.book, vm)
+    }
+
+    func testMidStartupProviderDestinationEditAbortsAndRepromptsForBothSendAndRetry() async throws {
+        let customV1 = AIProviderConfig(
+            id: "custom-edit",
+            name: "Local Proxy",
+            baseUrl: "http://127.0.0.1:8080/v1",
+            protocolType: .openAICompletions,
+            models: [AIModelConfig(id: "m1", name: "m1")],
+            isBuiltIn: false,
+            requiresAPIKey: false,
+            authHeaderStyle: .none
+        )
+        settingsStore.aiCustomProviders = [customV1]
+        settingsStore.aiActiveModel = ActiveModelSelection(providerId: customV1.id, modelId: "m1")
+        settingsStore.recordConsent(forDestination: customV1.baseUrl)
+
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
+        let interruptedSession = StudySessionSummary(
+            id: 40,
+            bookKey: bookKey,
+            importId: book.importId.uuidString,
+            title: "Phiên 1",
+            createdAt: 1,
+            lastActiveAt: 1,
+            spoilerGuardEnabled: true,
+            presetId: StudyPromptPresetID.qaTutor.rawValue,
+            modelProvider: customV1.id,
+            modelId: "m1",
+            interruptedTurn: StudyInterruptedTurn(requestId: "r1", timestamp: 1, reason: "interrupted")
+        )
+        controller.sessions = [interruptedSession]
+        await vm.onPanelOpened()
+
+        // 1. Draft Send: suspend startup, edit provider URL to /v1/team in sibling window
+        controller.suspendNextEnsureStarted = true
+        vm.draftText = "Hỏi thử"
+        let draftTask = Task { await vm.sendDraft() }
+        while controller.ensureStartedGates.isEmpty {
+            await Task.yield()
+        }
+        var edited = customV1
+        edited.baseUrl = "http://127.0.0.1:8080/v1/team"
+        settingsStore.aiCustomProviders = [edited]
+        controller.ensureStartedGates.removeFirst().resume()
+        await draftTask.value
+
+        XCTAssertEqual(controller.sendCallCount, 0)
+        XCTAssertTrue(vm.showOutboundConsentAlert)
+        XCTAssertEqual(vm.outboundConsentProvider?.baseUrl, "http://127.0.0.1:8080/v1/team")
+        XCTAssertEqual(vm.draftText, "Hỏi thử")
+        vm.cancelOutboundConsent()
+
+        // 2. Interrupted Retry: restore /v1, suspend startup, edit to /v1/team
+        settingsStore.aiCustomProviders = [customV1]
+        controller.suspendNextEnsureStarted = true
+        let retryTask = Task { await vm.retryInterruptedTurn() }
+        while controller.ensureStartedGates.isEmpty {
+            await Task.yield()
+        }
+        settingsStore.aiCustomProviders = [edited]
+        controller.ensureStartedGates.removeFirst().resume()
+        await retryTask.value
+
+        XCTAssertEqual(controller.sendCallCount, 0)
+        XCTAssertTrue(vm.showOutboundConsentAlert)
+        XCTAssertEqual(vm.outboundConsentProvider?.baseUrl, "http://127.0.0.1:8080/v1/team")
+    }
+
+    func testStoppedAttemptDeferDoesNotClearReplacementAttemptStreamingUI() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (_, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+
+        // Start Send 1 suspended in ensureStarted
+        controller.suspendNextEnsureStarted = true
+        vm.draftText = "Lần gửi 1"
+        let send1 = Task { await vm.sendDraft() }
+        while controller.ensureStartedGates.isEmpty {
+            await Task.yield()
+        }
+
+        // Stop Send 1, then immediately launch Send 2 suspended inside sendTurn
+        await vm.stopStreaming()
+        controller.suspendNextSendTurn = true
+        vm.draftText = "Lần gửi 2"
+        let send2 = Task { await vm.sendDraft() }
+        while controller.sendTurnGates.isEmpty {
+            await Task.yield()
+        }
+        XCTAssertTrue(vm.isStreaming)
+
+        // Now release old Send 1 -> its defer MUST NOT clear Send 2's active streaming UI!
+        controller.ensureStartedGates.removeFirst().resume()
+        await send1.value
+        XCTAssertTrue(vm.isStreaming, "Old stopped attempt MUST NOT clear replacement attempt's isStreaming")
+
+        controller.sendTurnGates.removeFirst().resume()
+        await send2.value
+        XCTAssertFalse(vm.isStreaming)
+        XCTAssertEqual(controller.sendCallCount, 1)
+    }
+
+    func testOverlappingAndFailedTranscriptLoadsFailClosedAndBlockWeakerGuardSend() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
+
+        let sessionA = makeSession(id: 1, bookKey: bookKey, importId: book.importId.uuidString, guardOn: false)
+        let sessionB = makeSession(id: 2, bookKey: bookKey, importId: book.importId.uuidString, guardOn: false)
+        let sessionC = makeSession(id: 3, bookKey: bookKey, importId: book.importId.uuidString, guardOn: true)
+        controller.sessions = [sessionA, sessionB, sessionC]
+        await vm.onPanelOpened()
+        await vm.selectSession(1)
+        XCTAssertFalse(vm.spoilerGuardEnabled)
+
+        vm.requestAskAI(passage: PassageSelection(
+            bookKey: bookKey,
+            importId: book.importId.uuidString,
+            unitIndex: 1,
+            text: "Nội dung trang hai chưa đọc."
+        ))
+        XCTAssertNotNil(vm.attachedPassage)
+
+        // Start overlapping loads: select B then immediately select C; finish B while C stays suspended
+        controller.suspendedTranscriptSessionIds = [2, 3]
+        let loadB = Task { await vm.selectSession(2) }
+        while controller.transcriptGates[2] == nil {
+            await Task.yield()
+        }
+        let loadC = Task { await vm.selectSession(3) }
+        while controller.transcriptGates[3] == nil {
+            await Task.yield()
+        }
+
+        controller.transcriptGates.removeValue(forKey: 2)?.resume()
+        await loadB.value
+
+        // C is STILL loading -> isLoadingTranscript MUST remain true and Send MUST be blocked
+        XCTAssertTrue(vm.isLoadingTranscript)
+        XCTAssertFalse(vm.isSelectedSessionTranscriptReady)
+        vm.draftText = "Không được gửi sớm"
+        await vm.sendDraft()
+        XCTAssertEqual(controller.sendCallCount, 0)
+
+        // Now fail C's load -> MUST fail closed (guard ON, not ready, 0 sends)
+        controller.transcriptErrorsBySessionId[3] = NSError(domain: "Transcript", code: 500)
+        controller.transcriptGates.removeValue(forKey: 3)?.resume()
+        await loadC.value
+
+        XCTAssertFalse(vm.isLoadingTranscript)
+        XCTAssertTrue(vm.spoilerGuardEnabled)
+        XCTAssertFalse(vm.isSelectedSessionTranscriptReady)
+        await vm.sendDraft()
+        XCTAssertEqual(controller.sendCallCount, 0)
+    }
+
+    func testPreAdmissionAbortRestoresUnsentDraftAndPassageWithoutError() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+
+        let passage = PassageSelection(
+            bookKey: BookFormat.pdf.bookKey(slug: book.id),
+            importId: book.importId.uuidString,
+            unitIndex: 0,
+            text: "Nội dung trang một."
+        )
+        controller.nextSendResult = PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
+        vm.draftText = "Nháp chưa gửi"
+        vm.attachedPassage = passage
+        await vm.sendDraft()
+
+        XCTAssertEqual(vm.draftText, "Nháp chưa gửi")
+        XCTAssertEqual(vm.attachedPassage, passage)
+        XCTAssertNil(vm.errorMessage)
+    }
+
+    func testDeletingLastWholeBookSessionResetsImplicitNewSessionToSpoilerGuardOn() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
+
+        let wholeBookSession = makeSession(id: 9, bookKey: bookKey, importId: book.importId.uuidString, guardOn: false)
+        controller.sessions = [wholeBookSession]
+        await vm.onPanelOpened()
+        XCTAssertFalse(vm.spoilerGuardEnabled)
+
+        // Delete the only session -> composer transitions to empty state with Spoiler Guard reset ON
+        await vm.deleteSelectedSession()
+        XCTAssertNil(vm.selectedSessionId)
+        XCTAssertTrue(vm.spoilerGuardEnabled)
+
+        vm.draftText = "Câu hỏi đầu tiên ở phiên mới"
+        await vm.sendDraft()
+        XCTAssertEqual(controller.createdSessionContexts.last?.spoilerGuardEnabled, true)
+    }
+
+    private func makeSession(id: Int, bookKey: String, importId: String, guardOn: Bool) -> StudySessionSummary {
+        StudySessionSummary(
+            id: id,
+            bookKey: bookKey,
+            importId: importId,
+            title: "Phiên \(id)",
+            createdAt: Double(id),
+            lastActiveAt: Double(id),
+            spoilerGuardEnabled: guardOn,
+            presetId: StudyPromptPresetID.qaTutor.rawValue,
+            modelProvider: "openai",
+            modelId: "gpt-4.1-mini",
+            interruptedTurn: nil
+        )
+    }
+}
