@@ -138,6 +138,32 @@ nonisolated enum SQLiteWireValue: Sendable {
         }
     }
 
+    init(statement: OpaquePointer, column index: Int32) {
+        switch sqlite3_column_type(statement, index) {
+            case SQLITE_NULL:
+                self = .null
+            case SQLITE_INTEGER:
+                self = .integer(sqlite3_column_int64(statement, index))
+            case SQLITE_FLOAT:
+                self = .real(sqlite3_column_double(statement, index))
+            case SQLITE_TEXT:
+                if let ptr = sqlite3_column_text(statement, index) {
+                    self = .text(String(cString: ptr))
+                } else {
+                    self = .text("")
+                }
+            case SQLITE_BLOB:
+                let length = Int(sqlite3_column_bytes(statement, index))
+                if length > 0, let ptr = sqlite3_column_blob(statement, index) {
+                    self = .blob(Data(bytes: ptr, count: length))
+                } else {
+                    self = .blob(Data())
+                }
+            default:
+                self = .null
+        }
+    }
+
     var bridged: Any {
         switch self {
             case .null:

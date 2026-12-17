@@ -106,9 +106,7 @@ extension PiEngineCoreServicesTests {
             do {
                 _ = try await service.handle(method: "exec", params: ["generation": generation, "sql": forbiddenSQL])
                 XCTFail("Expected authorizer to deny: \(forbiddenSQL)")
-            } catch {
-                // Expected
-            }
+            } catch {}
         }
     }
 
@@ -409,82 +407,85 @@ extension PiEngineCoreServicesTests {
         await service.close()
     }
 
-    func testSQLiteServiceReadOnlyLiveWALFallbackReadsLiveRowsAndDeniesWrites() async throws {
+    func testSQLiteServiceReadOnlyLiveWALLeavesSourceUntouchedThroughClose() async throws {
         let dbURL = sessionsDir.appendingPathComponent("wal_live_src.sqlite")
         let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
+        let shmURL = URL(fileURLWithPath: dbURL.path + "-shm")
         let service = try await seedNotesDB(at: dbURL, bodies: ["checkpointed", "live-wal-row"])
-        let snapDB = sessionsDir.appendingPathComponent("wal_live_snap.sqlite")
-        try FileManager.default.copyItem(at: dbURL, to: snapDB)
-        if FileManager.default.fileExists(atPath: walURL.path) {
-            try FileManager.default.copyItem(at: walURL, to: URL(fileURLWithPath: snapDB.path + "-wal"))
+        // Snapshot both live-WAL scenarios: (a) without -shm, (b) with -shm present
+        for includeSHM in [false, true] {
+            let snapDB = sessionsDir.appendingPathComponent("wal_live_\(includeSHM ? "shm" : "noshm").sqlite")
+            let snapWAL = URL(fileURLWithPath: snapDB.path + "-wal")
+            let snapSHM = URL(fileURLWithPath: snapDB.path + "-shm")
+            try FileManager.default.copyItem(at: dbURL, to: snapDB)
+            try FileManager.default.copyItem(at: walURL, to: snapWAL)
+            if includeSHM, FileManager.default.fileExists(atPath: shmURL.path) {
+                try FileManager.default.copyItem(at: shmURL, to: snapSHM)
+            }
+            let dbBefore = try Data(contentsOf: snapDB)
+            let walBefore = try Data(contentsOf: snapWAL)
+            let shmBefore = try? Data(contentsOf: snapSHM)
+
+            let snapService = SQLiteService(databaseURL: snapDB)
+            await snapService.resetForNewGeneration(1)
+            _ = try await snapService.handle(method: "open", params: ["generation": 1, "mode": "readOnly"])
+            let rows = try await snapService.handle(
+                method: "all",
+                params: ["generation": 1, "sql": "SELECT body FROM notes ORDER BY id ASC"]
+            ) as? [[String: Any]]
+            XCTAssertEqual(rows?.count, 2)
+            XCTAssertEqual(rows?.last?["body"] as? String, "live-wal-row")
+            do {
+                _ = try await snapService.handle(
+                    method: "run",
+                    params: ["generation": 1, "sql": "INSERT INTO notes (body) VALUES (?)", "params": ["no"]]
+                )
+                XCTFail("Read-only handle must reject SQL writes")
+            } catch {}
+            await snapService.close()
+
+            // Source DB, WAL, and SHM must be 100% byte-identical even AFTER close()
+            XCTAssertEqual(try Data(contentsOf: snapDB), dbBefore)
+            XCTAssertEqual(try Data(contentsOf: snapWAL), walBefore)
+            XCTAssertEqual(try? Data(contentsOf: snapSHM), shmBefore)
         }
         await service.close()
-
-        let snapService = SQLiteService(databaseURL: snapDB)
-        await snapService.resetForNewGeneration(1)
-        _ = try await snapService.handle(method: "open", params: ["generation": 1, "mode": "readOnly"])
-        let rows = try await snapService.handle(
-            method: "all",
-            params: ["generation": 1, "sql": "SELECT body FROM notes ORDER BY id ASC"]
-        ) as? [[String: Any]]
-        XCTAssertEqual(rows?.count, 2)
-        XCTAssertEqual(rows?.last?["body"] as? String, "live-wal-row")
-        do {
-            _ = try await snapService.handle(
-                method: "run",
-                params: ["generation": 1, "sql": "INSERT INTO notes (body) VALUES (?)", "params": ["forbidden"]]
-            )
-            XCTFail("Read-only handle must reject SQL writes even in query_only fallback")
-        } catch {
-            // Expected authorizer / query_only rejection
-        }
-        await snapService.close()
     }
 
     func testSecretStreamRedactorHandlesSplitKeyAndSplitUTF8Scalars() {
         let secret = "sk-split-secret-9999"
         var redactor = SecretStreamRedactor(secret: secret)
         let fullPayload = Data("Tiếng Việt trước sk-split-secret-9999 và tiếng Việt sau.".utf8)
-
-        // Split across 4 arbitrary byte offsets (including mid-UTF8 scalar and mid-secret)
         var assembled = Data()
-        let cuts = [5, 25, 34, fullPayload.count]
         var cursor = 0
-        for cut in cuts {
+        for cut in [5, 25, 34, fullPayload.count] {
             assembled.append(redactor.process(fullPayload[cursor ..< cut]))
             cursor = cut
         }
         assembled.append(redactor.finish())
-
-        let decoded = String(bytes: assembled, encoding: .utf8)
-        XCTAssertEqual(decoded, "Tiếng Việt trước [REDACTED] và tiếng Việt sau.")
+        XCTAssertEqual(String(bytes: assembled, encoding: .utf8), "Tiếng Việt trước [REDACTED] và tiếng Việt sau.")
     }
 
     func testArmedProviderTransportCanonicalPathPolicyAndPromptPresetReset() throws {
         let cap = TurnCapability(generation: 1, turnId: "t", providerId: "local", capabilityToken: "tok")
-        let transport = try ArmedProviderTransport(
-            capability: cap,
-            baseURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1")),
-            authHeaderStyle: .bearer,
-            apiKey: "secret-key"
-        )
+        let baseURL = try XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1"))
+        let transport = ArmedProviderTransport(capability: cap, baseURL: baseURL, authHeaderStyle: .bearer, apiKey: "k")
         XCTAssertTrue(try transport
             .allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1/chat/completions"))))
-        XCTAssertFalse(try transport.allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v2/chat"))))
-        XCTAssertFalse(try transport.allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1/../admin"))))
-        XCTAssertFalse(try transport
-            .allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1/%2e%2e/admin"))))
-        XCTAssertFalse(try transport
-            .allows(targetURL: XCTUnwrap(URL(string: "http://user:pass@127.0.0.1:11434/v1/chat/completions"))))
-        XCTAssertFalse(try transport
-            .allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:9999/v1/chat/completions"))))
-        XCTAssertFalse(try transport
-            .allows(targetURL: XCTUnwrap(URL(string: "https://evil.example.com/v1/chat/completions"))))
+        for denied in [
+            "http://127.0.0.1:11434/v2/chat",
+            "http://127.0.0.1:11434/v1/../admin",
+            "http://127.0.0.1:11434/v1/%2e%2e/admin",
+            "http://user:pass@127.0.0.1:11434/v1/chat/completions",
+            "http://127.0.0.1:9999/v1/chat/completions",
+            "https://evil.example.com/v1/chat/completions",
+        ] {
+            XCTAssertFalse(try transport.allows(targetURL: XCTUnwrap(URL(string: denied))))
+        }
 
         let suiteName = "pi-settings-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
-
         let settings = SettingsStore(userDefaults: defaults)
         XCTAssertEqual(settings.promptText(for: .qaTutor), StudyPromptPresetID.qaTutor.defaultPrompt)
         settings.setPromptText("Custom tutor prompt", for: .qaTutor)

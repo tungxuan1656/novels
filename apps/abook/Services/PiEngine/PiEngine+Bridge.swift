@@ -66,6 +66,9 @@ extension PiEngine {
         disarmAllServices()
         teardownWebView()
         await sqliteService.resetForNewGeneration(targetGeneration)
+        guard generation == targetGeneration else {
+            throw CancellationError()
+        }
 
         let config = WKWebViewConfiguration()
         config.preferences.inactiveSchedulingPolicy = .none
@@ -77,11 +80,17 @@ extension PiEngine {
         webView = view
 
         try await waitForWebViewReady(view: view, expectedGeneration: targetGeneration, timeoutSeconds: 15)
+        guard generation == targetGeneration, webView === view else {
+            throw CancellationError()
+        }
 
         let openRaw = try await sendCommand("open", params: [
             "generation": targetGeneration,
             "providers": providers.map { $0.toEngineDictionary() },
         ])
+        guard generation == targetGeneration, webView === view else {
+            throw CancellationError()
+        }
         isOpened = true
         let dict = openRaw as? [String: Any] ?? [:]
         let sessions = Self.parseSessions(dict["sessions"])
@@ -96,6 +105,11 @@ extension PiEngine {
     ) async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if generation != expectedGeneration || webView !== view {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                failReadyIfPending(CancellationError())
                 readyContinuation = continuation
                 readyGeneration = expectedGeneration
                 readyTimeoutTask?.cancel()
@@ -247,6 +261,7 @@ extension PiEngine {
     @discardableResult
     func beginWebContentTerminationRecovery() -> Task<PiOpenSnapshot, Error> {
         logger.error("pi-mobile WebContent process terminated; recovering read-only without replaying turns")
+        recoveryTask?.cancel()
         activeTurnId = nil
         activeEventTurnId = nil
         activeSessionId = nil
@@ -262,15 +277,17 @@ extension PiEngine {
             guard let self else { throw PiEngineError.notStarted }
             do {
                 let snapshot = try await self.bootFreshGeneration(providers: providers)
-                if self.activeRecoveryToken == token {
-                    self.recoveryTask = nil
+                guard self.activeRecoveryToken == token else {
+                    throw CancellationError()
                 }
+                self.recoveryTask = nil
                 self.onContentProcessTerminated?(snapshot)
                 return snapshot
             } catch {
-                if self.activeRecoveryToken == token {
-                    self.recoveryTask = nil
+                guard self.activeRecoveryToken == token else {
+                    throw error
                 }
+                self.recoveryTask = nil
                 self.isOpened = false
                 self.teardownWebView()
                 self.onContentProcessTerminated?(nil)

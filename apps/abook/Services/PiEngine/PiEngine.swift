@@ -73,6 +73,8 @@ final class PiEngine: NSObject {
     var activeSessionId: Int?
     var turnQuiesceWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     var stoppingTurnTask: Task<Void, Never>?
+    var stoppingTurnToken: UUID?
+    var stoppingTurnId: String?
     var bootTask: Task<PiOpenSnapshot, Error>?
     var recoveryTask: Task<PiOpenSnapshot, Error>?
     var activeRecoveryToken: UUID?
@@ -131,6 +133,7 @@ final class PiEngine: NSObject {
             let interrupted = sessions.filter { $0.interruptedTurn != nil }.map(\.id)
             return PiOpenSnapshot(sessions: sessions, interruptedIds: interrupted)
         }
+        activeRecoveryToken = nil
         let task = Task { @MainActor [weak self] () throws -> PiOpenSnapshot in
             guard let self else { throw PiEngineError.notStarted }
             return try await self.bootFreshGeneration(providers: providers)
@@ -281,6 +284,14 @@ final class PiEngine: NSObject {
         // Immediately invalidate stream events and cancel outbound transport so no late deltas reach the UI.
         activeEventTurnId = nil
         disarmAllServices()
+
+        // Coalesce concurrent Stop invocations targeting the same in-flight turn (or while already stopping).
+        if let existingStop = stoppingTurnTask, stoppingTurnId == stoppedTurnId || stoppedTurnId == nil {
+            await existingStop.value
+            return
+        }
+
+        let stopToken = UUID()
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             if self.isOpened, self.webView != nil {
@@ -294,9 +305,15 @@ final class PiEngine: NSObject {
                 await self.waitForTurnToQuiesce(stoppedTurnId)
             }
         }
+        stoppingTurnToken = stopToken
+        stoppingTurnId = stoppedTurnId
         stoppingTurnTask = task
         await task.value
-        stoppingTurnTask = nil
+        if stoppingTurnToken == stopToken {
+            stoppingTurnToken = nil
+            stoppingTurnId = nil
+            stoppingTurnTask = nil
+        }
     }
 
     func waitForTurnToQuiesce(_ turnId: String) async {
@@ -339,6 +356,8 @@ final class PiEngine: NSObject {
         activeRecoveryToken = nil
         stoppingTurnTask?.cancel()
         stoppingTurnTask = nil
+        stoppingTurnToken = nil
+        stoppingTurnId = nil
         activeTurnId = nil
         activeEventTurnId = nil
         activeSessionId = nil

@@ -576,11 +576,23 @@ export class StudyEngineRuntime {
 
 	async stopTurn(sessionId: number, turnId?: string): Promise<void> {
 		if (turnId) {
+			const currentTurnId = this.activeTurn?.capability.turnId ?? this.reservedTurnId;
+			// Fence stale/obsolete Stop RPCs so a delayed Stop for an older turn cannot abort a newer turn.
+			if (currentTurnId !== null && currentTurnId !== turnId) {
+				return;
+			}
 			this.cancelledTurnIds.add(turnId);
-		} else if (this.reservedTurnId) {
-			this.cancelledTurnIds.add(this.reservedTurnId);
-		}
-		if (!turnId || this.activeTurn?.capability.turnId === turnId) {
+			if (this.activeTurn?.capability.turnId === turnId) {
+				this.activeTurn = null;
+			}
+			// If no active or reserved turn matches this turnId, nothing left to abort.
+			if (currentTurnId !== turnId) {
+				return;
+			}
+		} else {
+			if (this.reservedTurnId) {
+				this.cancelledTurnIds.add(this.reservedTurnId);
+			}
 			this.activeTurn = null;
 		}
 		// Never invoke conversation.abort on a read-only or unverified recovery store (it could resume the scheduler).

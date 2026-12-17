@@ -476,6 +476,19 @@ extension PiEngineWebViewE2ETests {
         try savedJS.write(to: engineJS)
         let recovered = try await engine.startIfNeeded(providers: [])
         XCTAssertEqual(recovered.sessions.count, 0)
+
+        // Overlapping supersession: trigger recovery #1, immediately supersede with recovery #2 ->
+        // superseded task must NEVER tear down replacement WebView or emit a stale failure callback.
+        terminationCallbacks.removeAll()
+        let firstRecovery = engine.beginWebContentTerminationRecovery()
+        let secondRecovery = engine.beginWebContentTerminationRecovery()
+        _ = try? await firstRecovery.value
+        let winning = try await secondRecovery.value
+        XCTAssertEqual(winning.sessions.count, 0)
+        XCTAssertTrue(engine.isOpened)
+        XCTAssertEqual(terminationCallbacks, [true], "Only the winning recovery may publish completion")
+        let listed = try await engine.listSessions()
+        XCTAssertEqual(listed.count, 0)
     }
 }
 

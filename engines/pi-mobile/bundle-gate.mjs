@@ -53,7 +53,25 @@ export function validateBundleOutput({ metafile, warnings = [], emittedJS }) {
 		throw new Error(`Forbidden package violation: ${forbiddenHits.join(", ")}`);
 	}
 
-	// Gate 3a: Reject esbuild warnings signaling unresolved/computed require() or dynamic imports.
+	// Gate 3a: Reject ANY external imports in bundled inputs or outputs (e.g. quoted https:// URLs or bare external modules).
+	const externalOutputImports = [];
+	for (const [outFile, output] of Object.entries(metafile?.outputs ?? {})) {
+		for (const imp of output.imports ?? []) {
+			externalOutputImports.push(`[${imp.kind}] ${imp.path} in ${outFile}`);
+		}
+	}
+	for (const [inFile, input] of Object.entries(metafile?.inputs ?? {})) {
+		for (const imp of input.imports ?? []) {
+			if (imp.external) {
+				externalOutputImports.push(`[external ${imp.kind}] ${imp.path} in ${inFile}`);
+			}
+		}
+	}
+	if (externalOutputImports.length > 0) {
+		throw new Error(`Disallowed external bundle import violation: ${externalOutputImports.slice(0, 5).join("; ")}`);
+	}
+
+	// Gate 3b: Reject esbuild warnings signaling unresolved/computed require() or dynamic imports.
 	const badWarnings = warnings.filter(
 		(w) =>
 			DISALLOWED_WARNING_IDS.has(w.id) ||

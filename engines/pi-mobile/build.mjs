@@ -57,7 +57,11 @@ try {
 
 	const html = `<!doctype html>
 <html>
-<head><meta charset="utf-8"><title>ABook pi-mobile engine</title></head>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' abook-pi:; connect-src abook-pi:; style-src 'none'; img-src 'none'; frame-src 'none'; object-src 'none';">
+<title>ABook pi-mobile engine</title>
+</head>
 <body><script type="module" src="engine.js"></script></body>
 </html>
 `;

