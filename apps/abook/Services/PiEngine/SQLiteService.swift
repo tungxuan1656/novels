@@ -268,8 +268,13 @@ private actor SQLiteEngineConnection {
     }
 
     func purgeReadOnlySnapshots() throws {
-        guard FileManager.default.fileExists(atPath: snapshotsRoot.path) else { return }
-        try FileManager.default.removeItem(at: snapshotsRoot)
+        do {
+            try FileManager.default.removeItem(at: snapshotsRoot)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            return
+        }
     }
 
     func hasOpenTransaction() -> Bool {
