@@ -1,6 +1,6 @@
 # ABook Embedded `pi-mobile` Static Bridge Proof (PR 3 / Phase 3a)
 
-- Status: active
+- Status: done
 - Owner: Coding agent (designed with partner `pi`, impartial review by separate `pi` at `effort: high`)
 - Required to start: PR 2 (#55) merged to `main`
 - Required to integrate/release: full `./init.sh` passing both `novels` (100% Node-free) and `abook` (iPhone, iPad, unsigned macOS, `verify_pi_mobile_bundle`, Node recovery barrier test, and `abookTests` including real `WKWebView` E2E tests); real-device live cloud + LAN Ollama/vLLM smoke test remains a release gate for Phase 3b
@@ -23,7 +23,7 @@ PR 3 delivers Phase 3a of ABook on branch `feat/abook-pi-mobile-bridge` (tested 
 - [x] Static `engines/pi-mobile/dist/engine.js` builds cleanly with zero Node built-ins and zero forbidden packages (`esbuild-wasm`, `quickjs-wasi`, `pi-codemode`, etc.), and Xcode copies it read-only without invoking Node/npm.
 - [x] Node recovery test and real hidden `WKWebView` E2E tests prove streaming SSE, native Keychain auth without leaking secrets to SQLite, tool-calling + replay-idempotent MCQ quiz, mid-stream Stop cancellation, redirect blocking, and kill/reopen non-replay safety.
 - [x] `SQLiteService` enforces single fixed path, authorizer restrictions, and transaction rollback on engine loss; `BookToolService` enforces native Spoiler Guard across outline, read, search, and passage selection.
-- [ ] Full `./init.sh` passes across `novels` and `abook` (0 warnings in `abook`/`abookTests`), and an impartial `pi` reviewer signs off before merge.
+- [x] Full `./init.sh` passes across `novels` and `abook` (0 warnings in `abook`/`abookTests`), and an impartial `pi` reviewer signs off before merge.
 
 ## Sources
 
@@ -59,4 +59,5 @@ PR 3 delivers Phase 3a of ABook on branch `feat/abook-pi-mobile-bridge` (tested 
   - P2 #1 / deletion (Crash-cleanable `.ro-snapshots/`): Live-WAL read-only snapshots now live inside app-owned `<sessionsDir>/.ro-snapshots/` and are swept deterministically on every `open`/`resetForNewGeneration`/`close`, so abrupt process kill orphans cannot survive next launch or deletion. Verified by two-instance crash-orphan test in `PiEngineCoreServicesTests`.
   - P2 #1 (Scoped read-only vs writable-close boundary): Documented explicitly on `SQLiteService` that zero source-file mutation applies to the read-only handle (`immutable=1` / `.ro-snapshots/`), while closing/resetting a previously open writable generation rolls back any uncommitted transaction and performs standard `sqlite3_close_v2` close (which may checkpoint already-committed WAL frames; no new rows or migrations).
   - Full `./init.sh` PASSED (exit 0, 1m05s): SwiftFormat 0, SwiftLint `--strict` 0 across 209 Swift files, `verify_pi_mobile_bundle` PASS (5/5 Node tests), all 5 platform builds PASS (0 warnings in `abook`/`abookTests`), `novelsTests` PASS, `abookTests` PASS.
-- **Next action:** Final sign-off from impartial `pi` reviewer (`dispatch:ctx_b5961c40e53e`, `effort: high`), then squash-merge PR 3 into `main`.
+- **Impartial `pi` sign-off (`task_be9b409993c4`, `effort: high`, 2026-12-18):** `APPROVE` at `2c4fc61` (verified `purgeReadOnlySnapshots()` surfaces Cocoa 513/EACCES on native macOS ACL denials, succeeds on retry, removes orphan transcripts, and remains idempotent when `.ro-snapshots` is absent; full `./init.sh` passed in 1m00s, 209 Swift files, 0 warnings in `abook`/`abookTests`, 5/5 Node tests, all `novelsTests` + `abookTests`).
+- **Next action:** Squash-merge PR 3 into `main` and begin PR 4 (Phase 3b — Adaptive AI Study UI, Settings & Final Polish).
