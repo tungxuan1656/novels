@@ -333,12 +333,15 @@ extension EPUBReaderViewModel {
                 }
                 pendingRestoreFragment = fragment
                 scrollToFragmentRequest = (UUID(), fragment)
-            } else if wasPeeking, !isRestoring {
-                lastSavedProgress = nil
-                hasUnsavedScrollProgress = true
-                flushProgress()
-            } else if hadInFlightLocator {
-                suppressNextReadySave = true
+            } else if wasPeeking {
+                if isRestoring {
+                    suppressNextReadySave = true
+                }
+                latestScrollProgress = 0
+                liveLandingRequest = EPUBLandingRequest(id: UUID(), action: .progress(0))
+                progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: 0)
+                lastSavedProgress = 0
+                hasUnsavedScrollProgress = false
             }
             return
         }

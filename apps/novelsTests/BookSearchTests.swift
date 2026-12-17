@@ -220,6 +220,19 @@ final class BookSearchTests: XCTestCase {
         vm.handleBridgeReady(generation: vm.loadGeneration, progress: 0.0)
         let afterTOCReady = try XCTUnwrap(progressStore.position(for: book))
         XCTAssertEqual(afterTOCReady.spineIndex, 2)
+
+        // Settled same-spine fragmentless TOC selection while peeking must land at chapter start (0.0),
+        // never persisting the unconfirmed search preview offset.
+        await vm.jumpToSearchMatch(match)
+        vm.handleBridgeReady(generation: vm.loadGeneration, progress: 0.73)
+        XCTAssertTrue(vm.isSearchPeeking)
+        vm.navigateFromTOC(spineIndex: 1, fragment: nil)
+        XCTAssertFalse(vm.isSearchPeeking)
+        XCTAssertEqual(vm.liveLandingRequest?.action, .progress(0))
+        XCTAssertEqual(vm.latestScrollProgress, 0, accuracy: 0.001)
+        let afterSameSpineTOC = try XCTUnwrap(progressStore.position(for: book))
+        XCTAssertEqual(afterSameSpineTOC.spineIndex, 1)
+        XCTAssertEqual(afterSameSpineTOC.scrollProgress, 0, accuracy: 0.001)
     }
 }
 
