@@ -171,16 +171,9 @@ extension EPUBWebViewCoordinator {
         state: EPUBWebRenderState,
         webView: WKWebView
     ) {
-        if state.spineIndex != previousSpineIndex {
+        if state.spineIndex != previousSpineIndex || state.generation != previousGeneration {
             pendingFragmentRequest = nil
             pendingLandingRequest = nil
-        } else if state.generation != previousGeneration {
-            if let pending = pendingFragmentRequest {
-                pendingFragmentRequest = (state.generation, pending.fragment)
-            }
-            if let pending = pendingLandingRequest {
-                pendingLandingRequest = (state.generation, pending.request)
-            }
         }
 
         if state.scrollToBottomTrigger != lastScrollToBottomTrigger {

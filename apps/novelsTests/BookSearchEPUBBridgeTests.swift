@@ -60,6 +60,34 @@ final class BookSearchEPUBBridgeTests: XCTestCase {
         coord.syncDeferredRequests(previousSpineIndex: 1, previousGeneration: 2, state: tocState, webView: webView)
         XCTAssertNil(coord.pendingLandingRequest)
         XCTAssertEqual(coord.pendingFragmentRequest?.fragment, "sec-2")
+
+        // A replacement same-spine load generation (e.g. early TOC jump while restoring) must discard
+        // any queued search locator or deferred fragment from the superseded generation.
+        let requeuedSearch = EPUBWebRenderState(
+            chapterURL: nil, spineIndex: 1, generation: 2, css: "", restoreProgress: 0, restoreFragment: nil,
+            scrollToBottomTrigger: 0, fragmentRequest: tocState.fragmentRequest,
+            liveLandingRequest: EPUBLandingRequest(id: UUID(), action: .searchLocator(locator))
+        )
+        coord.syncDeferredRequests(
+            previousSpineIndex: 1,
+            previousGeneration: 2,
+            state: requeuedSearch,
+            webView: webView
+        )
+        XCTAssertNotNil(coord.pendingLandingRequest)
+
+        let replacementTOC = EPUBWebRenderState(
+            chapterURL: nil, spineIndex: 1, generation: 3, css: "", restoreProgress: 0, restoreFragment: "sec-2",
+            scrollToBottomTrigger: 0, fragmentRequest: nil, liveLandingRequest: nil
+        )
+        coord.syncDeferredRequests(
+            previousSpineIndex: 1,
+            previousGeneration: 2,
+            state: replacementTOC,
+            webView: webView
+        )
+        XCTAssertNil(coord.pendingLandingRequest)
+        XCTAssertNil(coord.pendingFragmentRequest)
     }
 
     #if os(iOS)
