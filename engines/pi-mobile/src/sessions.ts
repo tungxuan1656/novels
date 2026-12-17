@@ -326,6 +326,9 @@ export class StudyEngineRuntime {
 	}
 
 	async deleteSession(sessionId: number): Promise<void> {
+		if (this.reservedTurnId !== null || this.activeTurn !== null) {
+			throw new Error("Cannot delete study session while another study turn is active");
+		}
 		await this.ensureWritableAndRecovered();
 		const harness = this.requireHarness();
 		const root = await harness.root(BG_CONTEXT);
@@ -355,6 +358,9 @@ export class StudyEngineRuntime {
 	}
 
 	async deleteSessionsForBook(bookKey: string): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
+		if (this.reservedTurnId !== null || this.activeTurn !== null) {
+			throw new Error("Cannot delete book study history while another study turn is active");
+		}
 		await this.ensureWritableAndRecovered();
 		const harness = this.requireHarness();
 		const root = await harness.root(BG_CONTEXT);
@@ -630,9 +636,9 @@ export class StudyEngineRuntime {
 			turnId,
 			text: "",
 			error: "aborted",
-			reason: "aborted",
+			reason: "pre_admission_aborted",
 		});
-		return { status: "unanswered", text: "", error: "aborted", reason: "aborted" };
+		return { status: "unanswered", text: "", error: "aborted", reason: "pre_admission_aborted" };
 	}
 
 	/**

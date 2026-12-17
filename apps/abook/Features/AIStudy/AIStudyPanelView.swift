@@ -118,7 +118,12 @@ private extension AIStudyPanelView {
                         systemImage: "plus"
                     )
                 }
-                .disabled(viewModel.isBookDeleted || viewModel.isBookRevisionStale || viewModel.isStreaming)
+                .disabled(
+                    viewModel.isBookDeleted
+                        || viewModel.isBookRevisionStale
+                        || viewModel.isStreaming
+                        || viewModel.isCreatingSession
+                )
                 if viewModel.selectedSessionId != nil {
                     Button(role: .destructive) {
                         viewModel.showDeleteSessionConfirm = true
@@ -144,7 +149,7 @@ private extension AIStudyPanelView {
                         .foregroundStyle(.secondary)
                 }
             }
-            .disabled(viewModel.isStreaming)
+            .disabled(viewModel.isStreaming || viewModel.isCreatingSession)
             .accessibilityIdentifier("aiSessionMenu")
 
             Spacer()

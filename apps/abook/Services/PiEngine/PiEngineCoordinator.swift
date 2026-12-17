@@ -232,6 +232,8 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
                 cancelledAttemptIds.insert(attemptId)
             }
             await engine?.stopActiveTurn(sessionId: sessionId)
+        } else if isTurnActive {
+            throw StudyCoordinatorError.anotherTurnActive
         }
         let activeEngine = try resolveOrCreateEngine()
         try await activeEngine.deleteSession(sessionId: sessionId)
@@ -329,6 +331,11 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         // Skip booting WKWebView only when sessions directory is absent or provably empty.
         if engine == nil, try !hasPersistedStudyArtifacts() {
             return
+        }
+
+        // Durable SQLite purge closes the shared harness, so refuse deletion while an unrelated book's turn is active.
+        if isTurnActive, activeTurnBookKey != bookKey {
+            throw StudyCoordinatorError.anotherTurnActive
         }
 
         let activeEngine = try resolveOrCreateEngine()

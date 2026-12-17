@@ -42,6 +42,7 @@ final class AIStudyViewModel {
 
     var isBooting = false
     var isLoadingTranscript = false
+    var isCreatingSession = false
     var isStreaming = false
     var streamingText = ""
     var streamingThinking = ""
@@ -141,6 +142,7 @@ final class AIStudyViewModel {
     var canSendDraft: Bool {
         guard !isStreaming,
               !isBooting,
+              !isCreatingSession,
               isSelectedSessionTranscriptReady,
               !isSelectedSessionReadOnly,
               isProviderConfigured
@@ -220,7 +222,7 @@ final class AIStudyViewModel {
     }
 
     func selectSession(_ sessionId: Int) async {
-        guard !isStreaming else { return }
+        guard !isStreaming, !isCreatingSession else { return }
         selectedSessionId = sessionId
         loadedTranscriptSessionId = nil
         // Fail closed until the selected session's saved Spoiler Guard finishes loading.
@@ -260,11 +262,15 @@ final class AIStudyViewModel {
     }
 
     func createNewSession() async {
-        guard !isStreaming, !isLoadingTranscript, !isBookDeleted, !isBookRevisionStale else { return }
+        guard !isStreaming, !isLoadingTranscript, !isCreatingSession, !isBookDeleted, !isBookRevisionStale else {
+            return
+        }
         guard let model = activeModelSelection ?? fallbackModelForSessionCreation() else {
             showSettingsSheet = true
             return
         }
+        isCreatingSession = true
+        defer { isCreatingSession = false }
         errorMessage = nil
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
@@ -280,9 +286,15 @@ final class AIStudyViewModel {
                 presetId: selectedPreset,
                 model: model
             )
+            // Invalidate any older transcript load and publish the new session's guard & readiness atomically.
+            transcriptLoadGeneration += 1
             sessions.insert(created, at: 0)
             selectedSessionId = created.id
             loadedTranscriptSessionId = created.id
+            spoilerGuardEnabled = created.spoilerGuardEnabled
+            if let preset = StudyPromptPresetID(rawValue: created.presetId) {
+                selectedPreset = preset
+            }
             transcriptItems = []
             quizzes = []
             isSessionInterrupted = false
@@ -292,7 +304,7 @@ final class AIStudyViewModel {
     }
 
     func deleteSelectedSession() async {
-        guard let sessionId = selectedSessionId, !isStreaming else { return }
+        guard let sessionId = selectedSessionId, !isStreaming, !isCreatingSession else { return }
         errorMessage = nil
         do {
             try await coordinator.deleteSession(sessionId: sessionId)

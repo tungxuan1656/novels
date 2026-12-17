@@ -335,4 +335,39 @@ final class AIStudyRegressionTests: XCTestCase {
         XCTAssertTrue(vm.showOutboundConsentAlert)
         XCTAssertEqual(controller.sendCallCount, 0)
     }
+
+    func testPreAdmissionAbortFromNativeAndJSRestoresDraftAndPassageWithoutError() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+
+        let passage = PassageSelection(
+            bookKey: BookFormat.pdf.bookKey(slug: book.id),
+            importId: book.importId.uuidString,
+            unitIndex: 0,
+            text: "Nội dung trang một."
+        )
+
+        // Native pre-admission abort (status = done, reason = pre_admission_aborted)
+        controller.nextSendResult = PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
+        vm.draftText = "Nháp chưa gửi"
+        vm.attachedPassage = passage
+        await vm.sendDraft()
+        XCTAssertEqual(vm.draftText, "Nháp chưa gửi")
+        XCTAssertEqual(vm.attachedPassage, passage)
+        XCTAssertNil(vm.errorMessage)
+
+        // JS pre-submit abort (status = unanswered, reason = pre_admission_aborted)
+        controller.nextSendResult = PiTurnResult(
+            status: "unanswered",
+            text: "",
+            error: "aborted",
+            reason: "pre_admission_aborted"
+        )
+        await vm.sendDraft()
+        XCTAssertEqual(vm.draftText, "Nháp chưa gửi")
+        XCTAssertEqual(vm.attachedPassage, passage)
+        XCTAssertNil(vm.errorMessage)
+    }
 }

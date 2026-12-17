@@ -10,13 +10,18 @@ private final class ConcurrencyProbeController: StudyEngineControlling {
     var transcriptErrorsBySessionId: [Int: Error] = [:]
     var nextSessionId = 200
     var sendCallCount = 0
+    var recordedSendContexts: [TurnBookContext] = []
     var createdSessionContexts: [TurnBookContext] = []
     var nextSendResult = PiTurnResult(status: "done", text: "OK", error: nil, reason: nil)
 
     var suspendNextEnsureStarted = false
     var ensureStartedGates: [CheckedContinuation<Void, Never>] = []
+    var suspendNextCreateSession = false
+    var createSessionGates: [CheckedContinuation<Void, Never>] = []
     var suspendNextSendTurn = false
     var sendTurnGates: [CheckedContinuation<Void, Never>] = []
+    var suspendNextStopTurn = false
+    var stopTurnGates: [CheckedContinuation<Void, Never>] = []
     var suspendedTranscriptSessionIds: Set<Int> = []
     var transcriptGates: [Int: CheckedContinuation<Void, Never>] = [:]
 
@@ -68,6 +73,12 @@ private final class ConcurrencyProbeController: StudyEngineControlling {
         presetId: StudyPromptPresetID,
         model: ActiveModelSelection
     ) async throws -> StudySessionSummary {
+        if suspendNextCreateSession {
+            suspendNextCreateSession = false
+            await withCheckedContinuation { continuation in
+                createSessionGates.append(continuation)
+            }
+        }
         createdSessionContexts.append(context)
         let created = StudySessionSummary(
             id: nextSessionId,
@@ -106,6 +117,7 @@ private final class ConcurrencyProbeController: StudyEngineControlling {
         providers: [AIProviderConfig]
     ) async throws -> PiTurnResult {
         sendCallCount += 1
+        recordedSendContexts.append(context)
         if suspendNextSendTurn {
             suspendNextSendTurn = false
             await withCheckedContinuation { continuation in
@@ -115,7 +127,14 @@ private final class ConcurrencyProbeController: StudyEngineControlling {
         return nextSendResult
     }
 
-    func stopTurn(ownerId: UUID, sessionId: Int?) async {}
+    func stopTurn(ownerId: UUID, sessionId: Int?) async {
+        if suspendNextStopTurn {
+            suspendNextStopTurn = false
+            await withCheckedContinuation { continuation in
+                stopTurnGates.append(continuation)
+            }
+        }
+    }
 }
 
 @MainActor
@@ -334,28 +353,6 @@ final class AIStudyConcurrencyRegressionTests: XCTestCase {
         XCTAssertEqual(controller.sendCallCount, 0)
     }
 
-    func testPreAdmissionAbortRestoresUnsentDraftAndPassageWithoutError() async throws {
-        try keyStore.saveKey("sk-test", forProvider: "openai")
-        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
-        let (book, vm) = try makeBookAndViewModel()
-        defer { vm.teardown() }
-
-        let passage = PassageSelection(
-            bookKey: BookFormat.pdf.bookKey(slug: book.id),
-            importId: book.importId.uuidString,
-            unitIndex: 0,
-            text: "Nội dung trang một."
-        )
-        controller.nextSendResult = PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
-        vm.draftText = "Nháp chưa gửi"
-        vm.attachedPassage = passage
-        await vm.sendDraft()
-
-        XCTAssertEqual(vm.draftText, "Nháp chưa gửi")
-        XCTAssertEqual(vm.attachedPassage, passage)
-        XCTAssertNil(vm.errorMessage)
-    }
-
     func testDeletingLastWholeBookSessionResetsImplicitNewSessionToSpoilerGuardOn() async throws {
         try keyStore.saveKey("sk-test", forProvider: "openai")
         settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
@@ -376,6 +373,77 @@ final class AIStudyConcurrencyRegressionTests: XCTestCase {
         vm.draftText = "Câu hỏi đầu tiên ở phiên mới"
         await vm.sendDraft()
         XCTAssertEqual(controller.createdSessionContexts.last?.spoilerGuardEnabled, true)
+    }
+
+    func testCreateNewSessionSerializesSelectionAndPublishesSpoilerGuardOn() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
+
+        let wholeBookSession = makeSession(id: 12, bookKey: bookKey, importId: book.importId.uuidString, guardOn: false)
+        controller.sessions = [wholeBookSession]
+        await vm.onPanelOpened()
+        XCTAssertFalse(vm.spoilerGuardEnabled)
+
+        controller.suspendNextCreateSession = true
+        let createTask = Task { await vm.createNewSession() }
+        while controller.createSessionGates.isEmpty {
+            await Task.yield()
+        }
+        XCTAssertTrue(vm.isCreatingSession)
+
+        // Attempting to switch back to the whole-book session during creation is blocked
+        await vm.selectSession(12)
+        controller.createSessionGates.removeFirst().resume()
+        await createTask.value
+
+        XCTAssertFalse(vm.isCreatingSession)
+        XCTAssertTrue(vm.spoilerGuardEnabled)
+        vm.draftText = "Kiểm tra Spoiler Guard"
+        await vm.sendDraft()
+        XCTAssertEqual(controller.recordedSendContexts.last?.spoilerGuardEnabled, true)
+    }
+
+    func testLateStopCompletionDoesNotHideReplacementTurnStopButton() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (_, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+
+        controller.suspendNextSendTurn = true
+        vm.draftText = "Send A"
+        let sendA = Task { await vm.sendDraft() }
+        while controller.sendTurnGates.isEmpty {
+            await Task.yield()
+        }
+
+        // Start Stop A (suspended in coordinator.stopTurn), settle Send A, then start Send B
+        controller.suspendNextStopTurn = true
+        let stopA = Task { await vm.stopStreaming() }
+        while controller.stopTurnGates.isEmpty {
+            await Task.yield()
+        }
+        controller.sendTurnGates.removeFirst().resume()
+        await sendA.value
+
+        controller.suspendNextSendTurn = true
+        vm.draftText = "Send B"
+        let sendB = Task { await vm.sendDraft() }
+        while controller.sendTurnGates.isEmpty {
+            await Task.yield()
+        }
+        XCTAssertTrue(vm.isStreaming)
+
+        // Release old Stop A -> MUST NOT hide Send B's streaming/Stop UI
+        controller.stopTurnGates.removeFirst().resume()
+        await stopA.value
+        XCTAssertTrue(vm.isStreaming, "Late Stop completion MUST NOT clear replacement turn's isStreaming")
+
+        controller.sendTurnGates.removeFirst().resume()
+        await sendB.value
+        XCTAssertFalse(vm.isStreaming)
     }
 
     private func makeSession(id: Int, bookKey: String, importId: String, guardOn: Bool) -> StudySessionSummary {

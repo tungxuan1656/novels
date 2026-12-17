@@ -473,7 +473,7 @@ test("early Stop after watch acquisition prevents submit admission and allows im
 	releaseGateResolve();
 
 	const cancelledRes = await cancelledPromise;
-	assert.equal(cancelledRes.reason, "aborted");
+	assert.equal(cancelledRes.reason, "pre_admission_aborted");
 	assert.equal(fetchCount, 0, "Aborted pre-submit turn must issue zero provider calls");
 
 	const transcript = await runtime.getTranscript(session.id);
@@ -501,6 +501,93 @@ test("early Stop after watch acquisition prevents submit admission and allows im
 	assert.equal(nextRes.status, "done");
 	assert.equal(nextRes.text, "Clean follow-up answer");
 	assert.equal(fetchCount, 1);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("deleting an unrelated book while another turn is active rejects without aborting the active turn", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-unrelated-delete-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let releaseFetch;
+	const fetchStarted = new Promise((resolve) => {
+		releaseFetch = resolve;
+	});
+	let finishResponse;
+	const waitResponse = new Promise((resolve) => {
+		finishResponse = resolve;
+	});
+	let aborted = false;
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		customFetch: async (_url, init) => {
+			releaseFetch();
+			if (init?.signal) {
+				init.signal.addEventListener("abort", () => {
+					aborted = true;
+				});
+			}
+			await waitResponse;
+			return sseResponse("Active book A answer");
+		},
+	});
+	const sessionA = await runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Book A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	const sessionB = await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Book B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const turnAPromise = runtime.sendTurn({
+		sessionId: sessionA.id,
+		turnId: "turn-a",
+		requestId: "req-a",
+		capabilityToken: "cap-a",
+		text: "Explain Book A",
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 1,
+		presetId: "qa_tutor",
+		presetPrompt: "",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	await fetchStarted;
+
+	// Deleting unrelated book B MUST reject with busy error without touching Book B or aborting Book A
+	await assert.rejects(
+		() => runtime.deleteSessionsForBook("epub:book-b"),
+		/another study turn is active/i,
+	);
+	assert.equal(aborted, false, "Active turn A must NOT be aborted by unrelated book B deletion");
+
+	finishResponse();
+	const resA = await turnAPromise;
+	assert.equal(resA.status, "done");
+	assert.equal(resA.text, "Active book A answer");
+
+	// Book B session is still intact until retried once idle
+	const remainingB = await runtime.listSessions("epub:book-b");
+	assert.equal(remainingB.length, 1);
+	assert.equal(remainingB[0].id, sessionB.id);
+
+	// Retry once idle succeeds cleanly
+	const delRes = await runtime.deleteSessionsForBook("epub:book-b");
+	assert.equal(delRes.deletedCount, 1);
 
 	await runtime.closeHarness();
 	rmSync(testDir, { recursive: true, force: true });

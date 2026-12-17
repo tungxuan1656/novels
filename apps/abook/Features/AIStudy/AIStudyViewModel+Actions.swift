@@ -101,11 +101,17 @@ extension AIStudyViewModel {
     }
 
     func stopStreaming() async {
-        cancelledSendGeneration = activeSendGeneration
-        await coordinator.stopTurn(ownerId: ownerId, sessionId: selectedSessionId)
+        let stoppedGen = activeSendGeneration
+        cancelledSendGeneration = stoppedGen
         isStreaming = false
         streamingText = ""
         streamingThinking = ""
+        await coordinator.stopTurn(ownerId: ownerId, sessionId: selectedSessionId)
+        if activeSendGeneration == stoppedGen {
+            isStreaming = false
+            streamingText = ""
+            streamingThinking = ""
+        }
     }
 
     func selectQuizOption(quizId: String, questionId: String, optionIndex: Int) {
@@ -219,7 +225,7 @@ extension AIStudyViewModel {
 
 private extension AIStudyViewModel {
     func submitAction(_ action: PendingAISendAction) async {
-        guard !isStreaming, !isBooting, isSelectedSessionTranscriptReady else { return }
+        guard !isStreaming, !isBooting, !isCreatingSession, isSelectedSessionTranscriptReady else { return }
         guard !isSelectedSessionReadOnly else {
             errorMessage = String(
                 localized: "ai.error.readOnlyRevision",
