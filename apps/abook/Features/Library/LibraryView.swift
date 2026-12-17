@@ -7,7 +7,12 @@ struct LibraryView: View {
 
     init(router: Router, viewModel: LibraryViewModel? = nil) {
         self.router = router
-        _viewModel = State(wrappedValue: viewModel ?? LibraryViewModel(toastCenter: router.toast))
+        _viewModel = State(wrappedValue: viewModel ?? LibraryViewModel(
+            epubRepository: router.epubRepository,
+            pdfRepository: router.pdfRepository,
+            epubProgressStore: router.epubProgressStore,
+            toastCenter: router.toast
+        ))
     }
 
     var body: some View {
@@ -24,14 +29,14 @@ struct LibraryView: View {
                             viewModel.presentEPUBImporter()
                         } label: {
                             Label(
-                                String(localized: "library.import.action", defaultValue: "Nhập tệp EPUB"),
+                                String(localized: "library.import.bookAction", defaultValue: "Nhập sách"),
                                 systemImage: "plus"
                             )
                             .labelStyle(.iconOnly)
                         }
                         .disabled(viewModel.isImportBusy)
-                        .accessibilityLabel(String(localized: "library.import.action", defaultValue: "Nhập tệp EPUB"))
-                        .accessibilityIdentifier("importEPUBButton")
+                        .accessibilityLabel(String(localized: "library.import.bookAction", defaultValue: "Nhập sách"))
+                        .accessibilityIdentifier("importBookButton")
                     }
                 }
             }
@@ -39,18 +44,18 @@ struct LibraryView: View {
             .overlay {
                 if viewModel.isBlockingEPUBOverlay {
                     LoadingView(
-                        message: String(localized: "library.import.progress", defaultValue: "Đang nhập EPUB..."),
+                        message: String(localized: "library.import.bookProgress", defaultValue: "Đang nhập sách..."),
                         isBlocking: true
                     )
                 }
             }
             .fileImporter(
                 isPresented: $viewModel.isFileImporterPresented,
-                allowedContentTypes: [.epub],
+                allowedContentTypes: [.epub, .pdf],
                 allowsMultipleSelection: false
             ) { result in
                 if case let .success(urls) = result, let url = urls.first {
-                    Task { await viewModel.importEPUB(from: url) }
+                    Task { await viewModel.importBook(from: url) }
                 } else if case .failure = result {
                     router.toast.show(EPUBError.fileNotAccessible.userMessage, type: .error)
                 }
@@ -58,6 +63,11 @@ struct LibraryView: View {
             .sheet(isPresented: $viewModel.showEPUBInfo) {
                 if let epub = viewModel.selectedEPUB {
                     EPUBInfoSheet(book: epub, coverURL: viewModel.coverURL(for: epub))
+                }
+            }
+            .sheet(isPresented: $viewModel.showPDFInfo) {
+                if let pdf = viewModel.selectedPDF {
+                    PDFInfoSheet(book: pdf, coverURL: viewModel.coverURL(for: pdf))
                 }
             }
             .alert(
@@ -92,9 +102,40 @@ struct LibraryView: View {
                 }
             )
             .alert(
+                String(localized: "library.delete.title", defaultValue: "Xóa sách?"),
+                isPresented: Binding(
+                    get: { viewModel.showDeletePDFConfirm != nil },
+                    set: {
+                        if !$0 {
+                            viewModel.showDeletePDFConfirm = nil
+                        }
+                    }
+                ),
+                actions: {
+                    Button(
+                        String(localized: "common.delete", defaultValue: "Xóa"),
+                        role: .destructive
+                    ) { viewModel.deletePDFConfirmed() }
+                    Button(
+                        String(localized: "common.cancel", defaultValue: "Hủy"),
+                        role: .cancel
+                    ) { viewModel.showDeletePDFConfirm = nil }
+                },
+                message: {
+                    if let pdf = viewModel.showDeletePDFConfirm {
+                        Text(
+                            String(
+                                localized: "library.delete.message",
+                                defaultValue: "Bạn có chắc muốn xóa “\(pdf.title)” không?"
+                            )
+                        )
+                    }
+                }
+            )
+            .alert(
                 String(localized: "library.overwrite.title", defaultValue: "Ghi đè sách?"),
                 isPresented: $viewModel.isOverwriteAlertPresented,
-                presenting: viewModel.pendingOverwrite,
+                presenting: viewModel.pendingBookOverwrite,
                 actions: { _ in
                     Button(
                         String(localized: "library.overwrite.confirm", defaultValue: "Ghi đè"),
@@ -105,8 +146,8 @@ struct LibraryView: View {
                         role: .cancel
                     ) { viewModel.cancelOverwriteEPUB() }
                 },
-                message: { staged in
-                    Text(overwriteMessage(for: staged))
+                message: { pending in
+                    Text(overwriteMessage(for: pending))
                 }
             )
             .onChange(of: viewModel.isOverwriteAlertPresented) { _, isPresented in
@@ -120,11 +161,13 @@ struct LibraryView: View {
                 await viewModel.load()
             }
     }
+}
 
+private extension LibraryView {
     @ViewBuilder
-    private var contentArea: some View {
-        if viewModel.epubBooks.isEmpty && !viewModel.isLoading {
-            if viewModel.epubLoadFailed {
+    var contentArea: some View {
+        if !viewModel.hasAnyBook && !viewModel.isLoading {
+            if viewModel.isCurrentFilterLoadFailed {
                 ContentUnavailableView {
                     Label(
                         String(localized: "library.loadError.title", defaultValue: "Không thể tải thư viện"),
@@ -155,12 +198,12 @@ struct LibraryView: View {
                 } description: {
                     Text(
                         String(
-                            localized: "library.empty.description",
-                            defaultValue: "Nhấn + để nhập tệp EPUB từ thiết bị"
+                            localized: "library.empty.booksDescription",
+                            defaultValue: "Nhấn + để nhập tệp EPUB hoặc PDF từ thiết bị"
                         )
                     )
                 } actions: {
-                    Button(String(localized: "library.import.action", defaultValue: "Nhập tệp EPUB")) {
+                    Button(String(localized: "library.import.bookAction", defaultValue: "Nhập sách")) {
                         viewModel.presentEPUBImporter()
                     }
                     .buttonStyle(.borderedProminent)
@@ -174,24 +217,46 @@ struct LibraryView: View {
                 .accessibilityIdentifier("library.empty")
             }
         } else {
-            List {
-                Section {
-                    ForEach(viewModel.epubBooks) { epub in
-                        epubRow(epub)
+            VStack(spacing: 0) {
+                if viewModel.showFormatFilter {
+                    Picker(
+                        String(localized: "library.filter.label", defaultValue: "Định dạng"),
+                        selection: $viewModel.filter
+                    ) {
+                        ForEach(LibraryFilter.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, DesignTokens.spacing16)
+                    .padding(.vertical, DesignTokens.spacing8)
+                    .accessibilityIdentifier("libraryFormatFilter")
+                }
+
+                List {
+                    Section {
+                        ForEach(viewModel.filteredItems) { item in
+                            // swiftlint:disable switch_case_alignment
+                            switch item {
+                                case let .epub(epub):
+                                    epubRow(epub)
+                                case let .pdf(pdf):
+                                    pdfRow(pdf)
+                            }
+                            // swiftlint:enable switch_case_alignment
+                        }
                     }
                 }
-            }
-            .scrollContentBackground(.hidden)
-            .background(DesignTokens.backgroundWhite)
-            .disabled(viewModel.isImportBusy)
-            .refreshable {
-                await viewModel.load(force: true)
+                .scrollContentBackground(.hidden)
+                .background(DesignTokens.backgroundWhite)
+                .disabled(viewModel.isImportBusy)
+                .refreshable {
+                    await viewModel.load(force: true)
+                }
             }
         }
     }
-}
 
-private extension LibraryView {
     func epubRow(_ epub: EPUBBook) -> some View {
         BookRowButton(accessory: .open) {
             guard !viewModel.isImportBusy else { return }
@@ -203,12 +268,7 @@ private extension LibraryView {
                         .font(DesignTokens.Typography.subheadline.weight(.semibold))
                         .foregroundStyle(DesignTokens.text)
                         .lineLimit(2)
-                    Text("EPUB")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(DesignTokens.accent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(DesignTokens.accent.opacity(0.12), in: Capsule())
+                    formatBadge("EPUB")
                 }
                 HStack(spacing: DesignTokens.spacing8) {
                     if let author = epub.author, !author.isEmpty {
@@ -249,6 +309,58 @@ private extension LibraryView {
         .accessibilityIdentifier("library.row.epub.\(epub.id)")
     }
 
+    func pdfRow(_ pdf: PDFBook) -> some View {
+        BookRowButton(accessory: .open) {
+            guard !viewModel.isImportBusy else { return }
+            router.push(.pdfReading(bookId: pdf.id))
+        } label: {
+            VStack(alignment: .leading, spacing: DesignTokens.spacing4) {
+                HStack(spacing: DesignTokens.spacing8) {
+                    Text(pdf.title)
+                        .font(DesignTokens.Typography.subheadline.weight(.semibold))
+                        .foregroundStyle(DesignTokens.text)
+                        .lineLimit(2)
+                    formatBadge("PDF")
+                }
+                HStack(spacing: DesignTokens.spacing8) {
+                    if let author = pdf.author, !author.isEmpty {
+                        Text(author)
+                            .font(DesignTokens.Typography.footnote)
+                            .foregroundStyle(DesignTokens.muted)
+                            .lineLimit(1)
+                    }
+                    Text(
+                        String(
+                            localized: "library.row.pageCount",
+                            defaultValue: "\(pdf.pageCount) trang"
+                        )
+                    )
+                    .font(DesignTokens.Typography.footnote)
+                    .foregroundStyle(DesignTokens.muted)
+                }
+            }
+        }
+        #if os(iOS)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                viewModel.confirmDeletePDF(pdf)
+            } label: {
+                Label(String(localized: "common.delete", defaultValue: "Xóa"), systemImage: "trash")
+            }
+            .tint(DesignTokens.error)
+            Button {
+                viewModel.openPDFInfo(pdf)
+            } label: {
+                Label(String(localized: "common.info", defaultValue: "Thông tin"), systemImage: "info.circle")
+            }
+            .tint(DesignTokens.accent)
+        }
+        #else
+        .contextMenu { pdfContextMenu(pdf) }
+        #endif
+        .accessibilityIdentifier("library.row.pdf.\(pdf.id)")
+    }
+
     #if os(macOS)
     @ViewBuilder
     func epubContextMenu(_ epub: EPUBBook) -> some View {
@@ -263,26 +375,70 @@ private extension LibraryView {
             viewModel.confirmDeleteEPUB(epub)
         }
     }
+
+    @ViewBuilder
+    func pdfContextMenu(_ pdf: PDFBook) -> some View {
+        Button(String(localized: "common.info", defaultValue: "Thông tin"), systemImage: "info.circle") {
+            viewModel.openPDFInfo(pdf)
+        }
+        Button(
+            String(localized: "common.delete", defaultValue: "Xóa"),
+            systemImage: "trash",
+            role: .destructive
+        ) {
+            viewModel.confirmDeletePDF(pdf)
+        }
+    }
     #endif
 
-    func overwriteMessage(for staged: StagedEPUBImport) -> String {
+    func formatBadge(_ label: String) -> some View {
+        Text(label)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(DesignTokens.accent)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(DesignTokens.accent.opacity(0.12), in: Capsule())
+    }
+
+    func overwriteMessage(for pending: PendingOverwriteImport) -> String {
         // swiftlint:disable switch_case_alignment
-        switch staged.existingDestination {
-            case let .valid(existing):
-                return String(
-                    localized: "library.overwrite.valid",
-                    defaultValue: "Thư viện đã có “\(existing.title)”. Bạn có muốn ghi đè bằng tệp EPUB mới không?"
-                )
-            case .corrupt:
-                return String(
-                    localized: "library.overwrite.corrupt",
-                    defaultValue: "Thư mục sách “\(staged.book.title)” đã tồn tại nhưng bị lỗi dữ liệu. Bạn có muốn ghi đè không?"
-                )
-            case .none:
-                return String(
-                    localized: "library.overwrite.generic",
-                    defaultValue: "Bạn có muốn ghi đè sách này không?"
-                )
+        switch pending {
+            case let .epub(staged):
+                switch staged.existingDestination {
+                    case let .valid(existing):
+                        return String(
+                            localized: "library.overwrite.valid",
+                            defaultValue: "Thư viện đã có “\(existing.title)”. Bạn có muốn ghi đè bằng tệp EPUB mới không?"
+                        )
+                    case .corrupt:
+                        return String(
+                            localized: "library.overwrite.corrupt",
+                            defaultValue: "Thư mục sách “\(staged.book.title)” đã tồn tại nhưng bị lỗi dữ liệu. Bạn có muốn ghi đè không?"
+                        )
+                    case .none:
+                        return String(
+                            localized: "library.overwrite.generic",
+                            defaultValue: "Bạn có muốn ghi đè sách này không?"
+                        )
+                }
+            case let .pdf(staged):
+                switch staged.existingDestination {
+                    case let .valid(existing):
+                        return String(
+                            localized: "library.overwrite.pdfValid",
+                            defaultValue: "Thư viện đã có “\(existing.title)”. Bạn có muốn ghi đè bằng tệp PDF mới không?"
+                        )
+                    case .corrupt:
+                        return String(
+                            localized: "library.overwrite.corrupt",
+                            defaultValue: "Thư mục sách “\(staged.book.title)” đã tồn tại nhưng bị lỗi dữ liệu. Bạn có muốn ghi đè không?"
+                        )
+                    case .none:
+                        return String(
+                            localized: "library.overwrite.generic",
+                            defaultValue: "Bạn có muốn ghi đè sách này không?"
+                        )
+                }
         }
         // swiftlint:enable switch_case_alignment
     }

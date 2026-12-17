@@ -61,8 +61,31 @@ nonisolated struct EPUBReadingPosition: Codable, Equatable, Sendable {
 
 nonisolated struct EPUBReadingSession: Codable, Equatable, Sendable {
     var bookId: String
+    var format: BookFormat
     var onScreen: Bool
     var ownerId: UUID?
+
+    init(bookId: String, format: BookFormat = .epub, onScreen: Bool, ownerId: UUID? = nil) {
+        self.bookId = bookId
+        self.format = format
+        self.onScreen = onScreen
+        self.ownerId = ownerId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case bookId
+        case format
+        case onScreen
+        case ownerId
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        bookId = try container.decode(String.self, forKey: .bookId)
+        format = try container.decodeIfPresent(BookFormat.self, forKey: .format) ?? .epub
+        onScreen = try container.decode(Bool.self, forKey: .onScreen)
+        ownerId = try container.decodeIfPresent(UUID.self, forKey: .ownerId)
+    }
 }
 
 nonisolated enum EPUBTextAlignment: String, Codable, CaseIterable, Identifiable, Sendable {

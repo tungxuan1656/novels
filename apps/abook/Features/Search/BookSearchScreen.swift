@@ -310,25 +310,46 @@ private extension BookSearchScreen {
     var noMatchesView: some View {
         VStack(spacing: DesignTokens.spacing8) {
             Spacer()
-            Text(
-                String(
-                    localized: "search.noMatches",
-                    defaultValue: "Không tìm thấy “\(session.trimmedQuery)”"
-                )
-            )
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(DesignTokens.text)
-            .multilineTextAlignment(.center)
-            if !session.ignoreDiacritics {
+            if !session.hasExtractableText {
                 Text(
                     String(
-                        localized: "search.noMatchesHint",
-                        defaultValue: "Thử tắt “ăá” để tìm không dấu hoặc kiểm tra lại từ khóa."
+                        localized: "search.noExtractableText.title",
+                        defaultValue: "Tệp PDF này không có lớp văn bản để tìm kiếm"
+                    )
+                )
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(DesignTokens.text)
+                .multilineTextAlignment(.center)
+                Text(
+                    String(
+                        localized: "search.noExtractableText.hint",
+                        defaultValue: "Sách dạng ảnh scan chưa hỗ trợ nhận diện chữ (OCR)."
                     )
                 )
                 .font(.caption)
                 .foregroundStyle(DesignTokens.muted)
                 .multilineTextAlignment(.center)
+            } else {
+                Text(
+                    String(
+                        localized: "search.noMatches",
+                        defaultValue: "Không tìm thấy “\(session.trimmedQuery)”"
+                    )
+                )
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(DesignTokens.text)
+                .multilineTextAlignment(.center)
+                if !session.ignoreDiacritics {
+                    Text(
+                        String(
+                            localized: "search.noMatchesHint",
+                            defaultValue: "Thử tắt “ăá” để tìm không dấu hoặc kiểm tra lại từ khóa."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(DesignTokens.muted)
+                    .multilineTextAlignment(.center)
+                }
             }
             Spacer()
         }

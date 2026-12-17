@@ -11,6 +11,7 @@ struct AppRoot: View {
         _router = State(initialValue: router)
         _libraryViewModel = State(initialValue: LibraryViewModel(
             epubRepository: router.epubRepository,
+            pdfRepository: router.pdfRepository,
             epubProgressStore: router.epubProgressStore,
             toastCenter: router.toast
         ))
@@ -51,9 +52,11 @@ struct AppRoot: View {
             }
         }
         .task {
-            let repo = router.epubRepository
+            let epubRepo = router.epubRepository
+            let pdfRepo = router.pdfRepository
             Task.detached(priority: .utility) {
-                repo.cleanupAbandonedStagingDirectories()
+                epubRepo.cleanupAbandonedStagingDirectories()
+                pdfRepo.cleanupAbandonedTemporaryFiles()
             }
             router.restoreInitialRoute()
         }
@@ -78,6 +81,21 @@ struct AppRoot: View {
                 )
             case let .epubContents(bookId, importId, currentSpineIndex):
                 epubContentsDestination(bookId: bookId, importId: importId, currentSpineIndex: currentSpineIndex)
+            case let .pdfReading(bookId):
+                PDFReaderView(
+                    bookId: bookId,
+                    isActive: router.path.last == .pdfReading(bookId: bookId),
+                    selectedTarget: $router.pdfOutlineSelection,
+                    onBack: { router.popPDFReading(bookId: bookId) },
+                    onOutline: { pinnedBook, currentPage in
+                        router.pushPDFOutline(book: pinnedBook, currentPageIndex: currentPage)
+                    },
+                    repository: router.pdfRepository,
+                    progressStore: router.epubProgressStore,
+                    settingsStore: settingsStore
+                )
+            case let .pdfOutline(bookId, importId, currentPageIndex):
+                pdfOutlineDestination(bookId: bookId, importId: importId, currentPageIndex: currentPageIndex)
         }
         // swiftlint:enable switch_case_alignment
     }
@@ -114,15 +132,47 @@ struct AppRoot: View {
         }
     }
 
+    @ViewBuilder
+    private func pdfOutlineDestination(bookId: String, importId: UUID, currentPageIndex: Int) -> some View {
+        let route = Router.Route.pdfOutline(bookId: bookId, importId: importId, currentPageIndex: currentPageIndex)
+        let resolvedBook: PDFBook? = {
+            if let pinned = router.pinnedPDFBook(importId: importId) {
+                return pinned
+            }
+            if let diskBook = try? router.pdfRepository.book(slug: bookId), diskBook.importId == importId {
+                return diskBook
+            }
+            return nil
+        }()
+        if let book = resolvedBook {
+            PDFOutlineView(
+                book: book,
+                currentPageIndex: currentPageIndex,
+                onSelect: { targetPage in
+                    router.pdfOutlineSelection = PDFOutlineSelection(
+                        importId: book.importId,
+                        pageIndex: targetPage
+                    )
+                },
+                onDismiss: { router.pop(ifTop: route) }
+            )
+        } else {
+            Text(String(localized: "common.bookNotFound", defaultValue: "Không tìm thấy sách"))
+                .font(.subheadline)
+                .foregroundStyle(DesignTokens.muted)
+        }
+    }
+
     private func handleOpenURL(_ url: URL) {
-        guard url.isFileURL, url.pathExtension.lowercased() == "epub" else { return }
+        let ext = url.pathExtension.lowercased()
+        guard url.isFileURL, ext == "epub" || ext == "pdf" else { return }
         let busy = libraryViewModel.isImportBusy || libraryViewModel.hasActiveModal
-        guard router.handleExternalEPUBOpen(
+        guard router.handleExternalBookOpen(
             isLibraryBusy: busy,
             busyMessage: libraryViewModel.externalOpenBusyMessage
         ) else { return }
         Task {
-            await libraryViewModel.importEPUB(from: url)
+            await libraryViewModel.importBook(from: url)
         }
     }
 }
