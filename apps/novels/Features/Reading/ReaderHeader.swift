@@ -8,6 +8,7 @@ struct ReaderHeader: View {
     let onBack: () -> Void
     let onPrevious: () -> Void
     let onNext: () -> Void
+    let onSearch: () -> Void
     let onContents: () -> Void
 
     private var topChapterTitleText: String {
@@ -58,6 +59,12 @@ struct ReaderHeader: View {
                         .accessibilityIdentifier("aiProgressHeader")
                         .accessibilityLabel("Đang xử lý")
                     }
+                    ReaderIconButton(symbol: "magnifyingglass", theme: theme, action: onSearch)
+                        .disabled(!isReaderReady)
+                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                        .accessibilityIdentifier("searchButton")
+                        .accessibilityLabel("Tìm kiếm")
+
                     HStack(spacing: 2) {
                         Button(action: onPrevious) {
                             Image(systemName: "chevron.left")

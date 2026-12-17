@@ -14,6 +14,7 @@ Use descriptive task slugs for new approved work; do not continue the legacy num
 ## Reader Navigation
 
 - [Vertical chapter paging](task-vertical-chapter-paging.md).
+- [In-book full-text search](task-in-book-search.md).
 
 ## Bilingual Reading
 

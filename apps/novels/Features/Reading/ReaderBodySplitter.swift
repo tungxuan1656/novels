@@ -10,7 +10,7 @@ import Foundation
 /// at any size, for any font. Paragraph breaks from the source (`\n\n`) are
 /// reported via separate chunks, so the reader renders the paragraph gap
 /// itself with uniform bottom padding instead of embedding newline characters.
-enum ReaderBodySplitter {
+nonisolated enum ReaderBodySplitter {
     static let maxParagraphLength = 5000
 
     static func split(_ text: String, maxLength: Int = maxParagraphLength) -> [String] {

@@ -12,11 +12,16 @@ nonisolated protocol BookRepository: Sendable {
     func listBooks() throws -> [Book]
     func book(slug: String) throws -> Book?
     func chapterHTML(slug: String, number: Int) throws -> String
+    func makeChapterReader(slug: String) throws -> @Sendable (Int) throws -> String
     func save(validatedRoot: URL, slug: String) throws
     func deleteBook(slug: String) throws
 }
 
 extension BookRepository {
+    func makeChapterReader(slug: String) throws -> @Sendable (Int) throws -> String {
+        { number in try self.chapterHTML(slug: slug, number: number) }
+    }
+
     @concurrent
     func listBooksInBackground() async throws -> [Book] {
         try Task.checkCancellation()
@@ -67,21 +72,21 @@ nonisolated struct FileBookRepository: BookRepository, @unchecked Sendable {
     }
 
     func chapterHTML(slug: String, number: Int) throws -> String {
+        let reader = try makeChapterReader(slug: slug)
+        return try reader(number)
+    }
+
+    func makeChapterReader(slug: String) throws -> @Sendable (Int) throws -> String {
         guard SlugValidator.isValid(slug) else { throw BookRepositoryError.invalidSlug(slug: slug) }
         guard let folderURL = resolveFolderURL(forSlug: slug),
               let book = validatedBook(at: folderURL)
         else {
             throw BookRepositoryError.bookNotFound(slug: slug)
         }
-        guard number >= 1, number <= book.count else {
-            throw BookRepositoryError.invalidChapterNumber(number: number, count: book.count)
+        let chapterCount = book.count
+        return { number in
+            try self.readChapterHTML(at: folderURL, slug: slug, number: number, count: chapterCount)
         }
-        let chapterURL = folderURL
-            .appendingPathComponent("chapters/chapter-\(number).html", isDirectory: false)
-        guard fileManager.fileExists(atPath: chapterURL.path) else {
-            throw BookRepositoryError.missingChapterFile(slug: slug, number: number)
-        }
-        return try String(contentsOf: chapterURL, encoding: .utf8)
     }
 
     func save(validatedRoot: URL, slug: String) throws {
@@ -159,6 +164,18 @@ nonisolated struct FileBookRepository: BookRepository, @unchecked Sendable {
     }
 
     // MARK: - Private
+
+    private func readChapterHTML(at folderURL: URL, slug: String, number: Int, count: Int) throws -> String {
+        guard number >= 1, number <= count else {
+            throw BookRepositoryError.invalidChapterNumber(number: number, count: count)
+        }
+        let chapterURL = folderURL
+            .appendingPathComponent("chapters/chapter-\(number).html", isDirectory: false)
+        guard fileManager.fileExists(atPath: chapterURL.path) else {
+            throw BookRepositoryError.missingChapterFile(slug: slug, number: number)
+        }
+        return try String(contentsOf: chapterURL, encoding: .utf8)
+    }
 
     /// Resolves the on-disk folder for a book id.
     /// `listBooks()` surfaces `Book.id` decoded from `book.json` (with `slugify(name)`

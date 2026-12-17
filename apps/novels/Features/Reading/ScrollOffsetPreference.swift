@@ -126,15 +126,29 @@ enum ReaderFontMapper {
     // swiftlint:enable switch_case_alignment
 }
 
+enum ZIPSearchLanding: Equatable {
+    case offset(Double)
+    case paragraph(Int?)
+}
+
 enum ReaderScrollRestore {
     case offset(chapter: Int, Double)
     case paragraph(chapter: Int, ReadingProgress.Anchor)
+    case searchTarget(chapter: Int, target: ZIPSearchLanding, expectedMode: AIMode)
 
     var chapter: Int {
         switch self {
             // swiftlint:disable:next switch_case_alignment
-            case let .offset(chapter, _), let .paragraph(chapter, _): chapter
+            case let .offset(chapter, _), let .paragraph(chapter, _), let .searchTarget(chapter, _, _):
+                chapter
         }
+    }
+
+    var isSearchNavigation: Bool {
+        if case .searchTarget = self {
+            return true
+        }
+        return false
     }
 
     static func local(session: ReadingSession?, bookId: String, chapter: Int) -> Self? {

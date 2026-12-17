@@ -24,6 +24,7 @@ All paths below exist in the app. This is not a proposed layout.
 | `apps/novels/Features/Library/`, `apps/novels/Features/Import/` | Local library, book info/delete, catalog and ZIP import view models and screens |
 | `apps/novels/Features/Reading/` | ZIP novel reader view/model, body splitter, references, controls, scroll offset, typography, bilingual rows, Apple/API speech coordination and Google browser sheet |
 | `apps/novels/Features/EPUBReading/` | Dedicated offline `WKWebView` EPUB reader, `WKURLSchemeHandler`, theme CSS/HTML preparer, navigation policy, and hierarchical TOC view |
+| `apps/novels/Features/Search/` | Shared offline whole-book search session, full-screen/modal search UI, and Kindle-style return bar for ZIP novels and EPUB books |
 | `apps/novels/Features/Settings/`, `apps/novels/Features/Diagnostics/` | Settings editors, cache management, in-session diagnostic viewer |
 | `apps/novels/Domain/`, `apps/novels/Models/` | Book/chapter/session/settings types, HTML parser, slug validation, hashing and exported-book model |
 | `apps/novels/Persistence/` | `FileBookRepository`, `EPUB/` (`EPUBArchive`, `EPUBParser`, `EPUBTOCParser`, `EPUBPathResolver`, `FileEPUBRepository`, `EPUBProgressStore`), paths/defaults, ZIP extraction/root validation, `SettingsStore`, `SQLiteProcessedChapterCache` |

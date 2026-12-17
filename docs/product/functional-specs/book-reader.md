@@ -5,7 +5,7 @@
 ## Flow (ordered steps actor / system)
 
 1. Actor opens a locally installed book. System marks the session on-screen, reconciles its per-book checkpoint with private iCloud when available, then opens the saved chapter or chapter 1. System reads `chapters/chapter-N.html`, parses the first heading as an optional untranslated title, and displays it at body size + 8 bold. Mid-chapter headings merge into plain body text chunks. After the selected chapter content is laid out, the reader restores the same device's offset when available or the saved paragraph in a matching rendition. With no compatible position, it starts at the chapter top. Pipeline: [local-data.md](../../contracts/local-data.md).
-2. Actor navigates. Next and Previous step one chapter within 1..total. Buttons are disabled at ends. Index jump moves directly to the selected chapter.
+2. Actor navigates. Next and Previous step one chapter within 1..total. Buttons are disabled at ends. Index jump moves directly to the selected chapter. Full-text search scans raw chapters offline (case-insensitive by default with an optional Vietnamese diacritic-insensitive toggle); selecting a result jumps directly to the matched chapter/paragraph (temporarily switching AI mode to `Bản gốc`), pauses progress overwrites, and shows a Kindle-style return bar (`↩ Ch.X` to restore the original position and AI mode, `Kết quả` to reopen the preserved result list, or `Ở lại đây` to commit the new position).
 3. System saves the local offset and portable chapter/paragraph position while reading. Pending changes can sync when connectivity returns for their verified iCloud account.
 4. Actor closes the reader. System marks it off-screen and keeps the position for resume. A cloud update never moves a reader that is already open.
 5. Missing file → "Failed to load chapter."
@@ -41,6 +41,7 @@
 
 - [ ] Reader parses HTML to one optional title plus one plain body string and renders the title (body + 8, bold) above native paragraph `Text` chunks using current typography, with no emphasis anywhere.
 - [ ] Next and Previous move one chapter within bounds. Buttons are disabled at ends. Index jump works.
+- [ ] Offline raw-source search scans the full book, jumps to the selected match (switching to `Bản gốc` when needed), and lets the reader return to their pre-search position/mode, reopen results, or stay at the new position.
 - [ ] Open the same installed book on iPhone and Mac to resume the latest synced chapter and paragraph in a matching rendition. New chapters start at top.
 - [ ] Closing preserves position; opening another book does not reuse wrong offset.
 - [ ] Missing content shows error without crash.

@@ -8,8 +8,10 @@ struct EPUBWebRenderState {
     let css: String
     let restoreProgress: Double
     let restoreFragment: String?
+    var restoreSearchLocator: EPUBSearchLocator?
     let scrollToBottomTrigger: Int
     let fragmentRequest: (id: UUID, fragment: String)?
+    var liveLandingRequest: EPUBLandingRequest?
 }
 
 typealias EPUBProgressSampler = @MainActor () async -> (generation: Int, progress: Double)?
@@ -21,6 +23,7 @@ struct EPUBWebCallbacks {
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
+    var onSearchLocatorFailed: ((Int) -> Void)?
 }
 
 let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.novels.epubBridge")
@@ -281,6 +284,8 @@ let epubBridgeUserScript = """
     post({ type: 'touch', generation: activeGen, blockSwipe: blocked });
   }, { passive: true });
 
+\(epubSearchBridgeScript)
+
   window.__novelsBridge = {
     isHorizontallyScrollable: isHorizontallyScrollable,
     sampleProgress: function() {
@@ -291,7 +296,7 @@ let epubBridgeUserScript = """
       }
       return { generation: activeGen, progress: p };
     },
-    init: function(generation, progress, fragment) {
+    init: function(generation, progress, fragment, searchLocator) {
       clearScrollTimer();
       activeGen = generation;
       reportingEnabled = false;
@@ -304,15 +309,14 @@ let epubBridgeUserScript = """
         markProseBlocks();
       }
       wrapTables();
-      if (fragment) {
+      let searchMapped = null;
+      if (searchLocator && typeof searchLocator.utf16Start === 'number') {
+        searchMapped = scrollToSearchLocator(searchLocator, false);
+      } else if (fragment) {
         const el = document.getElementById(fragment) || document.getElementsByName(fragment)[0];
         if (el) { el.scrollIntoView({ behavior: 'instant', block: 'start' }); }
       } else if (progress > 0) {
-        const doc = document.documentElement;
-        const body = document.body;
-        const scrollHeight = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
-        const maxScroll = Math.max(0, scrollHeight - window.innerHeight);
-        window.scrollTo({ top: progress * maxScroll, behavior: 'instant' });
+        scrollToProgressInternal(progress, 'instant');
       }
       const initGen = generation;
       requestAnimationFrame(function() {
@@ -320,7 +324,11 @@ let epubBridgeUserScript = """
         reportingEnabled = true;
         const readyProgress = currentProgress();
         lastReported = readyProgress;
-        post({ type: 'ready', generation: activeGen, progress: readyProgress });
+        const payload = { type: 'ready', generation: activeGen, progress: readyProgress };
+        if (searchMapped !== null) {
+          payload.searchMapped = searchMapped;
+        }
+        post(payload);
       });
     },
     applyStyle: function(cssText) {
@@ -344,6 +352,17 @@ let epubBridgeUserScript = """
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         setTimeout(function() { sendScroll(true); }, 350);
       }
+    },
+    scrollToLocator: function(searchLocator) {
+      const mapped = scrollToSearchLocator(searchLocator, true);
+      if (mapped) {
+        setTimeout(function() { sendScroll(true); }, 350);
+      }
+      return mapped;
+    },
+    scrollToProgress: function(progress) {
+      scrollToProgressInternal(progress, 'instant');
+      setTimeout(function() { sendScroll(true); }, 100);
     },
     scrollToBottom: function() {
       const doc = document.documentElement;
