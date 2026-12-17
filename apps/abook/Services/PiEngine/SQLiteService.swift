@@ -35,6 +35,12 @@ final class SQLiteService {
         await connection.close()
     }
 
+    /// Explicitly removes any app-owned `.ro-snapshots/` copy, throwing on filesystem errors
+    /// so deletion callers never report success while an orphan transcript copy remains.
+    func purgeReadOnlySnapshots() async throws {
+        try await connection.purgeReadOnlySnapshots()
+    }
+
     func handle(method: String, params: [String: Any]) async throws -> Any? {
         guard let generation = params["generation"] as? Int else {
             throw SQLiteServiceError.staleGeneration
@@ -111,8 +117,6 @@ final class SQLiteService {
 }
 
 private actor SQLiteEngineConnection {
-    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-
     private let databaseURL: URL
     private let snapshotsRoot: URL
     private let authorizerState = SQLiteAuthorizerState()
@@ -261,6 +265,11 @@ private actor SQLiteEngineConnection {
             return
         }
         rollbackAndCloseCurrent(errorForWaiters: SQLiteServiceError.closed)
+    }
+
+    func purgeReadOnlySnapshots() throws {
+        guard FileManager.default.fileExists(atPath: snapshotsRoot.path) else { return }
+        try FileManager.default.removeItem(at: snapshotsRoot)
     }
 
     func hasOpenTransaction() -> Bool {
@@ -437,27 +446,7 @@ private extension SQLiteEngineConnection {
         defer { sqlite3_finalize(statement) }
 
         for (index, value) in values.enumerated() {
-            let bindIndex = Int32(index + 1)
-            let status: Int32 = switch value {
-                case .null:
-                    sqlite3_bind_null(statement, bindIndex)
-                case let .integer(intVal):
-                    sqlite3_bind_int64(statement, bindIndex, intVal)
-                case let .real(doubleVal):
-                    sqlite3_bind_double(statement, bindIndex, doubleVal)
-                case let .text(stringVal):
-                    sqlite3_bind_text(statement, bindIndex, stringVal, -1, Self.transient)
-                case let .blob(dataVal):
-                    dataVal.withUnsafeBytes { rawBuffer in
-                        sqlite3_bind_blob(
-                            statement,
-                            bindIndex,
-                            rawBuffer.baseAddress,
-                            Int32(dataVal.count),
-                            Self.transient
-                        )
-                    }
-            }
+            let status = value.bind(to: statement, at: Int32(index + 1))
             guard status == SQLITE_OK else {
                 throw sqliteError(db)
             }

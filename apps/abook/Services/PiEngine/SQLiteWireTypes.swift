@@ -164,6 +164,31 @@ nonisolated enum SQLiteWireValue: Sendable {
         }
     }
 
+    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    func bind(to statement: OpaquePointer, at bindIndex: Int32) -> Int32 {
+        switch self {
+            case .null:
+                sqlite3_bind_null(statement, bindIndex)
+            case let .integer(intVal):
+                sqlite3_bind_int64(statement, bindIndex, intVal)
+            case let .real(doubleVal):
+                sqlite3_bind_double(statement, bindIndex, doubleVal)
+            case let .text(stringVal):
+                sqlite3_bind_text(statement, bindIndex, stringVal, -1, Self.transient)
+            case let .blob(dataVal):
+                dataVal.withUnsafeBytes { rawBuffer in
+                    sqlite3_bind_blob(
+                        statement,
+                        bindIndex,
+                        rawBuffer.baseAddress,
+                        Int32(dataVal.count),
+                        Self.transient
+                    )
+                }
+        }
+    }
+
     var bridged: Any {
         switch self {
             case .null:

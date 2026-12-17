@@ -194,6 +194,7 @@ final class PiEngine: NSObject {
         }
         _ = try await sendCommand("session.delete", params: ["sessionId": sessionId])
         try studyToolService.deleteQuizzes(forSessionIds: [sessionId])
+        try await sqliteService.purgeReadOnlySnapshots()
     }
 
     func deleteSessionsForBook(bookKey: String) async throws -> Int {
@@ -205,6 +206,7 @@ final class PiEngine: NSObject {
         let raw = try await sendCommand("session.deleteForBook", params: ["bookKey": bookKey])
         try studyToolService.deleteQuizzes(forSessionIds: ids)
         try studyToolService.deleteQuizzes(forBookKey: bookKey)
+        try await sqliteService.purgeReadOnlySnapshots()
         return (raw as? [String: Any])?["deletedCount"] as? Int ?? ids.count
     }
 

@@ -437,21 +437,26 @@ extension PiEngineCoreServicesTests {
             XCTAssertEqual(try? Data(contentsOf: snapSHM), shmBefore)
         }
 
-        // Simulate abrupt process kill leaving an abandoned `.ro-snapshots/` copy; next instance must sweep it.
-        let orphanDir = sessionsDir.appendingPathComponent(".ro-snapshots/killed-pid-orphan", isDirectory: true)
+        let snapshotsRoot = sessionsDir.appendingPathComponent(".ro-snapshots", isDirectory: true)
+        let orphanDir = snapshotsRoot.appendingPathComponent("killed-pid-orphan", isDirectory: true)
         try FileManager.default.createDirectory(at: orphanDir, withIntermediateDirectories: true)
         let orphanFile = orphanDir.appendingPathComponent("orphan.sqlite")
         try Data("ABOOK_PRIVATE_ORPHAN_TRANSCRIPT".utf8).write(to: orphanFile)
-
         let freshInstance = SQLiteService(databaseURL: dbURL)
-        await freshInstance.resetForNewGeneration(1)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanFile.path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: orphanDir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: orphanDir.path) }
+        do {
+            try await freshInstance.purgeReadOnlySnapshots()
+            XCTFail("Expected purgeReadOnlySnapshots to surface denied unlink error")
+        } catch { XCTAssertTrue(FileManager.default.fileExists(atPath: orphanFile.path)) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: orphanDir.path)
+        try await freshInstance.purgeReadOnlySnapshots()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: snapshotsRoot.path))
         await service.close()
     }
 
     func testSecretStreamRedactorHandlesSplitKeyAndSplitUTF8Scalars() {
-        let secret = "sk-split-secret-9999"
-        var redactor = SecretStreamRedactor(secret: secret)
+        var redactor = SecretStreamRedactor(secret: "sk-split-secret-9999")
         let fullPayload = Data("Tiếng Việt trước sk-split-secret-9999 và tiếng Việt sau.".utf8)
         var assembled = Data()
         var cursor = 0
