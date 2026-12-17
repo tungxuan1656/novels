@@ -48,6 +48,7 @@ final class AIStudyViewModel {
     var pendingConsentAction: PendingAISendAction?
     var showDeleteSessionConfirm = false
     var isBookDeleted = false
+    var isBookRevisionStale = false
     var configurationVersion = 0
 
     init(
@@ -86,7 +87,7 @@ final class AIStudyViewModel {
     }
 
     var isSelectedSessionReadOnly: Bool {
-        if isBookDeleted {
+        if isBookDeleted || isBookRevisionStale {
             return true
         }
         guard let session = selectedSession else { return false }
@@ -136,8 +137,16 @@ final class AIStudyViewModel {
 
     func updateCurrentImportId(_ importId: String) {
         currentImportId = importId
+        isBookRevisionStale = false
         if let attached = attachedPassage, attached.importId != importId {
             attachedPassage = nil
+        }
+    }
+
+    func ensureBound() {
+        bindCoordinatorHandlers()
+        if libraryObserver == nil {
+            observeLibraryChanges()
         }
     }
 
@@ -213,7 +222,7 @@ final class AIStudyViewModel {
     }
 
     func createNewSession() async {
-        guard !isStreaming, !isBookDeleted else { return }
+        guard !isStreaming, !isBookDeleted, !isBookRevisionStale else { return }
         guard let model = activeModelSelection ?? fallbackModelForSessionCreation() else {
             showSettingsSheet = true
             return

@@ -118,6 +118,7 @@ private extension AIStudyPanelView {
                         systemImage: "plus"
                     )
                 }
+                .disabled(viewModel.isBookDeleted || viewModel.isBookRevisionStale || viewModel.isStreaming)
                 if viewModel.selectedSessionId != nil {
                     Button(role: .destructive) {
                         viewModel.showDeleteSessionConfirm = true

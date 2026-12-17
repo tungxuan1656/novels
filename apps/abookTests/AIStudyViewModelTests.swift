@@ -380,6 +380,92 @@ final class AIStudyViewModelTests: XCTestCase {
         await vm.stopStreaming()
         XCTAssertEqual(controller.stoppedOwners.first?.ownerId, vm.ownerId)
     }
+
+    func testOverwriteNotificationMarksRevisionStaleAndBlocksNewSession() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        let (book, toolService) = try makeSeededPDF()
+        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let center = NotificationCenter()
+
+        let vm = AIStudyViewModel(
+            format: .pdf,
+            slug: book.id,
+            importId: book.importId.uuidString,
+            bookTitle: book.title,
+            committedSpoilerUnitProvider: { 0 },
+            coordinator: controller,
+            settingsStore: settingsStore,
+            keyStore: keyStore,
+            bookToolService: toolService,
+            notificationCenter: center
+        )
+        defer { vm.teardown() }
+
+        vm.attachedPassage = PassageSelection(
+            bookKey: bookKey,
+            importId: book.importId.uuidString,
+            unitIndex: 0,
+            text: "Trang một"
+        )
+
+        // Sibling window overwrites the book with a new importId
+        let newRevision = UUID().uuidString
+        center.post(
+            name: .abookLibraryDidChange,
+            object: nil,
+            userInfo: ["bookKey": bookKey, "action": "overwritten", "importId": newRevision]
+        )
+
+        XCTAssertTrue(vm.isBookRevisionStale)
+        XCTAssertTrue(vm.isSelectedSessionReadOnly)
+        XCTAssertNil(vm.attachedPassage)
+        XCTAssertEqual(vm.currentImportId, book.importId.uuidString)
+
+        // Cannot create a new session or send against stale loaded revision
+        let initialSessionCount = vm.sessions.count
+        await vm.createNewSession()
+        XCTAssertEqual(vm.sessions.count, initialSessionCount)
+
+        vm.draftText = "Không được gửi khi bản sách đã cũ"
+        await vm.sendDraft()
+        XCTAssertTrue(controller.recordedSends.isEmpty)
+    }
+
+    func testEnsureBoundRestoresHandlersAfterTeardown() throws {
+        let (book, toolService) = try makeSeededPDF()
+        let center = NotificationCenter()
+        let vm = AIStudyViewModel(
+            format: .pdf,
+            slug: book.id,
+            importId: book.importId.uuidString,
+            bookTitle: book.title,
+            committedSpoilerUnitProvider: { 0 },
+            coordinator: controller,
+            settingsStore: settingsStore,
+            keyStore: keyStore,
+            bookToolService: toolService,
+            notificationCenter: center
+        )
+        defer { vm.teardown() }
+        vm.selectedSessionId = 21
+
+        // Simulate pushing TOC (triggers .onDisappear -> teardown) and returning (.onAppear -> ensureBound)
+        vm.teardown()
+        XCTAssertNil(controller.eventHandlers[vm.ownerId])
+
+        vm.ensureBound()
+        XCTAssertNotNil(controller.eventHandlers[vm.ownerId])
+        controller.eventHandlers[vm.ownerId]?(.textDelta(generation: 1, sessionId: 21, turnId: "t", delta: "Xin chào"))
+        XCTAssertEqual(vm.streamingText, "Xin chào")
+
+        center.post(
+            name: .abookLibraryDidChange,
+            object: nil,
+            userInfo: ["bookKey": BookFormat.pdf.bookKey(slug: book.id), "action": "deleted"]
+        )
+        XCTAssertTrue(vm.isBookDeleted)
+    }
 }
 
 // swiftlint:enable trailing_comma

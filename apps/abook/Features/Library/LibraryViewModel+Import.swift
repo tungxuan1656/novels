@@ -39,6 +39,15 @@ extension LibraryViewModel {
                 isOverwriteAlertPresented = true
                 return
             }
+            let bookKey = BookFormat.epub.bookKey(slug: staged.book.id)
+            guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+                epubRepository.discardImport(staged)
+                epubImportPhase = .idle
+                toast.show(externalOpenBusyMessage, type: .info)
+                return
+            }
+            defer { sessionCleanup.releaseBookMutation(bookKey: bookKey) }
+
             epubImportPhase = .committing
             try epubRepository.commitImport(staged)
             epubImportPhase = .idle
@@ -91,6 +100,15 @@ extension LibraryViewModel {
                 isOverwriteAlertPresented = true
                 return
             }
+            let bookKey = BookFormat.pdf.bookKey(slug: staged.book.id)
+            guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+                pdfRepository.discardImport(staged)
+                epubImportPhase = .idle
+                toast.show(externalOpenBusyMessage, type: .info)
+                return
+            }
+            defer { sessionCleanup.releaseBookMutation(bookKey: bookKey) }
+
             epubImportPhase = .committing
             try pdfRepository.commitImport(staged)
             epubImportPhase = .idle

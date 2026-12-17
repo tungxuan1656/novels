@@ -205,9 +205,11 @@ extension AIStudyViewModel {
                     self.transcriptItems = []
                     self.quizzes = []
                 } else if action == "overwritten" {
-                    self.attachedPassage = nil
-                    if let newImportId = notification.userInfo?["importId"] as? String {
-                        self.currentImportId = newImportId
+                    let newImportId = notification.userInfo?["importId"] as? String
+                    if newImportId == nil || newImportId != self.currentImportId {
+                        self.isBookRevisionStale = true
+                        self.attachedPassage = nil
+                        self.pendingSpoilerPassage = nil
                     }
                 }
             }

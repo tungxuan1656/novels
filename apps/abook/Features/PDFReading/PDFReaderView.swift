@@ -125,6 +125,7 @@ struct PDFReaderView: View {
             }
             .onAppear {
                 viewModel.loadBookIfNeeded()
+                studyViewModel?.ensureBound()
                 applyPendingOutlineSelection()
             }
             .onChange(of: selectedTarget) { _, _ in

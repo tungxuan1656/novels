@@ -178,6 +178,7 @@ struct EPUBReaderView: View {
             }
             .onAppear {
                 viewModel.loadBookIfNeeded()
+                studyViewModel?.ensureBound()
                 applyPendingContentsSelection()
             }
             .onChange(of: selectedTarget) { _, _ in

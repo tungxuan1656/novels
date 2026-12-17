@@ -170,10 +170,13 @@ final class PDFKitViewCoordinator: NSObject {
         // swiftlint:disable switch_case_alignment
         switch command.action {
             case let .anchor(pageIndex, verticalOffset):
+                programmaticSearchSelection = nil
                 pdfView.currentSelection = nil
+                onSelectionChange?(-1, "")
                 preservedAnchor = (pageIndex, verticalOffset)
                 jumpToAnchor(pageIndex: pageIndex, verticalOffset: verticalOffset, in: pdfView)
             case let .searchMatch(pageIndex, utf16Start, utf16Length):
+                onSelectionChange?(-1, "")
                 jumpToSearchMatch(pageIndex: pageIndex, utf16Start: utf16Start, utf16Length: utf16Length, in: pdfView)
                 if let landed = sampleRawAnchor(in: pdfView) {
                     preservedAnchor = landed
@@ -351,10 +354,11 @@ private extension PDFKitViewCoordinator {
             onSelectionChange?(-1, "")
             return
         }
-        // Ignore programmatic search-match highlights and reject multi-page selections so provenance is unambiguous.
-        if let programmatic = programmaticSearchSelection, selection === programmatic {
+        // Ignore programmatic search-match highlights (including PDFView copies) and reject multi-page selections.
+        if let programmatic = programmaticSearchSelection, Self.matchesProgrammaticSelection(selection, programmatic) {
             return
         }
+        programmaticSearchSelection = nil
         guard selection.pages.count == 1, let page = selection.pages.first else {
             onSelectionChange?(-1, "")
             return
@@ -368,15 +372,30 @@ private extension PDFKitViewCoordinator {
         let capped = trimmed.count > 2000 ? String(trimmed.prefix(2000)) : trimmed
         onSelectionChange?(pageIndex, capped)
     }
+
+    static func matchesProgrammaticSelection(_ candidate: PDFSelection, _ programmatic: PDFSelection) -> Bool {
+        if candidate === programmatic {
+            return true
+        }
+        guard candidate.pages.count == programmatic.pages.count,
+              candidate.pages.count == 1,
+              candidate.pages.first === programmatic.pages.first
+        else {
+            return false
+        }
+        return candidate.string == programmatic.string
+    }
 }
 
 #if os(iOS)
 extension PDFKitView: UIViewRepresentable {
     func makeCoordinator() -> PDFKitViewCoordinator {
-        PDFKitViewCoordinator(
+        let coordinator = PDFKitViewCoordinator(
             onRestoreCompleted: onRestoreCompleted,
             onViewportChanged: onViewportChanged
         )
+        coordinator.onSelectionChange = onSelectionChange
+        return coordinator
     }
 
     func makeUIView(context: Context) -> PDFView {
@@ -423,10 +442,12 @@ extension PDFKitView: UIViewRepresentable {
 #else
 extension PDFKitView: NSViewRepresentable {
     func makeCoordinator() -> PDFKitViewCoordinator {
-        PDFKitViewCoordinator(
+        let coordinator = PDFKitViewCoordinator(
             onRestoreCompleted: onRestoreCompleted,
             onViewportChanged: onViewportChanged
         )
+        coordinator.onSelectionChange = onSelectionChange
+        return coordinator
     }
 
     func makeNSView(context: Context) -> PDFView {
