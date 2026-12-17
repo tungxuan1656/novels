@@ -201,9 +201,13 @@ final class LibraryViewModel {
         !epubBooks.isEmpty || !pdfBooks.isEmpty
     }
 
+    var effectiveFilter: LibraryFilter {
+        showFormatFilter ? filter : .all
+    }
+
     var isCurrentFilterLoadFailed: Bool {
         // swiftlint:disable switch_case_alignment
-        switch filter {
+        switch effectiveFilter {
             case .all:
                 return epubLoadFailed && pdfLoadFailed
             case .epubs:
@@ -216,7 +220,7 @@ final class LibraryViewModel {
 
     var filteredItems: [LibraryItem] {
         // swiftlint:disable switch_case_alignment
-        switch filter {
+        switch effectiveFilter {
             case .all:
                 let merged = epubBooks.map(LibraryItem.epub) + pdfBooks.map(LibraryItem.pdf)
                 return merged.sorted {
@@ -307,9 +311,14 @@ final class LibraryViewModel {
                 )
         }
         // swiftlint:enable switch_case_alignment
+        if !showFormatFilter {
+            filter = .all
+        }
         hasLoaded = epubSucceeded && pdfSucceeded
     }
+}
 
+extension LibraryViewModel {
     func presentEPUBImporter() {
         guard !isImportBusy else { return }
         isFileImporterPresented = true
@@ -343,6 +352,10 @@ final class LibraryViewModel {
             try epubRepository.deleteBook(slug: epub.id, expectedImportId: epub.importId)
             epubProgressStore.removePosition(bookId: epub.id, expectedImportId: epub.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .epub, bookId: epub.id)
+            epubBooks.removeAll { $0.id == epub.id }
+            if !showFormatFilter {
+                filter = .all
+            }
             toast.show(
                 String(localized: "library.delete.success", defaultValue: "Đã xóa “\(epub.title)”"),
                 type: .success
@@ -379,6 +392,10 @@ final class LibraryViewModel {
             try pdfRepository.deleteBook(slug: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.removePDFPosition(bookId: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .pdf, bookId: pdf.id)
+            pdfBooks.removeAll { $0.id == pdf.id }
+            if !showFormatFilter {
+                filter = .all
+            }
             toast.show(
                 String(localized: "library.delete.success", defaultValue: "Đã xóa “\(pdf.title)”"),
                 type: .success

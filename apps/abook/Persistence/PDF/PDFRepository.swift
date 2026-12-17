@@ -175,9 +175,12 @@ nonisolated struct FilePDFRepository: PDFBookRepository, @unchecked Sendable {
         let pinsDir = root.appendingPathComponent(".pins", isDirectory: true)
         try fileManager.createDirectory(at: pinsDir, withIntermediateDirectories: true)
         let pinURL = pinsDir.appendingPathComponent("\(UUID().uuidString).pdf", isDirectory: false)
+        // Register before linking while holding the root lock so concurrent startup cleanup can never unlink it.
+        PDFTempRegistry.register(pinURL)
         do {
             try fileManager.linkItem(at: pdfURL, to: pinURL)
         } catch {
+            PDFTempRegistry.unregister(pinURL)
             throw PDFError.fileNotAccessible
         }
         return PinnedPDFHandle(book: book, pinnedURL: pinURL)
@@ -321,6 +324,10 @@ nonisolated struct FilePDFRepository: PDFBookRepository, @unchecked Sendable {
     }
 
     func cleanupAbandonedTemporaryFiles() {
+        let lock = PDFRootLockTable.lock(for: root)
+        lock.lock()
+        defer { lock.unlock() }
+
         guard fileManager.fileExists(atPath: root.path) else { return }
         if let contents = try? fileManager.contentsOfDirectory(
             at: root,

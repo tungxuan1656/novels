@@ -36,12 +36,16 @@ nonisolated enum PDFPageAnchorMath {
         // swiftlint:disable switch_case_alignment
         switch normalizedRotation(rotation) {
             case 90:
-                return CGPoint(x: cropBox.minX + fraction * cropBox.width, y: cropBox.maxY)
+                // 90° CW: visual top -> bottom runs minX -> maxX; visual left edge is minY.
+                return CGPoint(x: cropBox.minX + fraction * cropBox.width, y: cropBox.minY)
             case 180:
+                // 180°: visual top -> bottom runs minY -> maxY; visual left edge is maxX.
                 return CGPoint(x: cropBox.maxX, y: cropBox.minY + fraction * cropBox.height)
             case 270:
-                return CGPoint(x: cropBox.maxX - fraction * cropBox.width, y: cropBox.minY)
+                // 270° CW: visual top -> bottom runs maxX -> minX; visual left edge is maxY.
+                return CGPoint(x: cropBox.maxX - fraction * cropBox.width, y: cropBox.maxY)
             default:
+                // 0°: visual top -> bottom runs maxY -> minY; visual left edge is minX.
                 return CGPoint(x: cropBox.minX, y: cropBox.maxY - fraction * cropBox.height)
         }
         // swiftlint:enable switch_case_alignment
@@ -200,10 +204,12 @@ final class PDFReaderViewModel {
         guard let book, target >= 0, target < book.pageCount else { return }
         if isSearchPeeking {
             cancelPendingSave()
-            searchOrigin = nil
-        } else {
-            flushProgress()
+            currentPageIndex = target
+            currentVerticalOffset = 0
+            navigationCommand = PDFNavigationCommand(action: .anchor(pageIndex: target, verticalOffset: 0))
+            return
         }
+        flushProgress()
         currentPageIndex = target
         currentVerticalOffset = 0
         navigationCommand = PDFNavigationCommand(action: .anchor(pageIndex: target, verticalOffset: 0))

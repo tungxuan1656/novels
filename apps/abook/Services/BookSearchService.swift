@@ -332,6 +332,22 @@ nonisolated enum BookSearchService {
         }
     }
 
+    /// Maps PDF ToUnicode CMap Eth `Ð` (`U+00D0`) emitted for uppercase Vietnamese `Đ`
+    /// to `Đ` (`U+0110`) with 1:1 UTF-16 length preservation, scoped strictly to PDF search.
+    static func normalizePDFToUnicodeEth(_ input: String) -> String {
+        guard input.contains("\u{00D0}") else { return input }
+        var scalars = String.UnicodeScalarView()
+        scalars.reserveCapacity(input.unicodeScalars.count)
+        for scalar in input.unicodeScalars {
+            if scalar.value == 0x00D0 {
+                scalars.append("\u{0110}")
+            } else {
+                scalars.append(scalar)
+            }
+        }
+        return String(scalars)
+    }
+
     // swiftlint:disable:next function_parameter_count
     private static func searchPDFPageText(
         rawText: String,
@@ -342,9 +358,11 @@ nonisolated enum BookSearchService {
         remainingLimit: Int
     ) -> [BookSearchMatch] {
         guard remainingLimit > 0, !rawText.isEmpty else { return [] }
+        let normalizedPDFText = normalizePDFToUnicodeEth(rawText)
+        let normalizedPDFQuery = normalizePDFToUnicodeEth(query)
         let ranges = BookSearchMatcher.matchRanges(
-            in: rawText,
-            query: query,
+            in: normalizedPDFText,
+            query: normalizedPDFQuery,
             ignoreDiacritics: ignoreDiacritics,
             limit: remainingLimit
         )
@@ -353,9 +371,9 @@ nonisolated enum BookSearchService {
         let pageLabel = String(localized: "pdf.pageNumber", defaultValue: "Trang \(pageIndex + 1)")
         let sectionTitle = "【\(pageIndex + 1)/\(totalPages)】 \(pageLabel)"
         return ranges.enumerated().map { occurrenceIndex, range in
-            let snippet = BookSearchMatcher.makeSnippet(in: rawText, matchRange: range)
-            let nsRange = NSRange(range, in: rawText)
-            let witness = BookSearchMatcher.literalWitness(in: rawText, matchRange: range)
+            let snippet = BookSearchMatcher.makeSnippet(in: normalizedPDFText, matchRange: range)
+            let nsRange = NSRange(range, in: normalizedPDFText)
+            let witness = BookSearchMatcher.literalWitness(in: normalizedPDFText, matchRange: range)
             return BookSearchMatch(
                 id: "pdf-\(pageIndex)-\(occurrenceIndex)",
                 sectionTitle: sectionTitle,

@@ -58,16 +58,15 @@ nonisolated enum BookSearchMatcher {
         return result
     }
 
-    /// Maps Vietnamese `đ`/`Đ` (and PDF ToUnicode Eth `Ð` U+00D0 fallback) to `d`/`D`
-    /// while preserving 1:1 UTF-16 code-unit offsets.
+    /// Maps Vietnamese `đ`/`Đ` to `d`/`D` while preserving 1:1 UTF-16 code-unit offsets.
     static func replaceVietnameseD(_ input: String) -> String {
-        guard input.contains("đ") || input.contains("Đ") || input.contains("\u{00D0}") else { return input }
+        guard input.contains("đ") || input.contains("Đ") else { return input }
         var scalars = String.UnicodeScalarView()
         scalars.reserveCapacity(input.unicodeScalars.count)
         for scalar in input.unicodeScalars {
             if scalar.value == 0x0111 {
                 scalars.append("d")
-            } else if scalar.value == 0x0110 || scalar.value == 0x00D0 {
+            } else if scalar.value == 0x0110 {
                 scalars.append("D")
             } else {
                 scalars.append(scalar)

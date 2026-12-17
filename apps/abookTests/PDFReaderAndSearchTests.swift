@@ -42,8 +42,71 @@ final class PDFReaderAndSearchTests: XCTestCase {
                     rotation: rotation
                 )
                 XCTAssertEqual(roundTrip, targetFraction, accuracy: 0.0001, "rotation=\(rotation)")
+                // Verify visual left edge is selected (not right edge when zoomed on rotated pages)
+                if rotation == 90 {
+                    XCTAssertEqual(point.y, cropBox.minY, accuracy: 0.001)
+                } else if rotation == 270 {
+                    XCTAssertEqual(point.y, cropBox.maxY, accuracy: 0.001)
+                } else if rotation == 0 {
+                    XCTAssertEqual(point.x, cropBox.minX, accuracy: 0.001)
+                } else if rotation == 180 {
+                    XCTAssertEqual(point.x, cropBox.maxX, accuracy: 0.001)
+                }
             }
         }
+    }
+
+    func testPDFViewResizePreservesPreResizePageSpaceAnchor() throws {
+        let pdfURL = tempDir.appendingPathComponent("resize.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Resize Test", pages: ["Trang 1", "Trang 2", "Trang 3"])
+        let document = try XCTUnwrap(PDFDocument(url: pdfURL))
+
+        let pdfView = PDFView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+        pdfView.displayMode = .singlePageContinuous
+        pdfView.displayDirection = .vertical
+        pdfView.autoScales = true
+        pdfView.document = document
+
+        var emittedDuringResize: [(Int, Double)] = []
+        let coordinator = PDFKitViewCoordinator(
+            onRestoreCompleted: {},
+            onViewportChanged: { page, offset in emittedDuringResize.append((page, offset)) }
+        )
+        coordinator.pendingRestoreAnchor = (1, 0.45)
+        coordinator.attach(to: pdfView)
+        coordinator.applyInitialRestoreIfReady()
+        XCTAssertTrue(coordinator.didPerformInitialRestore)
+
+        // Resize frame width 400 -> 700: coordinator must preserve pre-resize anchor without clobbering
+        emittedDuringResize.removeAll()
+        pdfView.frame = CGRect(x: 0, y: 0, width: 700, height: 600)
+        coordinator.handleViewSizeChangeIfNeeded()
+
+        let sampled = try XCTUnwrap(coordinator.sampleCurrentAnchor())
+        XCTAssertEqual(sampled.pageIndex, 1)
+        XCTAssertEqual(sampled.verticalOffset, 0.45, accuracy: 0.01)
+        XCTAssertTrue(emittedDuringResize.isEmpty)
+    }
+
+    func testSharedMatcherPreservesIcelandicEthWhilePDFSearchNormalizesToUnicodeEth() {
+        // Shared EPUB/general matcher must keep Icelandic Eth (Ð/ð) distinct from D
+        XCTAssertEqual(
+            BookSearchMatcher.matchRanges(in: "ÞAÐ", query: "það", ignoreDiacritics: true).count,
+            1
+        )
+        XCTAssertTrue(
+            BookSearchMatcher.matchRanges(in: "ÐET", query: "DET", ignoreDiacritics: true).isEmpty
+        )
+        // PDF-specific normalization converts PDF ToUnicode Eth U+00D0 to Vietnamese Đ U+0110
+        let pdfNormalized = BookSearchService.normalizePDFToUnicodeEth("Từ khóa \u{00D0}ộcNhấtV1")
+        XCTAssertEqual(
+            BookSearchMatcher.matchRanges(in: pdfNormalized, query: "ĐộcNhấtV1", ignoreDiacritics: false).count,
+            1
+        )
+        XCTAssertEqual(
+            BookSearchMatcher.matchRanges(in: pdfNormalized, query: "docnhatv1", ignoreDiacritics: true).count,
+            1
+        )
     }
 
     func testPinnedPDFSearchSurvivesOverwriteAndDeleteAndCleansPinOnRelease() async throws {
@@ -91,8 +154,9 @@ final class PDFReaderAndSearchTests: XCTestCase {
             let doc = try XCTUnwrap(PDFDocument(url: handle.pinnedURL))
             let page = try XCTUnwrap(doc.page(at: pageIndex))
             let selection = try XCTUnwrap(page.selection(for: NSRange(location: utf16Start, length: utf16Length)))
-            let normalizedSelection = BookSearchMatcher.replaceVietnameseD(selection.string ?? "")
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            let normalizedSelection = BookSearchMatcher.replaceVietnameseD(
+                BookSearchService.normalizePDFToUnicodeEth(selection.string ?? "")
+            ).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             XCTAssertEqual(normalizedSelection, "docnhatv1")
 
             let leakedV2 = await collectPDFMatches(
@@ -158,6 +222,18 @@ final class PDFReaderAndSearchTests: XCTestCase {
         XCTAssertTrue(vm.isSearchPeeking)
         vm.handleViewportChanged(pageIndex: 2, verticalOffset: 0.8)
         vm.flushProgress()
+        XCTAssertEqual(store.pdfPosition(for: staged.book)?.pageIndex, 0)
+
+        // Prev/Next and Outline navigation during peek must stay in peek and NOT commit
+        vm.goPrevPage()
+        XCTAssertTrue(vm.isSearchPeeking)
+        XCTAssertEqual(vm.currentPageIndex, 1)
+        vm.goNextPage()
+        XCTAssertTrue(vm.isSearchPeeking)
+        XCTAssertEqual(vm.currentPageIndex, 2)
+        vm.navigateFromOutline(pageIndex: 1)
+        XCTAssertTrue(vm.isSearchPeeking)
+        XCTAssertEqual(vm.currentPageIndex, 1)
         XCTAssertEqual(store.pdfPosition(for: staged.book)?.pageIndex, 0)
 
         // Return restores origin (page 0, 0.35)

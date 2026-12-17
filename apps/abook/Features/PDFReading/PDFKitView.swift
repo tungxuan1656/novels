@@ -26,6 +26,9 @@ final class PDFKitViewCoordinator: NSObject {
     var didPerformInitialRestore = false
     var pendingRestoreAnchor: (pageIndex: Int, verticalOffset: Double)?
     var lastHandledCommandID: UUID?
+    private(set) var lastObservedViewSize: CGSize = .zero
+    private(set) var preservedAnchor: (pageIndex: Int, verticalOffset: Double)?
+    private var isPreservingResize = false
     private var suppressNotifications = false
     private var observers: [NSObjectProtocol] = []
 
@@ -45,6 +48,7 @@ final class PDFKitViewCoordinator: NSObject {
 
     func attach(to pdfView: PDFView) {
         self.pdfView = pdfView
+        lastObservedViewSize = pdfView.bounds.size
         let center = NotificationCenter.default
         let pageObs = center.addObserver(
             forName: .PDFViewPageChanged,
@@ -60,7 +64,19 @@ final class PDFKitViewCoordinator: NSObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.emitViewportIfReady() }
         }
-        observers = [pageObs, visibleObs]
+        var registered = [pageObs, visibleObs]
+        #if os(macOS)
+        pdfView.postsFrameChangedNotifications = true
+        let frameObs = center.addObserver(
+            forName: NSView.frameDidChangeNotification,
+            object: pdfView,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleViewSizeChangeIfNeeded() }
+        }
+        registered.append(frameObs)
+        #endif
+        observers = registered
     }
 
     func applyInitialRestoreIfReady() {
@@ -72,8 +88,29 @@ final class PDFKitViewCoordinator: NSObject {
         else { return }
         didPerformInitialRestore = true
         pendingRestoreAnchor = nil
+        lastObservedViewSize = pdfView.bounds.size
+        preservedAnchor = anchor
         jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
         onRestoreCompleted()
+    }
+
+    func handleViewSizeChangeIfNeeded() {
+        guard didPerformInitialRestore, let pdfView else { return }
+        let currentSize = pdfView.bounds.size
+        guard currentSize.width > 0, currentSize.height > 0 else { return }
+        let widthChanged = abs(currentSize.width - lastObservedViewSize.width) > 0.5
+        let heightChanged = abs(currentSize.height - lastObservedViewSize.height) > 0.5
+        guard widthChanged || heightChanged else { return }
+
+        lastObservedViewSize = currentSize
+        guard let anchor = preservedAnchor else { return }
+        isPreservingResize = true
+        jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let pdfView = self.pdfView else { return }
+            self.jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
+            self.isPreservingResize = false
+        }
     }
 
     func applyCommandIfNeeded(_ command: PDFNavigationCommand?, in pdfView: PDFView) {
@@ -83,23 +120,31 @@ final class PDFKitViewCoordinator: NSObject {
         switch command.action {
             case let .anchor(pageIndex, verticalOffset):
                 pdfView.currentSelection = nil
+                preservedAnchor = (pageIndex, verticalOffset)
                 jumpToAnchor(pageIndex: pageIndex, verticalOffset: verticalOffset, in: pdfView)
             case let .searchMatch(pageIndex, utf16Start, utf16Length):
                 jumpToSearchMatch(pageIndex: pageIndex, utf16Start: utf16Start, utf16Length: utf16Length, in: pdfView)
+                if let landed = sampleRawAnchor(in: pdfView) {
+                    preservedAnchor = landed
+                }
         }
         // swiftlint:enable switch_case_alignment
     }
 
     func sampleCurrentAnchor() -> (pageIndex: Int, verticalOffset: Double)? {
-        guard let pdfView,
-              let document = pdfView.document,
+        if isPreservingResize, let preservedAnchor {
+            return preservedAnchor
+        }
+        guard let pdfView else { return nil }
+        return sampleRawAnchor(in: pdfView)
+    }
+
+    private func sampleRawAnchor(in pdfView: PDFView) -> (pageIndex: Int, verticalOffset: Double)? {
+        guard let document = pdfView.document,
               let destination = pdfView.currentDestination,
               let page = destination.page
         else {
-            guard let pdfView,
-                  let document = pdfView.document,
-                  let page = pdfView.currentPage
-            else { return nil }
+            guard let document = pdfView.document, let page = pdfView.currentPage else { return nil }
             let idx = document.index(for: page)
             return idx == NSNotFound ? nil : (idx, 0)
         }
@@ -115,7 +160,14 @@ final class PDFKitViewCoordinator: NSObject {
     }
 
     private func emitViewportIfReady() {
-        guard !suppressNotifications, didPerformInitialRestore, let anchor = sampleCurrentAnchor() else { return }
+        guard !suppressNotifications, !isPreservingResize, didPerformInitialRestore, let pdfView else { return }
+        let size = pdfView.bounds.size
+        if abs(size.width - lastObservedViewSize.width) > 0.5 || abs(size.height - lastObservedViewSize.height) > 0.5 {
+            handleViewSizeChangeIfNeeded()
+            return
+        }
+        guard let anchor = sampleRawAnchor(in: pdfView) else { return }
+        preservedAnchor = anchor
         onViewportChanged(anchor.pageIndex, anchor.verticalOffset)
     }
 
@@ -187,6 +239,8 @@ extension PDFKitView: UIViewRepresentable {
             DispatchQueue.main.async {
                 context.coordinator.applyInitialRestoreIfReady()
             }
+        } else {
+            context.coordinator.handleViewSizeChangeIfNeeded()
         }
         context.coordinator.applyCommandIfNeeded(navigationCommand, in: uiView)
     }
@@ -234,6 +288,8 @@ extension PDFKitView: NSViewRepresentable {
             DispatchQueue.main.async {
                 context.coordinator.applyInitialRestoreIfReady()
             }
+        } else {
+            context.coordinator.handleViewSizeChangeIfNeeded()
         }
         context.coordinator.applyCommandIfNeeded(navigationCommand, in: nsView)
     }
