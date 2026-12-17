@@ -95,7 +95,29 @@ verify_novels() {
     -only-testing:novelsTests -parallel-testing-enabled NO -quiet
 }
 
+verify_pi_mobile_bundle() {
+  local dist_dir="engines/pi-mobile/dist"
+  if [ ! -f "$dist_dir/engine.js" ] || [ ! -f "$dist_dir/index.html" ]; then
+    echo "Missing prebuilt pi-mobile bundle in $dist_dir; run: cd engines/pi-mobile && npm ci && npm run build" >&2
+    return 1
+  fi
+  if grep -Eq 'from[[:space:]]+["'\'']node:|["'\'']node:(fs|fs/promises|os|http|https|net|tls|child_process|crypto|path|util)["'\'']|\bimportNodeModule\b|esbuild-wasm|quickjs-wasi|pi-codemode' "$dist_dir/engine.js"; then
+    echo "Forbidden Node built-in or excluded package detected in $dist_dir/engine.js" >&2
+    return 1
+  fi
+  if ! command -v npm >/dev/null; then
+    echo "Required tool missing for full ABook verification: npm (Node >=22.19.0)" >&2
+    return 1
+  fi
+  if [ ! -d "engines/pi-mobile/node_modules" ]; then
+    echo "Missing engines/pi-mobile/node_modules; run: cd engines/pi-mobile && npm ci && npm run build" >&2
+    return 1
+  fi
+  (cd engines/pi-mobile && npm run typecheck && npm test)
+}
+
 verify_abook() {
+  run_check verify_pi_mobile_bundle
   run_check xcodebuild build -project apps/abook.xcodeproj -scheme abook \
     -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5" -quiet
   run_check xcodebuild build -project apps/abook.xcodeproj -scheme abook \

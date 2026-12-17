@@ -124,6 +124,7 @@
 				A1000000000000000000000B /* Sources */,
 				A1000000000000000000000C /* Frameworks */,
 				A1000000000000000000000D /* Resources */,
+				A40000000000000000000001 /* Copy pi-mobile Engine Bundle */,
 			);
 			buildRules = (
 			);
@@ -201,6 +202,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A40000000000000000000001 /* Copy pi-mobile Engine Bundle */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 0;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../engines/pi-mobile/dist/engine.js",
+				"$(SRCROOT)/../engines/pi-mobile/dist/index.html",
+			);
+			name = "Copy pi-mobile Engine Bundle";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/pi-mobile/engine.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/pi-mobile/index.html",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nDIST_DIR=\"${SRCROOT}/../engines/pi-mobile/dist\"\nDEST_DIR=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/pi-mobile\"\nif [ ! -f \"${DIST_DIR}/engine.js\" ] || [ ! -f \"${DIST_DIR}/index.html\" ]; then\n  echo \"error: Missing prebuilt pi-mobile engine bundle in engines/pi-mobile/dist/. Run: cd engines/pi-mobile && npm ci && npm run build\" >&2\n  exit 1\nfi\nmkdir -p \"${DEST_DIR}\"\ncp -f \"${DIST_DIR}/engine.js\" \"${DEST_DIR}/engine.js\"\ncp -f \"${DIST_DIR}/index.html\" \"${DEST_DIR}/index.html\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A20000000000000000000007 /* Sources */ = {

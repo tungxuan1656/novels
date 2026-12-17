@@ -44,3 +44,7 @@ fastlane/Preview.html
 fastlane/screenshots
 fastlane/test_output
 examples/*
+
+# pi-mobile engine (built explicitly outside Xcode)
+engines/pi-mobile/dist/
+engines/pi-mobile/node_modules/

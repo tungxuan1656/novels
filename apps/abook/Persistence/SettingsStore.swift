@@ -14,6 +14,10 @@ final class SettingsStore {
     var readingTheme: ReadingTheme
     var epubTextAlignment: EPUBTextAlignment
     var typography: TypographySetting
+    var aiActiveModel: ActiveModelSelection?
+    var aiCustomProviders: [AIProviderConfig]
+    var aiOutboundConsentAccepted: Bool
+    private var promptOverrides: [StudyPromptPresetID: String]
 
     static let shared = SettingsStore()
 
@@ -22,6 +26,10 @@ final class SettingsStore {
         readingTheme = Defaults.readingTheme
         epubTextAlignment = Defaults.epubTextAlignment
         typography = .default
+        aiActiveModel = nil
+        aiCustomProviders = []
+        aiOutboundConsentAccepted = false
+        promptOverrides = [:]
         load()
         sanitize()
     }
@@ -52,6 +60,7 @@ final class SettingsStore {
         if let value = doubleValue(forKey: DefaultsKeys.lineHeight) {
             typography.lineHeight = value
         }
+        loadAISettings()
     }
 
     func sanitize() {
@@ -71,6 +80,83 @@ final class SettingsStore {
         userDefaults.set(typography.font, forKey: DefaultsKeys.font)
         userDefaults.set(typography.fontSize, forKey: DefaultsKeys.fontSize)
         userDefaults.set(typography.lineHeight, forKey: DefaultsKeys.lineHeight)
+        saveAISettings()
+    }
+
+    func allProviders() -> [AIProviderConfig] {
+        AIProviderConfig.builtInProviders + aiCustomProviders
+    }
+
+    func promptText(for preset: StudyPromptPresetID) -> String {
+        if let override = promptOverrides[preset],
+           !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        { // swiftlint:disable:this opening_brace
+            return override
+        }
+        return preset.defaultPrompt
+    }
+
+    func setPromptText(_ text: String, for preset: StudyPromptPresetID) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == preset.defaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines) {
+            promptOverrides.removeValue(forKey: preset)
+        } else {
+            promptOverrides[preset] = text
+        }
+        saveAISettings()
+    }
+
+    func resetPrompt(for preset: StudyPromptPresetID) {
+        promptOverrides.removeValue(forKey: preset)
+        userDefaults.removeObject(forKey: preset.defaultsKey)
+    }
+
+    private func loadAISettings() {
+        if let data = userDefaults.data(forKey: DefaultsKeys.aiActiveModel),
+           let decoded = try? JSONDecoder().decode(ActiveModelSelection.self, from: data)
+        { // swiftlint:disable:this opening_brace
+            aiActiveModel = decoded
+        } else {
+            aiActiveModel = nil
+        }
+
+        if let data = userDefaults.data(forKey: DefaultsKeys.aiCustomProviders),
+           let decoded = try? JSONDecoder().decode([AIProviderConfig].self, from: data)
+        { // swiftlint:disable:this opening_brace
+            aiCustomProviders = decoded
+        } else {
+            aiCustomProviders = []
+        }
+
+        aiOutboundConsentAccepted = userDefaults.bool(forKey: DefaultsKeys.aiOutboundConsentAccepted)
+        var loadedPrompts: [StudyPromptPresetID: String] = [:]
+        for preset in StudyPromptPresetID.allCases {
+            if let value = userDefaults.string(forKey: preset.defaultsKey),
+               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            { // swiftlint:disable:this opening_brace
+                loadedPrompts[preset] = value
+            }
+        }
+        promptOverrides = loadedPrompts
+    }
+
+    private func saveAISettings() {
+        if let aiActiveModel, let data = try? JSONEncoder().encode(aiActiveModel) {
+            userDefaults.set(data, forKey: DefaultsKeys.aiActiveModel)
+        } else {
+            userDefaults.removeObject(forKey: DefaultsKeys.aiActiveModel)
+        }
+        if let data = try? JSONEncoder().encode(aiCustomProviders) {
+            userDefaults.set(data, forKey: DefaultsKeys.aiCustomProviders)
+        }
+        userDefaults.set(aiOutboundConsentAccepted, forKey: DefaultsKeys.aiOutboundConsentAccepted)
+        for preset in StudyPromptPresetID.allCases {
+            if let value = promptOverrides[preset] {
+                userDefaults.set(value, forKey: preset.defaultsKey)
+            } else {
+                userDefaults.removeObject(forKey: preset.defaultsKey)
+            }
+        }
     }
 
     private func doubleValue(forKey key: String) -> Double? {
