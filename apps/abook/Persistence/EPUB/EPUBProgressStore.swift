@@ -7,6 +7,11 @@ final class EPUBProgressStore {
     private let defaults: UserDefaults
     private let repository: (any EPUBBookRepository)?
     private var inProcessActiveOwnerId: UUID?
+
+    var hasLiveInProcessOwner: Bool {
+        inProcessActiveOwnerId != nil
+    }
+
     private let positionsDecoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

@@ -42,9 +42,10 @@ final class Router {
 
     @discardableResult
     func pushEPUBContents(book: EPUBBook, currentSpineIndex: Int) -> Bool {
+        let hadExistingPin = pinnedEPUBBooks[book.importId] != nil
         pinnedEPUBBooks[book.importId] = book
         let pushed = push(.epubContents(bookId: book.id, importId: book.importId, currentSpineIndex: currentSpineIndex))
-        if !pushed {
+        if !pushed, !hadExistingPin {
             pinnedEPUBBooks.removeValue(forKey: book.importId)
         }
         return pushed
@@ -55,7 +56,7 @@ final class Router {
             epubProgressStore.setActiveSession(nil)
             return
         }
-        guard !handledExternalOpenOnLaunch else { return }
+        guard !handledExternalOpenOnLaunch, !epubProgressStore.hasLiveInProcessOwner else { return }
         if let epubSession = epubProgressStore.activeSession(), epubSession.onScreen {
             guard (try? epubRepository.book(slug: epubSession.bookId)) != nil else {
                 toast.show(

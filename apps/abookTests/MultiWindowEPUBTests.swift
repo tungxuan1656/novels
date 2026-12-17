@@ -62,6 +62,57 @@ final class MultiWindowEPUBTests: XCTestCase {
         XCTAssertEqual(sharedProgress.activeSession()?.onScreen, false)
     }
 
+    func testNewWindowRestoreDoesNotStealLiveSessionWhileColdRelaunchRestores() throws {
+        let epubURL = tempDir.appendingPathComponent("live-restore.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, title: "Sách Khôi Phục")
+        let epubRepo = FileEPUBRepository(root: epubsRoot)
+        let staged = try epubRepo.stageImport(from: epubURL)
+        try epubRepo.commitImport(staged)
+
+        let liveStore = EPUBProgressStore(defaults: defaults, repository: epubRepo)
+        let routerA = Router(epubRepository: epubRepo, epubProgressStore: liveStore)
+        routerA.push(.epubReading(bookId: staged.book.id))
+
+        // Creating Window B in the same process must NOT auto-restore or steal Window A's ownership
+        let routerB = Router(epubRepository: epubRepo, epubProgressStore: liveStore)
+        routerB.restoreInitialRoute()
+        XCTAssertTrue(routerB.path.isEmpty)
+        XCTAssertEqual(liveStore.activeSession()?.ownerId, routerA.sceneOwnerId)
+        XCTAssertEqual(liveStore.activeSession()?.onScreen, true)
+
+        // True process relaunch (fresh store sharing the same defaults) restores Window A's session
+        let relaunchedStore = EPUBProgressStore(defaults: defaults, repository: epubRepo)
+        let relaunchedRouter = Router(epubRepository: epubRepo, epubProgressStore: relaunchedStore)
+        relaunchedRouter.restoreInitialRoute()
+        XCTAssertEqual(relaunchedRouter.path, [.epubReading(bookId: staged.book.id)])
+    }
+
+    func testDuplicateTOCPushPreservesExistingRevisionPinAcrossOverwrite() async throws {
+        let v1URL = tempDir.appendingPathComponent("dup-v1.epub")
+        let v2URL = tempDir.appendingPathComponent("dup-v2.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: v1URL, title: "Sách Trùng TOC", author: "V1")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: v2URL, title: "Sách Trùng TOC", author: "V2")
+        let epubRepo = FileEPUBRepository(root: epubsRoot)
+        let progressStore = EPUBProgressStore(defaults: defaults, repository: epubRepo)
+        let stagedV1 = try epubRepo.stageImport(from: v1URL)
+        try epubRepo.commitImport(stagedV1)
+
+        let router = Router(epubRepository: epubRepo, epubProgressStore: progressStore)
+        router.push(.epubReading(bookId: stagedV1.book.id))
+        try await Task.sleep(for: .milliseconds(150))
+
+        // First push succeeds; immediate duplicate push is rejected by throttle
+        XCTAssertTrue(router.pushEPUBContents(book: stagedV1.book, currentSpineIndex: 0))
+        XCTAssertFalse(router.pushEPUBContents(book: stagedV1.book, currentSpineIndex: 0))
+
+        // Sibling overwrites on disk -> original TOC pin must remain intact for V1
+        let stagedV2 = try epubRepo.stageImport(from: v2URL)
+        try epubRepo.commitImport(stagedV2)
+        let pinned = try XCTUnwrap(router.pinnedEPUBBook(importId: stagedV1.book.importId))
+        XCTAssertEqual(pinned.author, "V1")
+        XCTAssertEqual(pinned.importId, stagedV1.book.importId)
+    }
+
     func testPinnedSearchAndTOCDoNotMixRevisionsAfterOverwrite() async throws {
         let v1URL = tempDir.appendingPathComponent("rev1.epub")
         let v2URL = tempDir.appendingPathComponent("rev2.epub")

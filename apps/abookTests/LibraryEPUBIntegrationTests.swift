@@ -206,7 +206,8 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
         routerB.pushEPUBContents(book: staged.book, currentSpineIndex: 0)
         XCTAssertEqual(epubProgress.activeSession()?.onScreen, true)
 
-        let relaunchRouter = Router(epubRepository: epubRepo, epubProgressStore: epubProgress)
+        let relaunchProgress = EPUBProgressStore(defaults: defaults)
+        let relaunchRouter = Router(epubRepository: epubRepo, epubProgressStore: relaunchProgress)
         relaunchRouter.restoreInitialRoute()
         XCTAssertEqual(relaunchRouter.path, [.epubReading(bookId: staged.book.id)])
     }
