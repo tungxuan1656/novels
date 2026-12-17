@@ -85,7 +85,7 @@ final class NetProxy {
     private var schemeTasksByTaskId: [Int: any WKURLSchemeTask] = [:]
     private var requestIdsByTaskId: [Int: String] = [:]
     private var taskSecretsByTaskId: [Int: String] = [:]
-    private var taskIsErrorStatus: Set<Int> = []
+    private var taskRedactorsByTaskId: [Int: SecretStreamRedactor] = [:]
     private var failures: [String: String] = [:]
     private var failureOrder: [String] = []
 
@@ -111,7 +111,7 @@ final class NetProxy {
         schemeTasksByTaskId.removeAll()
         requestIdsByTaskId.removeAll()
         taskSecretsByTaskId.removeAll()
-        taskIsErrorStatus.removeAll()
+        taskRedactorsByTaskId.removeAll()
         for task in activeTasks {
             task.cancel()
         }
@@ -170,6 +170,7 @@ final class NetProxy {
         }
         if let secret = armed.apiKey, !secret.isEmpty {
             taskSecretsByTaskId[dataTask.taskIdentifier] = secret
+            taskRedactorsByTaskId[dataTask.taskIdentifier] = SecretStreamRedactor(secret: secret)
         }
         dataTask.resume()
     }
@@ -181,14 +182,14 @@ final class NetProxy {
         schemeTasksByTaskId.removeValue(forKey: dataTask.taskIdentifier)
         requestIdsByTaskId.removeValue(forKey: dataTask.taskIdentifier)
         taskSecretsByTaskId.removeValue(forKey: dataTask.taskIdentifier)
-        taskIsErrorStatus.remove(dataTask.taskIdentifier)
+        taskRedactorsByTaskId.removeValue(forKey: dataTask.taskIdentifier)
         dataTask.cancel()
     }
 
     func handleRedirection(taskId: Int, task: URLSessionTask) {
         let requestId = requestIdsByTaskId.removeValue(forKey: taskId)
         taskSecretsByTaskId.removeValue(forKey: taskId)
-        taskIsErrorStatus.remove(taskId)
+        taskRedactorsByTaskId.removeValue(forKey: taskId)
         recordFailure("Redirect rejected by provider origin policy", requestId: requestId)
         if let schemeTask = schemeTasksByTaskId.removeValue(forKey: taskId) {
             dataTasksBySchemeId.removeValue(forKey: ObjectIdentifier(schemeTask))
@@ -204,9 +205,6 @@ final class NetProxy {
         let secret = taskSecretsByTaskId[taskId]
         let forwardedResponse: URLResponse
         if let http = response as? HTTPURLResponse, let requestURL = schemeTask.request.url {
-            if http.statusCode >= 400 {
-                taskIsErrorStatus.insert(taskId)
-            }
             var filteredHeaders: [String: String] = [:]
             for (rawKey, rawValue) in http.allHeaderFields {
                 guard let key = rawKey as? String, let value = rawValue as? String else { continue }
@@ -230,13 +228,12 @@ final class NetProxy {
 
     func handleData(taskId: Int, data: Data) {
         guard let schemeTask = schemeTasksByTaskId[taskId] else { return }
-        if taskIsErrorStatus.contains(taskId),
-           let secret = taskSecretsByTaskId[taskId],
-           let text = String(bytes: data, encoding: .utf8),
-           text.contains(secret)
-        { // swiftlint:disable:this opening_brace
-            let redacted = text.replacingOccurrences(of: secret, with: "[REDACTED]")
-            schemeTask.didReceive(Data(redacted.utf8))
+        if var redactor = taskRedactorsByTaskId[taskId] {
+            let safe = redactor.process(data)
+            taskRedactorsByTaskId[taskId] = redactor
+            if !safe.isEmpty {
+                schemeTask.didReceive(safe)
+            }
             return
         }
         schemeTask.didReceive(data)
@@ -245,13 +242,16 @@ final class NetProxy {
     func handleCompletion(taskId: Int, error: Error?) {
         let requestId = requestIdsByTaskId.removeValue(forKey: taskId)
         taskSecretsByTaskId.removeValue(forKey: taskId)
-        taskIsErrorStatus.remove(taskId)
+        var redactor = taskRedactorsByTaskId.removeValue(forKey: taskId)
         guard let schemeTask = schemeTasksByTaskId.removeValue(forKey: taskId) else { return }
         dataTasksBySchemeId.removeValue(forKey: ObjectIdentifier(schemeTask))
         if let error {
             recordFailure(Self.sanitizedErrorReason(error), requestId: requestId)
             schemeTask.didFailWithError(error)
         } else {
+            if let trailing = redactor?.finish(), !trailing.isEmpty {
+                schemeTask.didReceive(trailing)
+            }
             schemeTask.didFinish()
         }
     }
@@ -345,6 +345,80 @@ final class NetProxy {
             }
         }
         return "network error: \(nsError.domain):\(nsError.code)"
+    }
+}
+
+/// Byte-level streaming secret redactor immune to arbitrary callback and UTF-8 scalar splits.
+/// Holds only the longest trailing suffix matching a proper prefix of `secretBytes`, so normal SSE chunks stream
+/// immediately.
+nonisolated struct SecretStreamRedactor: Sendable {
+    private static let replacement = Array("[REDACTED]".utf8)
+    private let secretBytes: [UInt8]
+    private var tail: [UInt8] = []
+
+    init(secret: String) {
+        secretBytes = Array(secret.utf8)
+    }
+
+    mutating func process(_ chunk: Data) -> Data {
+        guard !secretBytes.isEmpty, !chunk.isEmpty else { return chunk }
+        var combined = tail
+        combined.append(contentsOf: chunk)
+        tail.removeAll(keepingCapacity: true)
+
+        var output: [UInt8] = []
+        output.reserveCapacity(combined.count)
+        let needleCount = secretBytes.count
+        var index = 0
+        while index + needleCount <= combined.count {
+            if Self.matches(combined, at: index, needle: secretBytes) {
+                output.append(contentsOf: Self.replacement)
+                index += needleCount
+            } else {
+                output.append(combined[index])
+                index += 1
+            }
+        }
+
+        let remainingCount = combined.count - index
+        if remainingCount > 0 {
+            var holdStart = combined.count
+            for start in index ..< combined.count {
+                let len = combined.count - start
+                if Self.matches(combined, at: start, prefixOf: secretBytes, length: len) {
+                    holdStart = start
+                    break
+                }
+            }
+            if holdStart > index {
+                output.append(contentsOf: combined[index ..< holdStart])
+            }
+            if holdStart < combined.count {
+                tail = Array(combined[holdStart...])
+            }
+        }
+        return Data(output)
+    }
+
+    mutating func finish() -> Data {
+        guard !tail.isEmpty else { return Data() }
+        let remaining = Data(tail)
+        tail.removeAll()
+        return remaining
+    }
+
+    private static func matches(_ haystack: [UInt8], at start: Int, needle: [UInt8]) -> Bool {
+        for offset in 0 ..< needle.count where haystack[start + offset] != needle[offset] {
+            return false
+        }
+        return true
+    }
+
+    private static func matches(_ haystack: [UInt8], at start: Int, prefixOf needle: [UInt8], length: Int) -> Bool {
+        for offset in 0 ..< length where haystack[start + offset] != needle[offset] {
+            return false
+        }
+        return true
     }
 }
 

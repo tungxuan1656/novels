@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { validateBundleOutput } from "../bundle-gate.mjs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 
@@ -305,14 +306,16 @@ test("abrupt crash snapshot proves zero-write read-only reopen, non-replay on Fr
 		await rtB.closeHarness();
 	}
 
-	// Case C: Double-crash durability — if a second crash happens right after marker persist / mid-drain,
-	// the persisted interruptedTurn marker survives into the next read-only open.
+	// Case C: Double-crash durability — snapshot BEFORE graceful close inside the hook
+	// and verify the persisted interrupted-<timestamp> marker (not merely read-only projection) survives.
 	{
+		const doubleCrashSnapPath = join(workDir, "crash_after_marker.sqlite");
 		const rtC1 = new StudyEngineRuntime({
 			generation: 4,
 			openDatabase: async (_gen, mode) => openSqliteWithMode(crashForDoubleCrashPath, mode),
 			providers: providerConfig,
 			onAfterInterruptedMarkerPersisted: async () => {
+				copySqliteSnapshot(crashForDoubleCrashPath, doubleCrashSnapPath);
 				throw new Error("Simulated second crash before drain completes");
 			},
 		});
@@ -321,15 +324,237 @@ test("abrupt crash snapshot proves zero-write read-only reopen, non-replay on Fr
 
 		const rtC2 = new StudyEngineRuntime({
 			generation: 5,
-			openDatabase: async (_gen, mode) => openSqliteWithMode(crashForDoubleCrashPath, mode),
+			openDatabase: async (_gen, mode) => openSqliteWithMode(doubleCrashSnapPath, mode),
 			providers: providerConfig,
 		});
 		const reopened = await rtC2.openReadOnly();
 		const s = reopened.sessions.find((item) => item.id === session.id);
 		assert.ok(s?.interruptedTurn, "Persisted interruptedTurn marker must survive a second crash during recovery");
+		assert.ok(
+			s.interruptedTurn.requestId.startsWith("interrupted-"),
+			`Expected persisted interrupted-<ts> marker, got projected: ${s.interruptedTurn.requestId}`,
+		);
 		await rtC2.closeHarness();
 	}
+});
 
+test("fault-injected durable book deletion retains pending purge targets and purges cleanly on retry", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "abook-pi-purge-retry-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+
+	let failNextWritableOpen = false;
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => {
+			if (mode === "readWrite" && failNextWritableOpen) {
+				failNextWritableOpen = false;
+				throw new Error("Simulated SQLite purge open failure");
+			}
+			return openSqliteWithMode(dbPath, mode);
+		},
+		providers: providerConfig,
+		customFetch: async () => sseResponse("Private reply"),
+	});
+
+	const session = await runtime.createSession({
+		bookKey: "epub:fault-book",
+		importId: "imp-v1",
+		title: "Private Session",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	const res = await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "t-private-1",
+		requestId: "r-private-1",
+		capabilityToken: "c-1",
+		text: "SECRET_PRIVATE_USER_QUESTION",
+		bookKey: "epub:fault-book",
+		importId: "imp-v1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 1,
+		presetId: "qa_tutor",
+		presetPrompt: "",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	assert.equal(res.status, "done");
+
+	// Inject failure when purgeDurableConversations opens the writable DB handle.
+	failNextWritableOpen = true;
+	await assert.rejects(() => runtime.deleteSessionsForBook("epub:fault-book"), /Simulated SQLite purge open failure/);
+
+	// Verify private transcript row STILL exists in SQLite after failed purge.
+	const inspectAfterFailure = new DatabaseSync(dbPath, { readOnly: true });
+	const rowsBeforeRetry = inspectAfterFailure
+		.prepare("SELECT COUNT(*) AS cnt FROM entries WHERE conversation_id = ?")
+		.get(session.id);
+	inspectAfterFailure.close();
+	assert.ok(rowsBeforeRetry.cnt > 0, "Expected entries to remain after fault-injected failure");
+
+	// Retry deletion — must remember pending purge target and physically erase all rows.
+	const retryRes = await runtime.deleteSessionsForBook("epub:fault-book");
+	assert.equal(retryRes.deletedCount, 1);
+	assert.deepEqual(retryRes.deletedSessionIds, [session.id]);
+	await runtime.closeHarness();
+
+	const inspectAfterRetry = new DatabaseSync(dbPath, { readOnly: true });
+	for (const table of ["entries", "submissions", "tasks"]) {
+		const row = inspectAfterRetry
+			.prepare(`SELECT COUNT(*) AS cnt FROM ${table} WHERE conversation_id = ?`)
+			.get(session.id);
+		assert.equal(row.cnt, 0, `Expected 0 rows in ${table} after retryable purge`);
+	}
+	const convRow = inspectAfterRetry
+		.prepare("SELECT COUNT(*) AS cnt FROM conversations WHERE id = ?")
+		.get(session.id);
+	inspectAfterRetry.close();
+	assert.equal(convRow.cnt, 0);
+
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("early Stop after watch acquisition prevents submit admission and allows immediate next Send", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "abook-pi-early-stop-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+
+	let gateReachedResolve;
+	const gateReached = new Promise((r) => {
+		gateReachedResolve = r;
+	});
+	let releaseGateResolve;
+	const releaseGate = new Promise((r) => {
+		releaseGateResolve = r;
+	});
+
+	let fetchCount = 0;
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		customFetch: async () => {
+			fetchCount += 1;
+			return sseResponse("Clean follow-up answer");
+		},
+		onBeforeSubmitAdmission: async (turnId) => {
+			if (turnId === "turn-early-stop") {
+				gateReachedResolve();
+				await releaseGate;
+			}
+		},
+	});
+
+	const session = await runtime.createSession({
+		bookKey: "epub:early-stop",
+		importId: "imp-v1",
+		title: "Early Stop Session",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const cancelledPromise = runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-early-stop",
+		requestId: "req-early-stop",
+		capabilityToken: "cap-1",
+		text: "EARLY_STOP_MUST_NOT_PERSIST",
+		bookKey: "epub:early-stop",
+		importId: "imp-v1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 1,
+		presetId: "qa_tutor",
+		presetPrompt: "",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	await gateReached;
+	await runtime.stopTurn(session.id, "turn-early-stop");
+	releaseGateResolve();
+
+	const cancelledRes = await cancelledPromise;
+	assert.equal(cancelledRes.reason, "aborted");
+	assert.equal(fetchCount, 0, "Aborted pre-submit turn must issue zero provider calls");
+
+	const transcript = await runtime.getTranscript(session.id);
+	assert.equal(
+		transcript.items.some((item) => item.kind === "user" && item.text.includes("EARLY_STOP_MUST_NOT_PERSIST")),
+		false,
+		"Cancelled prompt must never be admitted to durable transcript",
+	);
+
+	// Immediate follow-up Send must succeed cleanly.
+	const nextRes = await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-next",
+		requestId: "req-next",
+		capabilityToken: "cap-2",
+		text: "FOLLOWUP_AFTER_EARLY_STOP",
+		bookKey: "epub:early-stop",
+		importId: "imp-v1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 1,
+		presetId: "qa_tutor",
+		presetPrompt: "",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	assert.equal(nextRes.status, "done");
+	assert.equal(nextRes.text, "Clean follow-up answer");
+	assert.equal(fetchCount, 1);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 	rmSync(sessionsModulePath, { force: true });
+});
+
+test("bundle gate rejects computed CommonJS require(specifier) and dynamic import(expr)", async () => {
+	const computedRequireBuild = await build({
+		stdin: {
+			contents: "export function load(spec) { return require(spec); }",
+			resolveDir: process.cwd(),
+		},
+		bundle: true,
+		format: "esm",
+		platform: "browser",
+		write: false,
+		metafile: true,
+		logLevel: "silent",
+	});
+	const emittedRequire = computedRequireBuild.outputFiles[0].text;
+	assert.throws(
+		() =>
+			validateBundleOutput({
+				metafile: computedRequireBuild.metafile,
+				warnings: computedRequireBuild.warnings,
+				emittedJS: emittedRequire,
+			}),
+		/Disallowed/,
+	);
+
+	const dynamicImportBuild = await build({
+		stdin: {
+			contents: "export function load(spec) { return import(spec); }",
+			resolveDir: process.cwd(),
+		},
+		bundle: true,
+		format: "esm",
+		platform: "browser",
+		write: false,
+		metafile: true,
+		logLevel: "silent",
+	});
+	const emittedImport = dynamicImportBuild.outputFiles[0].text;
+	assert.throws(
+		() =>
+			validateBundleOutput({
+				metafile: dynamicImportBuild.metafile,
+				warnings: dynamicImportBuild.warnings,
+				emittedJS: emittedImport,
+			}),
+		/Disallowed/,
+	);
 });

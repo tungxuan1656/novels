@@ -3,7 +3,7 @@ import Foundation
 import Network
 
 /// Deterministic local loopback HTTP/SSE mock OpenAI-compatible server for real `WKWebView` E2E tests.
-final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
+final class MockOpenAILoopbackServer: @unchecked Sendable {
     struct RecordedRequest: Sendable {
         let method: String
         let path: String
@@ -24,6 +24,13 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
         case hangAfterFirstChunk(String)
         case redirect(location: String)
         case errorEchoingAuth(status: Int)
+        case splitErrorEchoingAuth(status: Int)
+        case splitStreamEchoingAuth
+    }
+
+    private struct ChunkWaiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Bool, Never>
     }
 
     private static let sseHeader =
@@ -36,9 +43,9 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
     private var behaviors: [ScriptedBehavior] = []
     private var recordedRequests: [RecordedRequest] = []
     private var clientCancelledCount = 0
-    private var startSettled = false
+    private var startContinuation: CheckedContinuation<Void, Error>?
     private var firstChunkDeliveredCount = 0
-    private var firstChunkWaiters: [CheckedContinuation<Bool, Never>] = []
+    private var firstChunkWaiters: [ChunkWaiter] = []
     private var gatedChunkReleased = false
     private var pendingGatedSend: (() -> Void)?
 
@@ -66,18 +73,19 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
         return clientCancelledCount
     }
 
-    /// Latched waiter with deadline: returns immediately if a first chunk was already delivered.
+    /// Latched waiter with per-waiter deadline: returns immediately if a first chunk was already delivered.
     func waitForFirstChunkDelivered(timeoutSeconds: Double = 5.0) async -> Bool {
         if consumeFirstChunkDeliveryIfLatched() {
             return true
         }
+        let waiterId = UUID()
         return await withCheckedContinuation { continuation in
-            let alreadyDelivered = registerFirstChunkWaiter(continuation)
+            let alreadyDelivered = registerFirstChunkWaiter(id: waiterId, continuation: continuation)
             if alreadyDelivered {
                 return
             }
             queue.asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
-                self?.timeoutFirstChunkWaiters()
+                self?.timeoutFirstChunkWaiter(id: waiterId)
             }
         }
     }
@@ -97,24 +105,18 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
         let newListener = try NWListener(using: params)
         listener = newListener
 
-        resetStartSettled()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            storeStartContinuation(continuation)
             newListener.stateUpdateHandler = { [weak self, weak newListener] state in
                 guard let self else { return }
                 switch state {
                     case .ready:
-                        if self.markStartSettled() {
-                            self.port = newListener?.port?.rawValue ?? 0
-                            continuation.resume()
-                        }
+                        self.port = newListener?.port?.rawValue ?? 0
+                        self.resolveStartContinuation(with: .success(()))
                     case let .failed(error):
-                        if self.markStartSettled() {
-                            continuation.resume(throwing: error)
-                        }
+                        self.resolveStartContinuation(with: .failure(error))
                     case .cancelled:
-                        if self.markStartSettled() {
-                            continuation.resume(throwing: CancellationError())
-                        }
+                        self.resolveStartContinuation(with: .failure(CancellationError()))
                     default:
                         break
                 }
@@ -134,6 +136,8 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
         currentListener?.cancel()
 
         lock.lock()
+        let pendingStart = startContinuation
+        startContinuation = nil
         let conns = activeConnections
         activeConnections.removeAll()
         let waiters = firstChunkWaiters
@@ -141,26 +145,32 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
         pendingGatedSend = nil
         lock.unlock()
 
+        pendingStart?.resume(throwing: CancellationError())
         for waiter in waiters {
-            waiter.resume(returning: false)
+            waiter.continuation.resume(returning: false)
         }
         for conn in conns {
             conn.cancel()
         }
     }
 
-    private func resetStartSettled() {
+    private func storeStartContinuation(_ continuation: CheckedContinuation<Void, Error>) {
         lock.lock()
-        startSettled = false
+        startContinuation = continuation
         lock.unlock()
     }
 
-    private func markStartSettled() -> Bool {
+    private func resolveStartContinuation(with result: Result<Void, Error>) {
         lock.lock()
-        defer { lock.unlock() }
-        guard !startSettled else { return false }
-        startSettled = true
-        return true
+        let pending = startContinuation
+        startContinuation = nil
+        lock.unlock()
+        switch result {
+            case .success:
+                pending?.resume()
+            case let .failure(error):
+                pending?.resume(throwing: error)
+        }
     }
 
     private func consumeFirstChunkDeliveryIfLatched() -> Bool {
@@ -173,7 +183,7 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
         return false
     }
 
-    private func registerFirstChunkWaiter(_ continuation: CheckedContinuation<Bool, Never>) -> Bool {
+    private func registerFirstChunkWaiter(id: UUID, continuation: CheckedContinuation<Bool, Never>) -> Bool {
         lock.lock()
         if firstChunkDeliveredCount > 0 {
             firstChunkDeliveredCount -= 1
@@ -181,19 +191,20 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
             continuation.resume(returning: true)
             return true
         }
-        firstChunkWaiters.append(continuation)
+        firstChunkWaiters.append(ChunkWaiter(id: id, continuation: continuation))
         lock.unlock()
         return false
     }
 
-    private func timeoutFirstChunkWaiters() {
+    private func timeoutFirstChunkWaiter(id: UUID) {
         lock.lock()
-        let waiters = firstChunkWaiters
-        firstChunkWaiters.removeAll()
-        lock.unlock()
-        for waiter in waiters {
-            waiter.resume(returning: false)
+        guard let idx = firstChunkWaiters.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return
         }
+        let waiter = firstChunkWaiters.remove(at: idx)
+        lock.unlock()
+        waiter.continuation.resume(returning: false)
     }
 
     private func handleConnection(_ connection: NWConnection) {
@@ -240,6 +251,21 @@ final nonisolated class MockOpenAILoopbackServer: @unchecked Sendable {
                 let response = "HTTP/1.1 \(status) Unauthorized\r\nContent-Type: application/json\r\n"
                     + "X-Echo-Auth: \(auth)\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                 sendAndClose(Data(response.utf8), on: connection)
+            case let .splitErrorEchoingAuth(status):
+                let auth = req.headers["authorization"] ?? ""
+                let body = "{\"error\":{\"message\":\"Split key leak: \(auth) end\"}}"
+                let header = "HTTP/1.1 \(status) Unauthorized\r\nContent-Type: application/json\r\n"
+                    + "X-Echo-Auth: \(auth)\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n"
+                sendSplitBody(header: header, body: body, splitInside: auth, on: connection)
+            case .splitStreamEchoingAuth:
+                let auth = req.headers["authorization"] ?? ""
+                let body = Self.sseDataLine(
+                    delta: ["role": "assistant", "content": "Echoed: \(auth)!"],
+                    finishReason: nil
+                )
+                    + Self.sseDataLine(delta: [:], finishReason: "stop")
+                    + "data: [DONE]\n\n"
+                sendSplitBody(header: Self.sseHeader, body: body, splitInside: auth, on: connection)
             case let .streamChunks(chunks, delayMs):
                 streamSSE(chunks: chunks, delayMs: delayMs, on: connection)
             case let .gatedStream(firstChunk, secondChunk):
@@ -312,9 +338,6 @@ extension MockOpenAILoopbackServer {
                 connection.cancel()
                 return
             }
-            if index == 0 {
-                self.notifyFirstChunkDelivered()
-            }
             if delayMs > 0 {
                 self.queue.asyncAfter(deadline: .now() + .milliseconds(Int(delayMs))) {
                     self.sendNextChunk(chunks: chunks, index: index + 1, delayMs: delayMs, on: connection)
@@ -365,11 +388,31 @@ extension MockOpenAILoopbackServer {
         if !firstChunkWaiters.isEmpty {
             let waiter = firstChunkWaiters.removeFirst()
             lock.unlock()
-            waiter.resume(returning: true)
+            waiter.continuation.resume(returning: true)
             return
         }
         firstChunkDeliveredCount += 1
         lock.unlock()
+    }
+
+    private func sendSplitBody(header: String, body: String, splitInside needle: String, on connection: NWConnection) {
+        let bytes = Array(body.utf8)
+        let needleBytes = Array(needle.utf8)
+        let split: Int
+        if !needleBytes.isEmpty,
+           let range = Data(bytes).range(of: Data(needleBytes))
+        { // swiftlint:disable:this opening_brace
+            split = range.lowerBound + max(1, needleBytes.count / 2)
+        } else {
+            split = max(1, bytes.count / 2)
+        }
+        let first = Data(header.utf8) + Data(bytes[..<split])
+        let second = Data(bytes[split...])
+        connection.send(content: first, completion: .contentProcessed { [weak self] _ in
+            self?.queue.asyncAfter(deadline: .now() + .milliseconds(30)) {
+                self?.sendAndClose(second, on: connection)
+            }
+        })
     }
 
     private func sendAndClose(_ data: Data, on connection: NWConnection) {

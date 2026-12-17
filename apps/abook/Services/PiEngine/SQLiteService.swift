@@ -107,26 +107,6 @@ final class SQLiteService {
 
 private actor SQLiteEngineConnection {
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    private static let readOnlyPragmas: Set<String> = [
-        "table_info",
-        "table_list",
-        "index_list",
-        "index_info",
-        "user_version",
-        "schema_version",
-        "quick_check",
-        "integrity_check",
-        "compile_options",
-    ]
-    private static let nativeSetupPragmas: Set<String> = [
-        "journal_mode",
-        "synchronous",
-        "wal_autocheckpoint",
-        "foreign_keys",
-        "busy_timeout",
-        "page_size",
-        "cache_size",
-    ]
 
     private let authorizerState = SQLiteAuthorizerState()
     private var db: OpaquePointer?
@@ -151,40 +131,90 @@ private actor SQLiteEngineConnection {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
 
-        var handle: OpaquePointer?
-        let flags: Int32 = mode == .readOnly
-            ? (SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
-            : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX)
-        guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK, let handle else {
-            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open database"
-            sqlite3_close_v2(handle)
-            throw SQLiteServiceError.sqlite(code: SQLITE_CANTOPEN, message: message)
+        let handle: OpaquePointer
+        let usedQueryOnlyFallback: Bool
+        if mode == .readOnly {
+            (handle, usedQueryOnlyFallback) = try openReadOnlyHandle(for: url)
+        } else {
+            var rawHandle: OpaquePointer?
+            let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+            guard sqlite3_open_v2(url.path, &rawHandle, flags, nil) == SQLITE_OK, let opened = rawHandle else {
+                let message = rawHandle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open database"
+                sqlite3_close_v2(rawHandle)
+                throw SQLiteServiceError.sqlite(code: SQLITE_CANTOPEN, message: message)
+            }
+            handle = opened
+            usedQueryOnlyFallback = false
         }
 
         sqlite3_busy_timeout(handle, 5000)
+        authorizerState.isReadOnly = (mode == .readOnly)
         let contextPtr = Unmanaged.passUnretained(authorizerState).toOpaque()
-        sqlite3_set_authorizer(handle, Self.authorizerCallback, contextPtr)
+        sqlite3_set_authorizer(handle, SQLiteAuthorizerPolicy.callback, contextPtr)
 
-        if mode == .readWrite {
-            try withNativeControl {
-                for pragma in [
-                    "PRAGMA journal_mode = WAL",
-                    "PRAGMA synchronous = NORMAL",
-                    "PRAGMA wal_autocheckpoint = 1000",
-                    "PRAGMA foreign_keys = ON",
-                ] {
-                    guard sqlite3_exec(handle, pragma, nil, nil, nil) == SQLITE_OK else {
-                        let code = sqlite3_errcode(handle)
-                        let message = String(cString: sqlite3_errmsg(handle))
-                        sqlite3_close_v2(handle)
-                        throw SQLiteServiceError.sqlite(code: code, message: message)
-                    }
-                }
-            }
+        if usedQueryOnlyFallback {
+            try executeNativePragmas(["PRAGMA query_only = ON"], on: handle)
+        } else if mode == .readWrite {
+            try executeNativePragmas([
+                "PRAGMA journal_mode = WAL",
+                "PRAGMA synchronous = NORMAL",
+                "PRAGMA wal_autocheckpoint = 1000",
+                "PRAGMA foreign_keys = ON",
+            ], on: handle)
         }
         db = handle
         isReadOnlyHandle = (mode == .readOnly)
         return true
+    }
+
+    private func openReadOnlyHandle(for url: URL) throws -> (OpaquePointer, Bool) {
+        let walPath = url.path + "-wal"
+        let shmPath = url.path + "-shm"
+        let walSize = (try? FileManager.default.attributesOfItem(atPath: walPath)[.size] as? NSNumber)?.int64Value ?? 0
+        let hasLiveWAL = walSize > 0
+
+        if !hasLiveWAL {
+            // Checkpointed DB without live WAL: immutable=1 avoids SQLITE_CANTOPEN (14) AND writes zero sidecars.
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            components?.queryItems = [URLQueryItem(name: "immutable", value: "1")]
+            let uriString = components?.url?.absoluteString ?? url.absoluteString
+            var handle: OpaquePointer?
+            let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX
+            guard sqlite3_open_v2(uriString, &handle, flags, nil) == SQLITE_OK, let handle else {
+                let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open immutable database"
+                sqlite3_close_v2(handle)
+                throw SQLiteServiceError.sqlite(code: SQLITE_CANTOPEN, message: message)
+            }
+            return (handle, false)
+        }
+
+        // Live WAL exists: if -shm is present, SQLITE_OPEN_READONLY reads live WAL frames directly;
+        // if -shm is missing, SQLite needs read-write open solely to map the transient -shm index while
+        // PRAGMA query_only = ON + read-only authorizer forbid all logical SQL writes.
+        let useQueryOnlyFallback = !FileManager.default.fileExists(atPath: shmPath)
+        let flags: Int32 = useQueryOnlyFallback
+            ? (SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX)
+            : (SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK, let handle else {
+            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open WAL database"
+            sqlite3_close_v2(handle)
+            throw SQLiteServiceError.sqlite(code: SQLITE_CANTOPEN, message: message)
+        }
+        return (handle, useQueryOnlyFallback)
+    }
+
+    private func executeNativePragmas(_ pragmas: [String], on handle: OpaquePointer) throws {
+        try withNativeControl {
+            for pragma in pragmas {
+                guard sqlite3_exec(handle, pragma, nil, nil, nil) == SQLITE_OK else {
+                    let code = sqlite3_errcode(handle)
+                    let message = String(cString: sqlite3_errmsg(handle))
+                    sqlite3_close_v2(handle)
+                    throw SQLiteServiceError.sqlite(code: code, message: message)
+                }
+            }
+        }
     }
 
     func resetForNewGeneration(_ newGeneration: Int) {
@@ -452,43 +482,6 @@ private extension SQLiteEngineConnection {
 
     func sqliteError(_ db: OpaquePointer) -> SQLiteServiceError {
         .sqlite(code: sqlite3_errcode(db), message: String(cString: sqlite3_errmsg(db)))
-    }
-
-    static let authorizerCallback: @convention(c) (
-        UnsafeMutableRawPointer?,
-        Int32,
-        UnsafePointer<CChar>?,
-        UnsafePointer<CChar>?,
-        UnsafePointer<CChar>?,
-        UnsafePointer<CChar>?
-    ) -> Int32 = { userData, actionCode, arg1, arg2, _, _ in
-        let allowNative = userData.map {
-            Unmanaged<SQLiteAuthorizerState>.fromOpaque($0).takeUnretainedValue().allowNativeControl
-        } ?? false
-        switch actionCode {
-            case SQLITE_ATTACH, SQLITE_DETACH:
-                return SQLITE_DENY
-            case SQLITE_TRANSACTION, SQLITE_SAVEPOINT:
-                return allowNative ? SQLITE_OK : SQLITE_DENY
-            case SQLITE_FUNCTION:
-                // In SQLite's authorizer API, SQLITE_FUNCTION passes the function name in arg2.
-                if let arg2, String(cString: arg2).lowercased() == "load_extension" {
-                    return SQLITE_DENY
-                }
-                return SQLITE_OK
-            case SQLITE_PRAGMA:
-                guard let arg1 else { return SQLITE_DENY }
-                let pragmaName = String(cString: arg1).lowercased()
-                if readOnlyPragmas.contains(pragmaName) {
-                    return SQLITE_OK
-                }
-                if allowNative, nativeSetupPragmas.contains(pragmaName) {
-                    return SQLITE_OK
-                }
-                return SQLITE_DENY
-            default:
-                return SQLITE_OK
-        }
     }
 }
 

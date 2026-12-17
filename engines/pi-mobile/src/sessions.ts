@@ -52,13 +52,18 @@ export type TranscriptItem =
 	| { kind: "tool"; entryId: number; toolCallId: string; toolName: string; output: string; isError: boolean }
 	| { kind: "compaction"; entryId: number; summary: string; reason: string };
 
-export const StudySessionsDoc = defineDoc<{ sessions: StudySessionMeta[] }>({
+export type PendingPurgeRecord = {
+	sessionId: number;
+	bookKey: string;
+};
+
+export const StudySessionsDoc = defineDoc<{ sessions: StudySessionMeta[]; pendingPurges?: PendingPurgeRecord[] }>({
 	kind: "abook.study_sessions",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
 	fork: "initial",
-	initial: () => ({ sessions: [] }),
+	initial: () => ({ sessions: [], pendingPurges: [] }),
 	checkpointWhen: () => false,
 });
 
@@ -76,6 +81,8 @@ export type EngineRuntimeOptions = {
 	customFetch?: typeof fetch;
 	/** Optional test hook invoked right after persisting interrupted markers and before draining abort finalizers. */
 	onAfterInterruptedMarkerPersisted?: () => Promise<void>;
+	/** Optional test hook invoked after watch acquisition and immediately before submit admission. */
+	onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
 };
 
 const BG_CONTEXT: Context = BACKGROUND_CONTEXT;
@@ -85,6 +92,7 @@ export class StudyEngineRuntime {
 	private readonly openDatabase: (generation: number, mode: "readOnly" | "readWrite") => Promise<SqliteDatabase | null>;
 	private readonly recoveryDrainTimeoutMs: number;
 	private readonly onAfterInterruptedMarkerPersisted?: () => Promise<void>;
+	private readonly onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
 	private readonly nativeFetch: typeof fetch;
 	private readonly models: MutableModels;
 	private readonly registeredProviderIds = new Set<string>();
@@ -103,6 +111,7 @@ export class StudyEngineRuntime {
 		this.openDatabase = options.openDatabase;
 		this.recoveryDrainTimeoutMs = options.recoveryDrainTimeoutMs ?? 10_000;
 		this.onAfterInterruptedMarkerPersisted = options.onAfterInterruptedMarkerPersisted;
+		this.onBeforeSubmitAdmission = options.onBeforeSubmitAdmission;
 		this.nativeFetch = options.customFetch ?? createNativeFetch(() => this.activeTurn?.capability ?? null);
 		this.models = createEngineModels(this.nativeFetch);
 		if (options.providers?.length) {
@@ -320,31 +329,73 @@ export class StudyEngineRuntime {
 		await this.ensureWritableAndRecovered();
 		const harness = this.requireHarness();
 		const root = await harness.root(BG_CONTEXT);
+		let shouldPurge = false;
 		await root.commit(async (tx) => {
 			const doc = await tx.doc(StudySessionsDoc, root.id);
-			doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
+			const existing = doc.sessions.find((s) => s.id === sessionId);
+			const pending = doc.pendingPurges ?? [];
+			const alreadyPending = pending.some((p) => p.sessionId === sessionId);
+			if (existing) {
+				doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
+				if (!alreadyPending) {
+					pending.push({ sessionId: existing.id, bookKey: existing.bookKey });
+				}
+				doc.pendingPurges = pending;
+				shouldPurge = true;
+			} else if (alreadyPending) {
+				shouldPurge = true;
+			}
 		}, BG_CONTEXT);
 		this.interruptedSessionIds.delete(sessionId);
+		if (!shouldPurge) {
+			return;
+		}
 		await this.purgeDurableConversations([sessionId]);
+		await this.clearPendingPurges([sessionId]);
 	}
 
 	async deleteSessionsForBook(bookKey: string): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
 		await this.ensureWritableAndRecovered();
 		const harness = this.requireHarness();
 		const root = await harness.root(BG_CONTEXT);
-		let deletedIds: number[] = [];
+		const targetIds = new Set<number>();
 		await root.commit(async (tx) => {
 			const doc = await tx.doc(StudySessionsDoc, root.id);
-			deletedIds = doc.sessions.filter((s) => s.bookKey === bookKey).map((s) => s.id);
+			const pending = doc.pendingPurges ?? [];
+			for (const entry of pending) {
+				if (entry.bookKey === bookKey) {
+					targetIds.add(entry.sessionId);
+				}
+			}
+			const matching = doc.sessions.filter((s) => s.bookKey === bookKey);
+			for (const session of matching) {
+				targetIds.add(session.id);
+				if (!pending.some((p) => p.sessionId === session.id)) {
+					pending.push({ sessionId: session.id, bookKey: session.bookKey });
+				}
+			}
 			doc.sessions = doc.sessions.filter((s) => s.bookKey !== bookKey);
+			doc.pendingPurges = pending;
 		}, BG_CONTEXT);
+		const deletedIds = [...targetIds];
 		for (const id of deletedIds) {
 			this.interruptedSessionIds.delete(id);
 		}
 		if (deletedIds.length > 0) {
 			await this.purgeDurableConversations(deletedIds);
+			await this.clearPendingPurges(deletedIds);
 		}
 		return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
+	}
+
+	private async clearPendingPurges(purgedIds: number[]): Promise<void> {
+		const purgedSet = new Set(purgedIds);
+		const harness = this.requireHarness();
+		const root = await harness.root(BG_CONTEXT);
+		await root.commit(async (tx) => {
+			const doc = await tx.doc(StudySessionsDoc, root.id);
+			doc.pendingPurges = (doc.pendingPurges ?? []).filter((p) => !purgedSet.has(p.sessionId));
+		}, BG_CONTEXT);
 	}
 
 	async sendTurn(params: {
@@ -415,6 +466,14 @@ export class StudyEngineRuntime {
 			};
 
 			watchHandle = await conversation.watch(BG_CONTEXT);
+			if (this.onBeforeSubmitAdmission) {
+				await this.onBeforeSubmitAdmission(params.turnId);
+			}
+			// Final synchronous cancellation check right at admission BEFORE submitting to durable storage.
+			if (this.cancelledTurnIds.has(params.turnId)) {
+				return this.emitAbortedResult(params.sessionId, params.turnId);
+			}
+
 			let lastStreamedText = "";
 			let lastStreamedThinking = "";
 			stopWatchLoop = this.pumpWatchDeltas(watchHandle, params.sessionId, params.turnId, () => ({
@@ -443,6 +502,9 @@ export class StudyEngineRuntime {
 						},
 						BG_CONTEXT,
 					);
+			if (this.cancelledTurnIds.has(params.turnId)) {
+				await conversation.abort(BG_CONTEXT).catch(() => {});
+			}
 
 			// Clear prior interrupted marker ONLY after the replacement turn is durably admitted.
 			await root.commit(async (tx) => {
@@ -521,7 +583,8 @@ export class StudyEngineRuntime {
 		if (!turnId || this.activeTurn?.capability.turnId === turnId) {
 			this.activeTurn = null;
 		}
-		if (!this.harness || this.isReadOnly) return;
+		// Never invoke conversation.abort on a read-only or unverified recovery store (it could resume the scheduler).
+		if (!this.harness || this.isReadOnly || !this.recoveryVerified) return;
 		const conversation = await this.harness.conversation(sessionId as ConversationId, BG_CONTEXT);
 		if (conversation) {
 			await conversation.abort(BG_CONTEXT);
@@ -594,9 +657,17 @@ export class StudyEngineRuntime {
 					await tx.run("DELETE FROM tasks WHERE conversation_id = ?", convId);
 					await tx.run("DELETE FROM conversations WHERE id = ?", convId);
 
-					const check = await tx.get<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM entries WHERE conversation_id = ?", convId);
-					if ((check?.cnt ?? 0) !== 0) {
-						throw new Error(`Durable purge verification failed for session ${convId}`);
+					const tables = [
+						{ table: "entries", sql: "SELECT COUNT(*) AS cnt FROM entries WHERE conversation_id = ?" },
+						{ table: "submissions", sql: "SELECT COUNT(*) AS cnt FROM submissions WHERE conversation_id = ?" },
+						{ table: "tasks", sql: "SELECT COUNT(*) AS cnt FROM tasks WHERE conversation_id = ?" },
+						{ table: "conversations", sql: "SELECT COUNT(*) AS cnt FROM conversations WHERE id = ?" },
+					];
+					for (const { table, sql } of tables) {
+						const check = await tx.get<{ cnt: number }>(sql, convId);
+						if ((check?.cnt ?? 0) !== 0) {
+							throw new Error(`Durable purge verification failed (${table}) for session ${convId}`);
+						}
 					}
 				}
 			});

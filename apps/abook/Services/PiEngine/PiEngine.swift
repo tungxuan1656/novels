@@ -69,11 +69,15 @@ final class PiEngine: NSObject {
     var generation: Int = 0
     var isOpened = false
     var activeTurnId: String?
+    var activeEventTurnId: String?
     var activeSessionId: Int?
+    var turnQuiesceWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     var stoppingTurnTask: Task<Void, Never>?
     var bootTask: Task<PiOpenSnapshot, Error>?
     var recoveryTask: Task<PiOpenSnapshot, Error>?
+    var activeRecoveryToken: UUID?
     var readyContinuation: CheckedContinuation<Void, Error>?
+    var readyGeneration: Int?
     var readyTimeoutTask: Task<Void, Never>?
     var currentProviders: [AIProviderConfig] = []
 
@@ -228,6 +232,7 @@ final class PiEngine: NSObject {
         )
 
         activeTurnId = turnId
+        activeEventTurnId = turnId
         activeSessionId = sessionId
         defer {
             if activeTurnId == turnId {
@@ -235,6 +240,10 @@ final class PiEngine: NSObject {
                 activeSessionId = nil
                 disarmAllServices()
             }
+            if activeEventTurnId == turnId {
+                activeEventTurnId = nil
+            }
+            notifyTurnQuiesced(turnId)
         }
 
         try bookToolService.arm(capability: capability, context: context)
@@ -269,6 +278,8 @@ final class PiEngine: NSObject {
 
     func stopActiveTurn(sessionId: Int) async {
         let stoppedTurnId = activeTurnId
+        // Immediately invalidate stream events and cancel outbound transport so no late deltas reach the UI.
+        activeEventTurnId = nil
         disarmAllServices()
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -279,14 +290,39 @@ final class PiEngine: NSObject {
                 }
                 _ = try? await self.sendCommand("session.stop", params: params)
             }
-            if self.activeTurnId == stoppedTurnId {
-                self.activeTurnId = nil
-                self.activeSessionId = nil
+            if let stoppedTurnId {
+                await self.waitForTurnToQuiesce(stoppedTurnId)
             }
         }
         stoppingTurnTask = task
         await task.value
         stoppingTurnTask = nil
+    }
+
+    func waitForTurnToQuiesce(_ turnId: String) async {
+        guard activeTurnId == turnId else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            if activeTurnId != turnId {
+                continuation.resume()
+            } else {
+                turnQuiesceWaiters[turnId, default: []].append(continuation)
+            }
+        }
+    }
+
+    func notifyTurnQuiesced(_ turnId: String) {
+        let waiters = turnQuiesceWaiters.removeValue(forKey: turnId) ?? []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    func releaseAllTurnWaiters() {
+        let all = turnQuiesceWaiters.values.flatMap { $0 }
+        turnQuiesceWaiters.removeAll()
+        for waiter in all {
+            waiter.resume()
+        }
     }
 
     func invalidateActiveTurnForBookChange(bookKey: String? = nil) async {
@@ -300,10 +336,13 @@ final class PiEngine: NSObject {
         bootTask = nil
         recoveryTask?.cancel()
         recoveryTask = nil
+        activeRecoveryToken = nil
         stoppingTurnTask?.cancel()
         stoppingTurnTask = nil
         activeTurnId = nil
+        activeEventTurnId = nil
         activeSessionId = nil
+        releaseAllTurnWaiters()
         isOpened = false
         disarmAllServices()
         netProxy.invalidate()

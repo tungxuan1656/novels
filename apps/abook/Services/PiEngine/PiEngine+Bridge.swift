@@ -76,7 +76,7 @@ extension PiEngine {
         view.navigationDelegate = self
         webView = view
 
-        try await waitForWebViewReady(view: view, timeoutSeconds: 15)
+        try await waitForWebViewReady(view: view, expectedGeneration: targetGeneration, timeoutSeconds: 15)
 
         let openRaw = try await sendCommand("open", params: [
             "generation": targetGeneration,
@@ -89,30 +89,37 @@ extension PiEngine {
         return PiOpenSnapshot(sessions: sessions, interruptedIds: interruptedIds)
     }
 
-    private func waitForWebViewReady(view: WKWebView, timeoutSeconds: UInt64) async throws {
+    private func waitForWebViewReady(
+        view: WKWebView,
+        expectedGeneration: Int,
+        timeoutSeconds: UInt64
+    ) async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 readyContinuation = continuation
+                readyGeneration = expectedGeneration
                 readyTimeoutTask?.cancel()
                 readyTimeoutTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(timeoutSeconds))
-                    guard let self, let pending = self.readyContinuation else { return }
-                    self.readyContinuation = nil
-                    pending.resume(throwing: PiEngineError.bootTimedOut)
+                    self?.failReadyIfPending(PiEngineError.bootTimedOut, forGeneration: expectedGeneration)
                 }
                 let indexURL = URL(string: "\(EngineSchemeHandler.scheme)://\(EngineSchemeHandler.host)/index.html")!
                 view.load(URLRequest(url: indexURL))
             }
         } onCancel: {
             Task { @MainActor [weak self] in
-                self?.failReadyIfPending(CancellationError())
+                self?.failReadyIfPending(CancellationError(), forGeneration: expectedGeneration)
             }
         }
     }
 
-    func failReadyIfPending(_ error: Error) {
+    func failReadyIfPending(_ error: Error, forGeneration expectedGeneration: Int? = nil) {
+        if let expectedGeneration, readyGeneration != expectedGeneration {
+            return
+        }
         readyTimeoutTask?.cancel()
         readyTimeoutTask = nil
+        readyGeneration = nil
         if let continuation = readyContinuation {
             readyContinuation = nil
             continuation.resume(throwing: error)
@@ -199,6 +206,7 @@ extension PiEngine {
         if type == "ready" {
             readyTimeoutTask?.cancel()
             readyTimeoutTask = nil
+            readyGeneration = nil
             if let continuation = readyContinuation {
                 readyContinuation = nil
                 continuation.resume()
@@ -211,7 +219,7 @@ extension PiEngine {
         guard let eventGeneration = dict["generation"] as? Int,
               eventGeneration == generation,
               let turnId = dict["turnId"] as? String,
-              turnId == activeTurnId,
+              turnId == activeEventTurnId,
               let sessionId = dict["sessionId"] as? Int
         else { return }
 
@@ -240,18 +248,34 @@ extension PiEngine {
     func beginWebContentTerminationRecovery() -> Task<PiOpenSnapshot, Error> {
         logger.error("pi-mobile WebContent process terminated; recovering read-only without replaying turns")
         activeTurnId = nil
+        activeEventTurnId = nil
         activeSessionId = nil
+        releaseAllTurnWaiters()
         isOpened = false
         disarmAllServices()
         teardownWebView()
 
+        let token = UUID()
+        activeRecoveryToken = token
         let providers = currentProviders
         let task = Task { @MainActor [weak self] () throws -> PiOpenSnapshot in
             guard let self else { throw PiEngineError.notStarted }
-            let snapshot = try await self.bootFreshGeneration(providers: providers)
-            self.recoveryTask = nil
-            self.onContentProcessTerminated?(snapshot)
-            return snapshot
+            do {
+                let snapshot = try await self.bootFreshGeneration(providers: providers)
+                if self.activeRecoveryToken == token {
+                    self.recoveryTask = nil
+                }
+                self.onContentProcessTerminated?(snapshot)
+                return snapshot
+            } catch {
+                if self.activeRecoveryToken == token {
+                    self.recoveryTask = nil
+                }
+                self.isOpened = false
+                self.teardownWebView()
+                self.onContentProcessTerminated?(nil)
+                throw error
+            }
         }
         recoveryTask = task
         return task

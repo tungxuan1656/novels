@@ -291,10 +291,34 @@ final class PiEngineWebViewE2ETests: XCTestCase {
 }
 
 extension PiEngineWebViewE2ETests {
-    func testRealWebViewTerminationDelegateRecoversReadOnlyAndProvesNonReplayOnFreshSendAndRetry() async throws {
-        let fixture = try await makeTestFixture()
-        server.enqueue(.hangAfterFirstChunk("Đoạn dở dang trước khi WebContent terminate"))
+    private func simulateMidStreamTermination(
+        fixture: E2EFixture,
+        session: StudySessionSummary,
+        prompt: String,
+        partialText: String
+    ) async -> PiOpenSnapshot? {
+        server.enqueue(.hangAfterFirstChunk(partialText))
+        let dyingTurn = Task {
+            try await fixture.engine.sendTurn(
+                sessionId: session.id,
+                context: fixture.context,
+                text: prompt,
+                presetId: .qaTutor,
+                presetPrompt: "",
+                model: fixture.model,
+                provider: fixture.provider
+            )
+        }
+        let delivered = await server.waitForFirstChunkDelivered()
+        XCTAssertTrue(delivered)
+        // Delegate simulation: invokes production WKNavigationDelegate.webViewWebContentProcessDidTerminate.
+        let reopened = await fixture.engine.triggerWebContentProcessTerminationForTesting()
+        _ = try? await dyingTurn.value
+        return reopened
+    }
 
+    func testRealWebViewTerminationDelegateSimulationRecoversReadOnlyAndProvesNonReplay() async throws {
+        let fixture = try await makeTestFixture()
         let session = try await fixture.engine.createSession(
             context: fixture.context,
             title: "Phiên Recovery",
@@ -302,32 +326,14 @@ extension PiEngineWebViewE2ETests {
             model: fixture.model
         )
 
-        let dyingTurn = Task {
-            try await fixture.engine.sendTurn(
-                sessionId: session.id,
-                context: fixture.context,
-                text: "OLD_REQUEST_MUST_NEVER_REPLAY",
-                presetId: .qaTutor,
-                presetPrompt: "",
-                model: fixture.model,
-                provider: fixture.provider
-            )
-        }
-
-        let delivered = await server.waitForFirstChunkDelivered()
-        XCTAssertTrue(delivered)
-        XCTAssertEqual(server.requests().count, 1)
-
-        // Invoke the exact production WKNavigationDelegate.webViewWebContentProcessDidTerminate callback
-        let reopened = await fixture.engine.triggerWebContentProcessTerminationForTesting()
-        _ = try? await dyingTurn.value
-
-        XCTAssertTrue(reopened?.interruptedIds.contains(session.id) == true)
-        XCTAssertEqual(
-            server.requests().count,
-            1,
-            "Production termination recovery MUST NOT issue any provider request"
+        let reopened = await simulateMidStreamTermination(
+            fixture: fixture,
+            session: session,
+            prompt: "OLD_REQUEST_MUST_NEVER_REPLAY",
+            partialText: "Đoạn dở dang trước khi simulate termination"
         )
+        XCTAssertTrue(reopened?.interruptedIds.contains(session.id) == true)
+        XCTAssertEqual(server.requests().count, 1, "Termination recovery MUST NOT issue any provider request")
 
         // 1) Explicit Retry (continueInterrupted: true) sends ONLY 1 request
         server.enqueue(.streamChunks(["Trả lời sau Retry."], delayMs: 0))
@@ -345,8 +351,17 @@ extension PiEngineWebViewE2ETests {
         XCTAssertEqual(retryResult.text, "Trả lời sau Retry.")
         XCTAssertEqual(server.requests().count, 2)
 
-        // 2) Fresh Send after recovery works cleanly and dispatches only its own request
-        server.enqueue(.streamChunks(["Câu trả lời mới."], delayMs: 0))
+        // 2) Second simulated termination -> immediate Fresh Send (without prior Retry) sends ONLY its own request
+        let reopened2 = await simulateMidStreamTermination(
+            fixture: fixture,
+            session: session,
+            prompt: "SECOND_INTERRUPTED_PROMPT",
+            partialText: "Đoạn dở dang lần 2"
+        )
+        XCTAssertTrue(reopened2?.interruptedIds.contains(session.id) == true)
+        XCTAssertEqual(server.requests().count, 3)
+
+        server.enqueue(.streamChunks(["Câu trả lời Fresh Send mới."], delayMs: 0))
         let freshResult = try await fixture.engine.sendTurn(
             sessionId: session.id,
             context: fixture.context,
@@ -357,12 +372,12 @@ extension PiEngineWebViewE2ETests {
             provider: fixture.provider
         )
         XCTAssertEqual(freshResult.status, "done")
-        XCTAssertEqual(freshResult.text, "Câu trả lời mới.")
-        XCTAssertEqual(server.requests().count, 3)
-        XCTAssertTrue(server.requests()[2].body.contains("FRESH_FOLLOWUP_PROMPT"))
+        XCTAssertEqual(freshResult.text, "Câu trả lời Fresh Send mới.")
+        XCTAssertEqual(server.requests().count, 4)
+        XCTAssertTrue(server.requests()[3].body.contains("FRESH_FOLLOWUP_PROMPT"))
     }
 
-    func testRealWebViewRedirectBlockedAndReflectedErrorSecretRedacted() async throws {
+    func testRealWebViewRedirectBlockedAndSplitReflectedSecretRedactedAcrossErrorAndStream() async throws {
         try await redirectTargetServer.start()
         let fixture = try await makeTestFixture()
         let session = try await fixture.engine.createSession(
@@ -386,19 +401,81 @@ extension PiEngineWebViewE2ETests {
         XCTAssertNotEqual(redirectRes.status, "done")
         XCTAssertTrue(redirectTargetServer.requests().isEmpty)
 
-        // 2) Upstream 401 reflecting Authorization header must be redacted before reaching JS/error text
-        server.enqueue(.errorEchoingAuth(status: 401))
+        // 2) Upstream 401 reflecting Authorization header SPLIT across TCP chunks must produce a non-empty redacted
+        // error
+        server.enqueue(.splitErrorEchoingAuth(status: 401))
         let errRes = try await fixture.engine.sendTurn(
             sessionId: session.id,
             context: fixture.context,
-            text: "Kiểm tra 401",
+            text: "Kiểm tra 401 split",
             presetId: .qaTutor,
             presetPrompt: "",
             model: fixture.model,
             provider: fixture.provider
         )
         XCTAssertNotEqual(errRes.status, "done")
-        XCTAssertFalse((errRes.error ?? "").contains(Self.testSecret), "Reflected secret must be redacted in JS error")
+        let errorText = try XCTUnwrap(errRes.error)
+        XCTAssertFalse(errorText.isEmpty, "Expected non-empty error detail for 401")
+        XCTAssertFalse(errorText.contains(Self.testSecret), "Split reflected secret must be redacted in JS error")
+
+        // 3) Upstream 200 SSE stream reflecting Authorization header SPLIT across TCP chunks must be redacted before
+        // JS/SQLite
+        server.enqueue(.splitStreamEchoingAuth)
+        let streamRes = try await fixture.engine.sendTurn(
+            sessionId: session.id,
+            context: fixture.context,
+            text: "Kiểm tra 200 stream split",
+            presetId: .qaTutor,
+            presetPrompt: "",
+            model: fixture.model,
+            provider: fixture.provider
+        )
+        XCTAssertEqual(streamRes.status, "done")
+        XCTAssertTrue(streamRes.text.contains("[REDACTED]"), "Expected [REDACTED] in reply, got: \(streamRes.text)")
+        XCTAssertFalse(streamRes.text.contains(Self.testSecret), "Reflected secret must never appear in reply text")
+
+        let secretBytes = Data(Self.testSecret.utf8)
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: sessionsDir,
+            includingPropertiesForKeys: nil
+        )) ?? []
+        for file in files {
+            if let data = try? Data(contentsOf: file) {
+                XCTAssertNil(data.range(of: secretBytes), "Secret bytes leaked into \(file.lastPathComponent)")
+            }
+        }
+    }
+
+    func testFailedWebContentRecoveryClearsTaskAndAllowsSubsequentStart() async throws {
+        guard let sourceBundle = PiEngine.defaultBundleDirectory() else {
+            XCTFail("Missing pi-mobile bundle")
+            return
+        }
+        let mutableBundle = tempDir.appendingPathComponent("mutable-bundle", isDirectory: true)
+        try FileManager.default.copyItem(at: sourceBundle, to: mutableBundle)
+
+        let engine = PiEngine(bundleDirectory: mutableBundle, sessionsDirectory: sessionsDir)
+        self.engine = engine
+        var terminationCallbacks: [Bool] = []
+        engine.onContentProcessTerminated = { snapshot in
+            terminationCallbacks.append(snapshot != nil)
+        }
+
+        _ = try await engine.startIfNeeded(providers: [])
+
+        // Sabotage bundle so recovery fails
+        let engineJS = mutableBundle.appendingPathComponent("engine.js")
+        let savedJS = try Data(contentsOf: engineJS)
+        try FileManager.default.removeItem(at: engineJS)
+
+        let failedSnapshot = await engine.triggerWebContentProcessTerminationForTesting()
+        XCTAssertNil(failedSnapshot)
+        XCTAssertEqual(terminationCallbacks, [false], "Host must be notified when termination recovery fails")
+
+        // Restore bundle — next startIfNeeded MUST succeed rather than replaying a cached failed recoveryTask
+        try savedJS.write(to: engineJS)
+        let recovered = try await engine.startIfNeeded(providers: [])
+        XCTAssertEqual(recovered.sessions.count, 0)
     }
 }
 

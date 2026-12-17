@@ -51,19 +51,17 @@ final class StudyToolService {
 
     func deleteQuizzes(forSessionIds sessionIds: Set<Int>) throws {
         guard !sessionIds.isEmpty else { return }
-        let before = records.count
-        records = records.filter { !sessionIds.contains($0.value.sessionId) }
-        if records.count != before {
-            try persistToDisk()
-        }
+        let updated = records.filter { !sessionIds.contains($0.value.sessionId) }
+        guard updated.count != records.count else { return }
+        try persistToDisk(updated)
+        records = updated
     }
 
     func deleteQuizzes(forBookKey bookKey: String) throws {
-        let before = records.count
-        records = records.filter { $0.value.bookKey != bookKey }
-        if records.count != before {
-            try persistToDisk()
-        }
+        let updated = records.filter { $0.value.bookKey != bookKey }
+        guard updated.count != records.count else { return }
+        try persistToDisk(updated)
+        records = updated
     }
 
     func handle(method: String, params: [String: Any]) throws -> [String: Any] {
@@ -115,13 +113,14 @@ final class StudyToolService {
             return ["presented": false, "count": 0, "error": "conflicting_quiz_id"]
         }
 
-        records[key] = presentation
+        var updated = records
+        updated[key] = presentation
         do {
-            try persistToDisk()
+            try persistToDisk(updated)
         } catch {
-            records.removeValue(forKey: key)
             return ["presented": false, "count": 0, "error": "persistence_failed"]
         }
+        records = updated
         return ["presented": true, "count": parsed.count, "duplicate": false]
     }
 
@@ -164,10 +163,10 @@ final class StudyToolService {
         records = decoded
     }
 
-    private func persistToDisk() throws {
+    private func persistToDisk(_ snapshot: [String: StudyQuizPresentation]) throws {
         let dir = storeURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let data = try JSONEncoder().encode(records)
+        let data = try JSONEncoder().encode(snapshot)
         try data.write(to: storeURL, options: .atomic)
     }
 

@@ -1,6 +1,7 @@
 // swiftlint:disable trailing_comma
 @testable import abook
 import Foundation
+import SQLite3
 import XCTest
 
 @MainActor
@@ -99,6 +100,8 @@ extension PiEngineCoreServicesTests {
             "BEGIN IMMEDIATE",
             "SAVEPOINT sp1",
             "SELECT load_extension('evil')",
+            "PRAGMA user_version = 42",
+            "PRAGMA schema_version = 9",
         ] {
             do {
                 _ = try await service.handle(method: "exec", params: ["generation": generation, "sql": forbiddenSQL])
@@ -336,9 +339,125 @@ extension PiEngineCoreServicesTests {
         XCTAssertEqual(conflict["presented"] as? Bool, false)
         XCTAssertEqual(conflict["error"] as? String, "conflicting_quiz_id")
 
-        // Cleanup by bookKey removes quizzes cleanly even if session metadata is already gone
+        // Cleanup by bookKey preserves in-memory state if atomic disk write fails, then succeeds on retry.
+        let storeURL = sessionsDir.appendingPathComponent("presented_quizzes.json")
+        let backupData = try Data(contentsOf: storeURL)
+        try FileManager.default.removeItem(at: storeURL)
+        try FileManager.default.createDirectory(at: storeURL, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try service2.deleteQuizzes(forBookKey: "pdf:sample"))
+        XCTAssertEqual(
+            service2.quizzes(forSessionId: 42).count,
+            1,
+            "Failed quiz deletion MUST NOT discard in-memory records before disk write succeeds"
+        )
+        try FileManager.default.removeItem(at: storeURL)
+        try backupData.write(to: storeURL)
+
         try service2.deleteQuizzes(forBookKey: "pdf:sample")
         XCTAssertTrue(service2.quizzes(forSessionId: 42).isEmpty)
+        let reloadedAfterDelete = StudyToolService(sessionsDirectory: sessionsDir)
+        XCTAssertTrue(reloadedAfterDelete.quizzes(forSessionId: 42).isEmpty)
+    }
+
+    private func seedNotesDB(at dbURL: URL, bodies: [String]) async throws -> SQLiteService {
+        let service = SQLiteService(databaseURL: dbURL)
+        await service.resetForNewGeneration(1)
+        _ = try await service.handle(method: "open", params: ["generation": 1, "mode": "readWrite"])
+        let ver = try await service.handle(method: "all", params: ["generation": 1, "sql": "PRAGMA user_version"])
+        XCTAssertEqual((ver as? [[String: Any]])?.count, 1)
+        _ = try await service.handle(
+            method: "exec",
+            params: ["generation": 1, "sql": "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)"]
+        )
+        for body in bodies {
+            _ = try await service.handle(
+                method: "run",
+                params: ["generation": 1, "sql": "INSERT INTO notes (body) VALUES (?)", "params": [body]]
+            )
+        }
+        return service
+    }
+
+    func testSQLiteServiceReadOnlyWALReopenCheckpointed() async throws {
+        let srcURL = sessionsDir.appendingPathComponent("wal_src.sqlite")
+        let srcService = try await seedNotesDB(at: srcURL, bodies: ["checkpointed"])
+        await srcService.close()
+
+        // Explicitly checkpoint WAL into main DB file, then copy ONLY main DB (zero sidecars)
+        var rawDB: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(srcURL.path, &rawDB, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_wal_checkpoint_v2(rawDB, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil), SQLITE_OK)
+        sqlite3_close_v2(rawDB)
+
+        let dbURL = sessionsDir.appendingPathComponent("wal_checkpointed_only.sqlite")
+        try FileManager.default.copyItem(at: srcURL, to: dbURL)
+        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
+        let shmURL = URL(fileURLWithPath: dbURL.path + "-shm")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: walURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shmURL.path))
+        let bytesBefore = try Data(contentsOf: dbURL)
+
+        let service = SQLiteService(databaseURL: dbURL)
+        await service.resetForNewGeneration(2)
+        let opened = try await service.handle(method: "open", params: ["generation": 2, "mode": "readOnly"])
+        XCTAssertEqual((opened as? [String: Any])?["exists"] as? Bool, true)
+        let rows = try await service.handle(method: "all", params: ["generation": 2, "sql": "SELECT body FROM notes"])
+        XCTAssertEqual((rows as? [[String: Any]])?.first?["body"] as? String, "checkpointed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: walURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shmURL.path))
+        XCTAssertEqual(try Data(contentsOf: dbURL), bytesBefore)
+        await service.close()
+    }
+
+    func testSQLiteServiceReadOnlyLiveWALFallbackReadsLiveRowsAndDeniesWrites() async throws {
+        let dbURL = sessionsDir.appendingPathComponent("wal_live_src.sqlite")
+        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
+        let service = try await seedNotesDB(at: dbURL, bodies: ["checkpointed", "live-wal-row"])
+        let snapDB = sessionsDir.appendingPathComponent("wal_live_snap.sqlite")
+        try FileManager.default.copyItem(at: dbURL, to: snapDB)
+        if FileManager.default.fileExists(atPath: walURL.path) {
+            try FileManager.default.copyItem(at: walURL, to: URL(fileURLWithPath: snapDB.path + "-wal"))
+        }
+        await service.close()
+
+        let snapService = SQLiteService(databaseURL: snapDB)
+        await snapService.resetForNewGeneration(1)
+        _ = try await snapService.handle(method: "open", params: ["generation": 1, "mode": "readOnly"])
+        let rows = try await snapService.handle(
+            method: "all",
+            params: ["generation": 1, "sql": "SELECT body FROM notes ORDER BY id ASC"]
+        ) as? [[String: Any]]
+        XCTAssertEqual(rows?.count, 2)
+        XCTAssertEqual(rows?.last?["body"] as? String, "live-wal-row")
+        do {
+            _ = try await snapService.handle(
+                method: "run",
+                params: ["generation": 1, "sql": "INSERT INTO notes (body) VALUES (?)", "params": ["forbidden"]]
+            )
+            XCTFail("Read-only handle must reject SQL writes even in query_only fallback")
+        } catch {
+            // Expected authorizer / query_only rejection
+        }
+        await snapService.close()
+    }
+
+    func testSecretStreamRedactorHandlesSplitKeyAndSplitUTF8Scalars() {
+        let secret = "sk-split-secret-9999"
+        var redactor = SecretStreamRedactor(secret: secret)
+        let fullPayload = Data("Tiếng Việt trước sk-split-secret-9999 và tiếng Việt sau.".utf8)
+
+        // Split across 4 arbitrary byte offsets (including mid-UTF8 scalar and mid-secret)
+        var assembled = Data()
+        let cuts = [5, 25, 34, fullPayload.count]
+        var cursor = 0
+        for cut in cuts {
+            assembled.append(redactor.process(fullPayload[cursor ..< cut]))
+            cursor = cut
+        }
+        assembled.append(redactor.finish())
+
+        let decoded = String(bytes: assembled, encoding: .utf8)
+        XCTAssertEqual(decoded, "Tiếng Việt trước [REDACTED] và tiếng Việt sau.")
     }
 
     func testArmedProviderTransportCanonicalPathPolicyAndPromptPresetReset() throws {

@@ -1,5 +1,6 @@
-// swiftlint:disable switch_case_alignment
+// swiftlint:disable switch_case_alignment trailing_comma
 import Foundation
+import SQLite3
 
 nonisolated enum SQLiteOpenMode: Sendable {
     case readOnly
@@ -8,6 +9,77 @@ nonisolated enum SQLiteOpenMode: Sendable {
 
 final nonisolated class SQLiteAuthorizerState: @unchecked Sendable {
     var allowNativeControl = false
+    var isReadOnly = false
+}
+
+nonisolated enum SQLiteAuthorizerPolicy {
+    private static let inspectionPragmas: Set<String> = [
+        "table_info",
+        "table_list",
+        "index_list",
+        "index_info",
+    ]
+    private static let scalarReadOnlyPragmas: Set<String> = [
+        "user_version",
+        "schema_version",
+        "quick_check",
+        "integrity_check",
+        "compile_options",
+        "query_only",
+    ]
+    private static let nativeSetupPragmas: Set<String> = [
+        "journal_mode",
+        "synchronous",
+        "wal_autocheckpoint",
+        "foreign_keys",
+        "busy_timeout",
+        "page_size",
+        "cache_size",
+        "query_only",
+    ]
+
+    static let callback: @convention(c) (
+        UnsafeMutableRawPointer?,
+        Int32,
+        UnsafePointer<CChar>?,
+        UnsafePointer<CChar>?,
+        UnsafePointer<CChar>?,
+        UnsafePointer<CChar>?
+    ) -> Int32 = { userData, actionCode, arg1, arg2, _, _ in
+        let state = userData.map {
+            Unmanaged<SQLiteAuthorizerState>.fromOpaque($0).takeUnretainedValue()
+        }
+        let allowNative = state?.allowNativeControl ?? false
+        let readOnly = state?.isReadOnly ?? false
+        switch actionCode {
+            case SQLITE_ATTACH, SQLITE_DETACH:
+                return SQLITE_DENY
+            case SQLITE_TRANSACTION, SQLITE_SAVEPOINT:
+                return allowNative ? SQLITE_OK : SQLITE_DENY
+            case SQLITE_FUNCTION:
+                if let arg2, String(cString: arg2).lowercased() == "load_extension" {
+                    return SQLITE_DENY
+                }
+                return SQLITE_OK
+            case SQLITE_PRAGMA:
+                guard let arg1 else { return SQLITE_DENY }
+                let pragmaName = String(cString: arg1).lowercased()
+                if inspectionPragmas.contains(pragmaName) {
+                    return SQLITE_OK
+                }
+                if scalarReadOnlyPragmas.contains(pragmaName), arg2 == nil {
+                    return SQLITE_OK
+                }
+                if allowNative, nativeSetupPragmas.contains(pragmaName) {
+                    return SQLITE_OK
+                }
+                return SQLITE_DENY
+            case SQLITE_SELECT, SQLITE_READ:
+                return SQLITE_OK
+            default:
+                return (readOnly && !allowNative) ? SQLITE_DENY : SQLITE_OK
+        }
+    }
 }
 
 nonisolated enum SQLiteServiceError: LocalizedError, Equatable {
@@ -85,4 +157,4 @@ nonisolated enum SQLiteWireValue: Sendable {
     }
 }
 
-// swiftlint:enable switch_case_alignment
+// swiftlint:enable switch_case_alignment trailing_comma
