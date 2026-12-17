@@ -2,7 +2,7 @@
 
 > Architecture and bridge contract between Swift `PiEngineKit` (`apps/abook`) and the static JavaScript bundle (`engines/pi-mobile`). Adapted selectively from MIT-licensed `Reindeer-AI/pi-ios` (pinned baseline commit `5cc3b7f2a12d5e8daa14cc6e27f0f22e638526fe`), stripping shell/Python/llama.cpp and dynamic extensions. Decision → [pi-mobile-engine ADR](../decisions/pi-mobile-engine.md). Behavior → [ai-study-agent.md](../product/ai-study-agent.md).
 
-> **Verification status:** Phase 3a static bridge & recovery barrier verified on iOS Simulator (real hidden `WKWebView` E2E against local loopback mock server + Node `pi-durable` recovery test) and built on iPhone, iPad, and unsigned macOS. Real-device live cloud + LAN Ollama/vLLM smoke test remains a Phase 3b release gate.
+> **Verification status:** Static `pi-mobile` bridge, recovery barrier, native tool services, and adaptive AI Study UI are live and verified by automated Node `pi-durable` tests, focused unit tests, and real hidden `WKWebView` E2E tests against a local loopback mock server (built on iPhone, iPad, and unsigned macOS). Live real-device cloud + LAN Ollama/vLLM, real OS WebContent kill, and signed macOS Data Protection Keychain smoke tests remain manual release gates.
 
 ## 1. Runtime Topology
 
@@ -32,7 +32,7 @@ engines/pi-mobile/dist/engine.js (static esbuild bundle, platform: browser, targ
   1. Run `cd engines/pi-mobile && npm ci && npm run build` explicitly before opening or archiving `apps/abook.xcodeproj`.
   2. `engines/pi-mobile/dist/` (`engine.js`, `index.html`) is gitignored.
   3. Xcode copies `dist/` as read-only bundle resources and **fails the build with a clear error message** if `dist/engine.js` is missing (Xcode never invokes `npm`/`node` implicitly).
-  4. Phase 3 `init.sh --app abook` checks Node/bundle prerequisites and verifies the built bundle without installing dependencies; `init.sh --app novels` never touches Node/npm.
+  4. `init.sh --app abook` checks Node/bundle prerequisites and verifies the built bundle without installing dependencies; `init.sh --app novels` never touches Node/npm.
 - **Hard exclusions (App Store Guideline 2.5.2 & minimalism):**
   - MUST NOT bundle `esbuild-wasm` or any runtime extension transpiler/loader.
   - MUST NOT bundle `Vendor/` binaries (a-Shell, dash, CPython, llama.cpp), Crabbox, GitHub tools, browser automation, or MCP client in v1.
@@ -58,15 +58,14 @@ All tools execute in Swift via `PiEngine` bridge and use the same locator/bounds
 - **Credentials:** Store API keys in Apple Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). Prefer injecting auth headers inside native `NetProxy` where pinned `pi-ai` adapters allow; if keys must pass into trusted `engine.js` RAM for a provider adapter, document that boundary and test that keys never appear in persisted config, SQLite transcripts, or logs.
 - **Fixed-path `SQLiteService`:** Implement the portable `pi-durable` `SqliteDatabase` adapter with one explicit owner, a single fixed DB path (`Application Support/abook/sessions/pi_sessions.sqlite`, no caller-selected paths), queued serialization, and **automatic rollback of any open transaction if the hidden WebView terminates or is replaced**.
 
-## 5. Lifecycle, Recovery & Phase 3 Spike
+## 5. Lifecycle, Recovery & Release Verification Gates
 
-- **Startup:** App opens Library immediately without blocking on `WKWebView` boot; `PiEngine` boots lazily on first Reader/AI Panel open.
-- **No silent paid retries on recovery:** On app relaunch or `onTermination` WebView rebuild, reopen committed session history from SQLite **read-only**, mark unfinished turns `interrupted`, and require explicit user Retry. Do NOT blindly invoke upstream `Harness.resume()` if it could reschedule an interrupted paid API call.
-- **Stale event invalidation:** Stop, engine restart, book overwrite (`importId` change), or book deletion MUST invalidate any in-flight turn ID and discard late events.
-- **Phase 3 spike gate (before building full Chat UI):**
-  1. Pin `@earendil-works/pi-ai` and `@earendil-works/pi-durable`, inspect the transitive dependency graph and Release bundle size/contents.
-  2. Smoke-test one keyless local OpenAI-compatible endpoint AND one cloud provider on both iPhone and Mac.
-  3. Verify streaming, mid-stream Stop cancellation, and WebView kill/app relaunch — explicitly proving that a fresh Send or Retry **cannot** wake an old pending paid request via upstream `submit`/`wait`.
+- **Startup:** App opens Library immediately without blocking on `WKWebView` boot; `PiEngine` boots lazily on first AI Panel open or book-delete cleanup when persisted study artifacts exist.
+- **No silent paid retries on recovery:** On app relaunch or `onTermination` WebView rebuild, reopen committed session history from SQLite **read-only** (using a disposable snapshot if a live WAL exists), mark unfinished turns `interrupted`, and require explicit user Retry. Do NOT blindly invoke upstream `Harness.resume()` if it could reschedule an interrupted paid API call.
+- **Stale event invalidation:** Stop, engine restart, book overwrite (`importId` change), or book deletion MUST invalidate any in-flight turn ID for the affected book and discard late events.
+- **Release verification gates:**
+  1. Automated (live in `./init.sh --app abook`): pinned `@earendil-works/pi-ai` and `@earendil-works/pi-durable` bundle gate (no Node built-ins / computed imports), Node `pi-durable` crash-snapshot non-replay proof (fresh Send & explicit Retry), and real hidden `WKWebView` streaming / Stop / recovery E2E against loopback mock server.
+  2. Manual signed-device gate: smoke-test one cloud provider (Keychain API key) AND one keyless local OpenAI-compatible server (Ollama/vLLM) on signed iPhone and Mac, plus real OS process kill / relaunch.
 
 ## Links
 

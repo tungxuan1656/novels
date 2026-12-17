@@ -370,3 +370,19 @@ private extension EPUBReaderViewModel {
         )
     }
 }
+
+extension EPUBReaderViewModel {
+    /// Committed reading unit for Spoiler Guard. Never advances during search peeks or before initial load commits.
+    var committedSpoilerUnit: Int {
+        if let origin = searchOrigin {
+            return origin.spineIndex
+        }
+        if isLoading || isRestoring,
+           let book,
+           let saved = progressStore.position(for: book)
+        { // swiftlint:disable:this opening_brace
+            return max(0, saved.spineIndex)
+        }
+        return max(0, spineIndex)
+    }
+}

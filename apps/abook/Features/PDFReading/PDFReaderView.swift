@@ -13,6 +13,9 @@ struct PDFReaderView: View {
     @State private var settingsStore: SettingsStore
     @State private var showThemeSheet = false
     @State private var showSearch = false
+    @State private var showAIPanel = false
+    @State private var studyViewModel: AIStudyViewModel?
+    @State private var selectedPassage: PassageSelection?
     @State private var searchSession = BookSearchSession()
 
     init(
@@ -51,19 +54,29 @@ struct PDFReaderView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            if viewModel.book != nil, let origin = viewModel.searchOrigin {
-                VStack {
+            if viewModel.book != nil, viewModel.searchOrigin != nil || selectedPassage != nil {
+                VStack(spacing: DesignTokens.spacing8) {
                     Spacer()
-                    SearchReturnBar(
-                        originLabel: origin.label,
-                        theme: theme,
-                        onReturn: { viewModel.returnToSearchOrigin() },
-                        onResults: { showSearch = true },
-                        onStay: { viewModel.confirmStayAtCurrentLocation() }
-                    )
-                    .padding(.horizontal, DesignTokens.spacing16)
-                    .padding(.bottom, DesignTokens.spacing16)
+                    if let passage = selectedPassage {
+                        AskAIPassagePill(
+                            theme: theme,
+                            onAskAI: { handleAskAI(passage: passage) },
+                            onDismiss: { selectedPassage = nil }
+                        )
+                        .padding(.horizontal, DesignTokens.spacing16)
+                    }
+                    if let origin = viewModel.searchOrigin {
+                        SearchReturnBar(
+                            originLabel: origin.label,
+                            theme: theme,
+                            onReturn: { viewModel.returnToSearchOrigin() },
+                            onResults: { showSearch = true },
+                            onStay: { viewModel.confirmStayAtCurrentLocation() }
+                        )
+                        .padding(.horizontal, DesignTokens.spacing16)
+                    }
                 }
+                .padding(.bottom, DesignTokens.spacing16)
             }
         }
         .background(theme.background)
@@ -94,6 +107,22 @@ struct PDFReaderView: View {
                     onDismiss: { showSearch = false }
                 )
             })
+            .inspector(isPresented: $showAIPanel) {
+                if let studyVM = studyViewModel {
+                    AIStudyPanelView(
+                        viewModel: studyVM,
+                        settingsStore: settingsStore,
+                        onClose: { showAIPanel = false }
+                    )
+                    .inspectorColumnWidth(min: 300, ideal: 360, max: 460)
+                    .presentationDetents([.medium, .large])
+                }
+            }
+            .onChange(of: viewModel.book?.importId) { _, newImportId in
+                if let newImportId {
+                    studyViewModel?.updateCurrentImportId(newImportId.uuidString)
+                }
+            }
             .onAppear {
                 viewModel.loadBookIfNeeded()
                 applyPendingOutlineSelection()
@@ -107,6 +136,8 @@ struct PDFReaderView: View {
                 }
             }
             .onDisappear {
+                selectedPassage = nil
+                studyViewModel?.teardown()
                 searchSession.cancelActiveSearch()
                 viewModel.flushProgress()
             }
@@ -142,7 +173,19 @@ private extension PDFReaderView {
                 onViewportChanged: { pageIndex, verticalOffset in
                     viewModel.handleViewportChanged(pageIndex: pageIndex, verticalOffset: verticalOffset)
                 },
-                onSamplerChange: { viewModel.liveAnchorSampler = $0 }
+                onSamplerChange: { viewModel.liveAnchorSampler = $0 },
+                onSelectionChange: { pageIndex, text in
+                    guard pageIndex >= 0, !text.isEmpty, let book = viewModel.book else {
+                        selectedPassage = nil
+                        return
+                    }
+                    selectedPassage = PassageSelection(
+                        bookKey: BookFormat.pdf.bookKey(slug: book.id),
+                        importId: book.importId.uuidString,
+                        unitIndex: pageIndex,
+                        text: text
+                    )
+                }
             )
         }
     }
@@ -236,12 +279,54 @@ private extension PDFReaderView {
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("pdfAppearanceButton")
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
+
+                    ReaderIconButton(symbol: "sparkles", theme: theme) {
+                        toggleAIPanel()
+                    }
+                    .disabled(viewModel.book == nil)
+                    .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
+                    .accessibilityIdentifier("pdfAIStudyButton")
+                    .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
             .background(theme.headerBackground)
         }
+    }
+
+    func ensureStudyViewModel() -> AIStudyViewModel? {
+        if let existing = studyViewModel {
+            return existing
+        }
+        guard let book = viewModel.book else { return nil }
+        let vm = AIStudyViewModel(
+            format: .pdf,
+            slug: book.id,
+            importId: book.importId.uuidString,
+            bookTitle: book.title,
+            committedSpoilerUnitProvider: { [weak viewModel] in
+                viewModel?.committedSpoilerUnit ?? 0
+            },
+            settingsStore: settingsStore
+        )
+        studyViewModel = vm
+        return vm
+    }
+
+    func toggleAIPanel() {
+        if showAIPanel {
+            showAIPanel = false
+        } else if ensureStudyViewModel() != nil {
+            showAIPanel = true
+        }
+    }
+
+    func handleAskAI(passage: PassageSelection) {
+        selectedPassage = nil
+        guard let vm = ensureStudyViewModel() else { return }
+        vm.requestAskAI(passage: passage)
+        showAIPanel = true
     }
 
     var pdfSearchSource: BookSearchSource? {

@@ -189,7 +189,7 @@ final class PDFRepositoryTests: XCTestCase {
         XCTAssertEqual(vm.filteredItems.count, 1)
 
         vm.confirmDeletePDF(stagedPDF.book)
-        vm.deletePDFConfirmed()
+        await vm.deletePDFConfirmed()
         await vm.load(force: true)
 
         XCTAssertFalse(vm.showFormatFilter)

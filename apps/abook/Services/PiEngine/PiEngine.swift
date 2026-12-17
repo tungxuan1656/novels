@@ -71,6 +71,7 @@ final class PiEngine: NSObject {
     var activeTurnId: String?
     var activeEventTurnId: String?
     var activeSessionId: Int?
+    var activeBookKey: String?
     var turnQuiesceWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     var stoppingTurnTask: Task<Void, Never>?
     var stoppingTurnToken: UUID?
@@ -239,10 +240,12 @@ final class PiEngine: NSObject {
         activeTurnId = turnId
         activeEventTurnId = turnId
         activeSessionId = sessionId
+        activeBookKey = context.bookKey
         defer {
             if activeTurnId == turnId {
                 activeTurnId = nil
                 activeSessionId = nil
+                activeBookKey = nil
                 disarmAllServices()
             }
             if activeEventTurnId == turnId {
@@ -346,7 +349,9 @@ final class PiEngine: NSObject {
 
     func invalidateActiveTurnForBookChange(bookKey: String? = nil) async {
         guard let sessionId = activeSessionId else { return }
-        _ = bookKey
+        if let bookKey, let activeBookKey, activeBookKey != bookKey {
+            return
+        }
         await stopActiveTurn(sessionId: sessionId)
     }
 
@@ -365,6 +370,7 @@ final class PiEngine: NSObject {
         activeTurnId = nil
         activeEventTurnId = nil
         activeSessionId = nil
+        activeBookKey = nil
         releaseAllTurnWaiters()
         isOpened = false
         disarmAllServices()

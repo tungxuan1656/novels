@@ -2,7 +2,7 @@
 
 Monorepo hosting two independent offline-first Apple reading apps (no shared Swift package):
 - **`novels`** (`apps/novels`): iPhone + Mac (`iOS 26.0+` / `macOS 26.0+`, device family `1`, Vietnamese UI) — ZIP novel reader with AI rewrite/bilingual, sentence audio, prefetch, whole-book search, and private iCloud reading-progress sync.
-- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"ABook"`, `com.tungxuan.abook`): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB and native `PDFKit` study reader (live) plus embedded static `pi-mobile` AI agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`, *Target: Phase 3*).
+- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"ABook"`, `com.tungxuan.abook`): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB and native `PDFKit` study reader with embedded static `pi-mobile` AI study agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`).
 
 ## Read When Needed
 
@@ -30,7 +30,7 @@ Read the relevant app's spec or decision before changing product behavior or arc
 
 - Keep `apps/novels` and `apps/abook` completely independent: separate `.xcodeproj` files, separate `Application Support/<app>/` storage, separate Bundle IDs, and **no shared Swift package**.
 - **`novels`:** `apps/novels.xcodeproj`, scheme `novels`, unit tests in `apps/novelsTests/`. Keep one processed-chapter SQLite cache, FileManager/Codable for books, UserDefaults for settings/session. No SwiftData, Core Data, Keychain, WebKit, or third-party SwiftPM packages.
-- **`abook`:** `apps/abook.xcodeproj`, scheme `abook`, unit tests in `apps/abookTests/`, and explicit gitignored static JS bundle built from `engines/pi-mobile/` (*Target: Phase 3*). Approved SwiftPM deps: `ZIPFoundation` and `SwiftSoup` (for EPUB). Native `PDFKit` for PDF. Keychain for API keys (`UserDefaults` for non-secret settings/presets). No SwiftData, Core Data, `esbuild-wasm`, dynamic internet JS extensions, or `Vendor/` shell/Python/llama binaries.
+- **`abook`:** `apps/abook.xcodeproj`, scheme `abook`, unit tests in `apps/abookTests/`, and explicit gitignored static JS bundle built from `engines/pi-mobile/`. Approved SwiftPM deps: `ZIPFoundation` and `SwiftSoup` (for EPUB). Native `PDFKit` for PDF. Keychain for API keys (`UserDefaults` for non-secret settings/presets). No SwiftData, Core Data, `esbuild-wasm`, dynamic internet JS extensions, or `Vendor/` shell/Python/llama binaries.
 - Write docs, code, and comments in English. Vietnamese is for user-facing strings and quoted UI examples (`abook` uses `Localizable.xcstrings` for future localization).
 - Preserve unrelated changes and the tracked sample ZIP (`docs/novels/samples/van-gioi-chi-rut-thuong-he-thong.zip`). Follow [SECURITY.md](SECURITY.md) for secrets and logging.
 
@@ -66,6 +66,6 @@ Read the relevant app's spec or decision before changing product behavior or arc
 - Build/test outputs are allowed. Unit tests isolate temporary data and bypass production startup.
 - The staged-Swift pre-commit hook is a fast gate, not a substitute for full verification.
 - Update `init.sh` and affected canonical docs when check commands or workspace modules change. Keep `novels` verification free of Node/npm.
-- Disclose coverage limits: iOS 26.5 / iPadOS 26.2 simulator checks and unsigned Mac builds do not prove minimum-OS (26.0) runtime behavior, signed iCloud sync (`novels`), signed Finder/"Open With" sandboxing (`abook`), or live-network EPUB isolation (`abook`).
+- Disclose coverage limits: iOS 26.5 / iPadOS 26.2 simulator checks and unsigned Mac builds do not prove minimum-OS (26.0) runtime behavior, signed iCloud sync (`novels`), signed Finder/"Open With" sandboxing (`abook`), live-network EPUB isolation (`abook`), signed macOS Data Protection Keychain (`abook`), or live cloud/LAN Ollama-vLLM end-to-end smoke checks (`abook`).
 
 <!-- harness 2.0.0 | migrated 2026-10-12 | monorepo 2-app split 2026-12-17 -->

@@ -102,6 +102,17 @@ final class PDFReaderViewModel {
         searchOrigin != nil
     }
 
+    /// Committed reading page for Spoiler Guard. Never advances during search peeks or before initial restore commits.
+    var committedSpoilerUnit: Int {
+        if let origin = searchOrigin {
+            return origin.pageIndex
+        }
+        if isLoading || isRestoring, let initialRestoreAnchor {
+            return max(0, initialRestoreAnchor.pageIndex)
+        }
+        return max(0, currentPageIndex)
+    }
+
     init(
         bookId: String,
         repository: (any PDFBookRepository)? = nil,

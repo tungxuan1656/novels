@@ -3,7 +3,9 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @Bindable var router: Router
+    @Environment(SettingsStore.self) private var settingsStore
     @State private var viewModel: LibraryViewModel
+    @State private var showSettings = false
 
     init(router: Router, viewModel: LibraryViewModel? = nil) {
         self.router = router
@@ -24,6 +26,20 @@ struct LibraryView: View {
         #endif
             .toolbar {
                 if router.path.isEmpty {
+                    ToolbarItem(placement: .automatic) {
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Label(
+                                String(localized: "settings.title", defaultValue: "Cài đặt AI"),
+                                systemImage: "gearshape"
+                            )
+                            .labelStyle(.iconOnly)
+                        }
+                        .accessibilityLabel(String(localized: "settings.title", defaultValue: "Cài đặt AI"))
+                        .accessibilityIdentifier("librarySettingsButton")
+                    }
+
                     PrimaryToolbarItem {
                         Button {
                             viewModel.presentEPUBImporter()
@@ -60,6 +76,9 @@ struct LibraryView: View {
                     router.toast.show(EPUBError.fileNotAccessible.userMessage, type: .error)
                 }
             }
+            .sheet(isPresented: $showSettings) {
+                AISettingsView(settingsStore: settingsStore)
+            }
             .sheet(isPresented: $viewModel.showEPUBInfo) {
                 if let epub = viewModel.selectedEPUB {
                     EPUBInfoSheet(book: epub, coverURL: viewModel.coverURL(for: epub))
@@ -84,7 +103,7 @@ struct LibraryView: View {
                     Button(
                         String(localized: "common.delete", defaultValue: "Xóa"),
                         role: .destructive
-                    ) { viewModel.deleteEPUBConfirmed() }
+                    ) { Task { await viewModel.deleteEPUBConfirmed() } }
                     Button(
                         String(localized: "common.cancel", defaultValue: "Hủy"),
                         role: .cancel
@@ -115,7 +134,7 @@ struct LibraryView: View {
                     Button(
                         String(localized: "common.delete", defaultValue: "Xóa"),
                         role: .destructive
-                    ) { viewModel.deletePDFConfirmed() }
+                    ) { Task { await viewModel.deletePDFConfirmed() } }
                     Button(
                         String(localized: "common.cancel", defaultValue: "Hủy"),
                         role: .cancel

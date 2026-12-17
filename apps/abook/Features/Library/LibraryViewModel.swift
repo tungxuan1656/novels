@@ -99,6 +99,7 @@ final class LibraryViewModel {
     var isFileImporterPresented = false
     var isOverwriteAlertPresented = false
     var epubImportPhase: EPUBImportPhase = .idle
+    var isDeletingBook = false
     var epubLoadFailed = false
     var pdfLoadFailed = false
 
@@ -107,6 +108,7 @@ final class LibraryViewModel {
     let epubRepository: any EPUBBookRepository
     let pdfRepository: any PDFBookRepository
     let epubProgressStore: EPUBProgressStore
+    let sessionCleanup: any StudySessionCleanup
     private let notificationCenter: NotificationCenter
     @ObservationIgnored private var libraryChangeObserver: NSObjectProtocol?
     @ObservationIgnored nonisolated(unsafe) var pendingStagingInfo: (url: URL, format: BookFormat)?
@@ -121,12 +123,14 @@ final class LibraryViewModel {
         pdfRepository: (any PDFBookRepository)? = nil,
         epubProgressStore: EPUBProgressStore? = nil,
         toastCenter: ToastCenter? = nil,
+        sessionCleanup: (any StudySessionCleanup)? = nil,
         notificationCenter: NotificationCenter = .default
     ) {
         self.epubRepository = epubRepository ?? FileEPUBRepository()
         self.pdfRepository = pdfRepository ?? FilePDFRepository()
         self.epubProgressStore = epubProgressStore ?? .shared
         toast = toastCenter ?? ToastCenter()
+        self.sessionCleanup = sessionCleanup ?? PiEngineCoordinator.shared
         self.notificationCenter = notificationCenter
         libraryChangeObserver = notificationCenter.addObserver(
             forName: .abookLibraryDidChange,
@@ -158,11 +162,11 @@ final class LibraryViewModel {
     }
 
     var isImportBusy: Bool {
-        epubImportPhase != .idle
+        epubImportPhase != .idle || isDeletingBook
     }
 
     var isBlockingEPUBOverlay: Bool {
-        epubImportPhase == .staging || epubImportPhase == .committing
+        epubImportPhase == .staging || epubImportPhase == .committing || isDeletingBook
     }
 
     var pendingOverwrite: StagedEPUBImport? {
@@ -346,88 +350,138 @@ extension LibraryViewModel {
         showDeletePDFConfirm = pdf
     }
 
-    func deleteEPUBConfirmed() {
-        guard let epub = showDeleteEPUBConfirm else { return }
+    func deleteEPUBConfirmed() async {
+        guard let epub = showDeleteEPUBConfirm, !isDeletingBook else { return }
+        let bookKey = BookFormat.epub.bookKey(slug: epub.id)
+        guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+            toast.show(externalOpenBusyMessage, type: .info)
+            return
+        }
+        isDeletingBook = true
+        defer {
+            isDeletingBook = false
+            sessionCleanup.releaseBookMutation(bookKey: bookKey)
+        }
+
         do {
+            guard let current = try epubRepository.book(slug: epub.id), current.importId == epub.importId else {
+                throw EPUBError.destinationChanged
+            }
+            guard await purgeStudyDataBeforeBookDelete(bookKey: bookKey, logId: epub.id) else {
+                showDeleteEPUBConfirm = nil
+                return
+            }
             try epubRepository.deleteBook(slug: epub.id, expectedImportId: epub.importId)
             epubProgressStore.removePosition(bookId: epub.id, expectedImportId: epub.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .epub, bookId: epub.id)
             epubBooks.removeAll { $0.id == epub.id }
-            if !showFormatFilter {
-                filter = .all
-            }
-            toast.show(
-                String(localized: "library.delete.success", defaultValue: "Đã xóa “\(epub.title)”"),
-                type: .success
-            )
-            showDeleteEPUBConfirm = nil
-            invalidate()
-            notifyLibraryChanged()
-            Task { await load() }
+            finishBookDelete(bookKey: bookKey, title: epub.title)
+            await load()
         } catch let error as EPUBError {
-            logger.error(
-                "Failed to delete EPUB \(epub.id, privacy: .private): \(error.diagnosticCode, privacy: .public)"
-            )
-            showDeleteEPUBConfirm = nil
-            invalidate()
-            Task { await load() }
-            toast.show(error.userMessage, type: .error)
+            handleBookDeleteFailure(logId: epub.id, code: error.diagnosticCode, message: error.userMessage)
+            await load()
         } catch {
-            logger.error(
-                "Failed to delete EPUB \(epub.id, privacy: .private): \(Self.safeErrorCode(error), privacy: .public)"
+            handleBookDeleteFailure(
+                logId: epub.id,
+                code: Self.safeErrorCode(error),
+                message: String(localized: "library.delete.failed", defaultValue: "Không thể xóa sách")
             )
-            showDeleteEPUBConfirm = nil
-            invalidate()
-            Task { await load() }
-            toast.show(
-                String(localized: "library.delete.failed", defaultValue: "Không thể xóa sách"),
-                type: .error
-            )
+            await load()
         }
     }
 
-    func deletePDFConfirmed() {
-        guard let pdf = showDeletePDFConfirm else { return }
+    func deletePDFConfirmed() async {
+        guard let pdf = showDeletePDFConfirm, !isDeletingBook else { return }
+        let bookKey = BookFormat.pdf.bookKey(slug: pdf.id)
+        guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+            toast.show(externalOpenBusyMessage, type: .info)
+            return
+        }
+        isDeletingBook = true
+        defer {
+            isDeletingBook = false
+            sessionCleanup.releaseBookMutation(bookKey: bookKey)
+        }
+
         do {
+            guard let current = try pdfRepository.book(slug: pdf.id), current.importId == pdf.importId else {
+                throw PDFError.destinationChanged
+            }
+            guard await purgeStudyDataBeforeBookDelete(bookKey: bookKey, logId: pdf.id) else {
+                showDeletePDFConfirm = nil
+                return
+            }
             try pdfRepository.deleteBook(slug: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.removePDFPosition(bookId: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .pdf, bookId: pdf.id)
             pdfBooks.removeAll { $0.id == pdf.id }
-            if !showFormatFilter {
-                filter = .all
-            }
-            toast.show(
-                String(localized: "library.delete.success", defaultValue: "Đã xóa “\(pdf.title)”"),
-                type: .success
-            )
-            showDeletePDFConfirm = nil
-            invalidate()
-            notifyLibraryChanged()
-            Task { await load() }
+            finishBookDelete(bookKey: bookKey, title: pdf.title)
+            await load()
         } catch let error as PDFError {
-            logger.error(
-                "Failed to delete PDF \(pdf.id, privacy: .private): \(error.diagnosticCode, privacy: .public)"
-            )
-            showDeletePDFConfirm = nil
-            invalidate()
-            Task { await load() }
-            toast.show(error.userMessage, type: .error)
+            handleBookDeleteFailure(logId: pdf.id, code: error.diagnosticCode, message: error.userMessage)
+            await load()
         } catch {
-            logger.error(
-                "Failed to delete PDF \(pdf.id, privacy: .private): \(Self.safeErrorCode(error), privacy: .public)"
+            handleBookDeleteFailure(
+                logId: pdf.id,
+                code: Self.safeErrorCode(error),
+                message: String(localized: "library.delete.failed", defaultValue: "Không thể xóa sách")
             )
-            showDeletePDFConfirm = nil
-            invalidate()
-            Task { await load() }
-            toast.show(
-                String(localized: "library.delete.failed", defaultValue: "Không thể xóa sách"),
-                type: .error
-            )
+            await load()
         }
     }
 
-    func notifyLibraryChanged() {
-        notificationCenter.post(name: .abookLibraryDidChange, object: self)
+    private func purgeStudyDataBeforeBookDelete(bookKey: String, logId: String) async -> Bool {
+        do {
+            try await sessionCleanup.deleteAllStudyData(forBookKey: bookKey)
+            return true
+        } catch {
+            logger.error(
+                "Study cleanup failed for \(logId, privacy: .private): \(Self.safeErrorCode(error), privacy: .public)"
+            )
+            let msg = String(
+                localized: "library.delete.studyCleanupFailed",
+                defaultValue: "Không thể xóa lịch sử học tập AI của sách này. Sách chưa bị xóa, vui lòng thử lại."
+            )
+            toast.show(msg, type: .error)
+            return false
+        }
+    }
+
+    private func finishBookDelete(bookKey: String, title: String) {
+        if !showFormatFilter {
+            filter = .all
+        }
+        toast.show(String(localized: "library.delete.success", defaultValue: "Đã xóa “\(title)”"), type: .success)
+        showDeleteEPUBConfirm = nil
+        showDeletePDFConfirm = nil
+        invalidate()
+        notifyLibraryChanged(bookKey: bookKey, action: "deleted")
+    }
+
+    private func handleBookDeleteFailure(logId: String, code: String, message: String) {
+        logger.error("Failed to delete book \(logId, privacy: .private): \(code, privacy: .public)")
+        showDeleteEPUBConfirm = nil
+        showDeletePDFConfirm = nil
+        invalidate()
+        toast.show(message, type: .error)
+    }
+
+    func notifyLibraryChanged(bookKey: String? = nil, action: String? = nil, importId: String? = nil) {
+        var userInfo: [AnyHashable: Any] = [:]
+        if let bookKey {
+            userInfo["bookKey"] = bookKey
+        }
+        if let action {
+            userInfo["action"] = action
+        }
+        if let importId {
+            userInfo["importId"] = importId
+        }
+        notificationCenter.post(
+            name: .abookLibraryDidChange,
+            object: self,
+            userInfo: userInfo.isEmpty ? nil : userInfo
+        )
     }
 }
 
