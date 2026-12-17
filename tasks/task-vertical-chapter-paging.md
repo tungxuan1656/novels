@@ -31,13 +31,13 @@ Add TikTok-style vertical chapter paging on iOS for both ZIP novels (`ReaderView
 
 ## Sources
 
-- [Architecture map](../ARCHITECTURE.md) · [Navigation](../docs/design/navigation.md)
-- [Book reader spec](../docs/product/functional-specs/book-reader.md) · [EPUB reader ADR](../docs/decisions/epub-reader.md)
-- [Verification policy](../docs/decisions/verification.md)
+- [Architecture map](../ARCHITECTURE.md) · [Navigation](../docs/novels/design/navigation.md)
+- [Book reader spec](../docs/novels/product/functional-specs/book-reader.md) · [EPUB reader ADR](../docs/abook/decisions/epub-reader.md)
+- [Verification policy](../docs/novels/decisions/verification.md)
 
 ## Plan
 
-[Execution plan](../docs/plans/task-vertical-chapter-paging.md).
+[Execution plan](../docs/novels/plans/task-vertical-chapter-paging.md).
 
 ## Verification and Handoff
 

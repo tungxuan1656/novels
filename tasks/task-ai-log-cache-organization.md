@@ -19,9 +19,9 @@ Implement the approved split: an AI-processing timeline and the existing SQLite-
 
 ## Sources
 
-- [Diagnostics decision](../docs/decisions/diagnostic-log-viewer.md).
-- [Local data contract](../docs/contracts/local-data.md).
-- [Settings specification](../docs/product/functional-specs/settings-management.md).
+- [Diagnostics decision](../docs/novels/decisions/diagnostic-log-viewer.md).
+- [Local data contract](../docs/novels/contracts/local-data.md).
+- [Settings specification](../docs/novels/product/functional-specs/settings-management.md).
 - [Security](../SECURITY.md).
 
 ## Plan

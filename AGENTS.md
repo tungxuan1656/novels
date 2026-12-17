@@ -1,30 +1,38 @@
 # AGENTS.md
 
-Novels is an offline-first iPhone and Mac reader with Vietnamese UI. Books are local; iCloud syncs reading progress only.
-Support iOS 26.0+ and macOS 26.0+; iOS app Debug and Release use device family `1`.
+Monorepo hosting two independent offline-first Apple reading apps (no shared Swift package):
+- **`novels`** (`apps/novels`): iPhone + Mac (`iOS 26.0+` / `macOS 26.0+`, device family `1`, Vietnamese UI) — ZIP novel reader with AI rewrite/bilingual, sentence audio, prefetch, and private iCloud reading-progress sync. Target removes EPUB/PDF *(Observed: EPUB still lives in `apps/novels` until Phase 1 migration)*.
+- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"ABook"`, `com.tungxuan.abook`, *Target*): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB + PDF study reader with an embedded static `pi-mobile` AI agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`).
 
 ## Read When Needed
 
-- Topology, toolchain, code boundaries and flows: [ARCHITECTURE.md](ARCHITECTURE.md).
-- Product: [overview](docs/product/overview.md), [domain model](docs/product/domain-model.md), [business rules](docs/product/business-rules.md), [flows](docs/product/flows.md).
-- Terms, integrations and feature behavior: [glossary](docs/product/glossary.md), [integrations](docs/product/integrations.md), `docs/product/functional-specs/`.
-- Design: [navigation](docs/design/navigation.md), [screens](docs/design/screens.md), [design system](docs/design/design-system.md).
-- Wire and storage contracts: [contracts index](docs/contracts/index.md).
-- Decisions: [technical index](docs/decisions/index.md), [product decisions](docs/product/decisions.md), [SECURITY.md](SECURITY.md).
-- Persistence and identity: [local persistence](docs/decisions/local-persistence.md), [book identity](docs/decisions/book-identity.md), [local data](docs/contracts/local-data.md), [settings](docs/contracts/settings-schema.md).
-- Support scope and verification policy: [platform scope](docs/decisions/ios-scope.md), [reading progress sync](docs/decisions/reading-progress-sync.md), [focused unit verification](docs/decisions/verification.md).
+- Monorepo topology, current migration state, boundaries and flows: [ARCHITECTURE.md](ARCHITECTURE.md).
+- Shared security policy: [SECURITY.md](SECURITY.md).
 - Roadmap and task links: [tasks/index.md](tasks/index.md). Verification commands: `init.sh`.
 
-Read the relevant spec or decision before changing product behavior or architecture. Ask when evidence conflicts.
+### Novels (`docs/novels/`)
+
+- Product: [overview](docs/novels/product/overview.md), [domain model](docs/novels/product/domain-model.md), [business rules](docs/novels/product/business-rules.md), [flows](docs/novels/product/flows.md), [glossary](docs/novels/product/glossary.md), [integrations](docs/novels/product/integrations.md), `docs/novels/product/functional-specs/`.
+- Design: [navigation](docs/novels/design/navigation.md), [screens](docs/novels/design/screens.md), [design system](docs/novels/design/design-system.md).
+- Contracts: [contracts index](docs/novels/contracts/index.md), [local data](docs/novels/contracts/local-data.md), [settings](docs/novels/contracts/settings-schema.md), [AI service](docs/novels/contracts/ai-service.md).
+- Decisions: [technical index](docs/novels/decisions/index.md), [product decisions](docs/novels/product/decisions.md), [platform scope](docs/novels/decisions/ios-scope.md), [local persistence](docs/novels/decisions/local-persistence.md), [book identity](docs/novels/decisions/book-identity.md), [reading progress sync](docs/novels/decisions/reading-progress-sync.md), [focused unit verification](docs/novels/decisions/verification.md).
+
+### ABook (`docs/abook/`)
+
+- Product: [overview](docs/abook/product/overview.md), [domain model](docs/abook/product/domain-model.md), [library & reading](docs/abook/product/library-and-reading.md), [AI study agent](docs/abook/product/ai-study-agent.md).
+- Design: [navigation & screens](docs/abook/design/navigation-and-screens.md).
+- Contracts: [local data](docs/abook/contracts/local-data.md), [pi-mobile engine](docs/abook/contracts/pi-mobile-engine.md).
+- Decisions: [decisions index](docs/abook/decisions/index.md), [monorepo app split](docs/abook/decisions/monorepo-app-split.md), [EPUB reader](docs/abook/decisions/epub-reader.md), [PDF & platform](docs/abook/decisions/pdf-and-platform.md), [pi-mobile engine](docs/abook/decisions/pi-mobile-engine.md).
+
+Read the relevant app's spec or decision before changing product behavior or architecture. Do not load the other app's docs unless working across the split. Ask when evidence conflicts.
 
 ## Repository Boundaries
 
-- `apps/novels.xcodeproj`: shared `novels` scheme; one SwiftUI app module under `apps/novels/`.
-- `apps/novelsTests/`: focused unit tests in separate files for difficult or high-risk logic. No UI tests or blanket coverage.
-- Keep one processed-chapter SQLite cache; use FileManager/Codable for books and UserDefaults for settings/session.
-- Do not introduce SwiftData, Core Data, Keychain, or background scheduling without an approved decision.
-- Write docs, code and comments in English. Vietnamese is for user-facing strings and quoted UI examples.
-- Preserve unrelated changes and the tracked sample ZIP. Follow [SECURITY.md](SECURITY.md) for secrets and logging.
+- Keep `apps/novels` and `apps/abook` completely independent: separate `.xcodeproj` files, separate `Application Support/<app>/` storage, separate Bundle IDs, and **no shared Swift package**.
+- **`novels`:** `apps/novels.xcodeproj`, scheme `novels`, unit tests in `apps/novelsTests/`. Keep one processed-chapter SQLite cache, FileManager/Codable for books, UserDefaults for settings/session. No SwiftData, Core Data, Keychain, WebKit, or third-party SwiftPM packages (after Phase 1 EPUB migration).
+- **`abook`:** `apps/abook.xcodeproj`, scheme `abook`, unit tests in `apps/abookTests/`, and explicit gitignored static JS bundle built from `engines/pi-mobile/`. Approved SwiftPM deps: `ZIPFoundation` and `SwiftSoup` (for EPUB). Native `PDFKit` for PDF. Keychain for API keys (`UserDefaults` for non-secret settings/presets). No SwiftData, Core Data, `esbuild-wasm`, dynamic internet JS extensions, or `Vendor/` shell/Python/llama binaries.
+- Write docs, code, and comments in English. Vietnamese is for user-facing strings and quoted UI examples (`abook` uses `Localizable.xcstrings` for future localization).
+- Preserve unrelated changes and the tracked sample ZIP (`docs/novels/samples/van-gioi-chi-rut-thuong-he-thong.zip`). Follow [SECURITY.md](SECURITY.md) for secrets and logging.
 
 ## Work Scope
 
@@ -57,7 +65,7 @@ Read the relevant spec or decision before changing product behavior or architect
 - SwiftFormat and SwiftLint are required. Missing tools fail; verification never fixes source or installs dependencies.
 - Build/test outputs are allowed. Unit tests isolate temporary data and bypass production startup.
 - The staged-Swift pre-commit hook is a fast gate, not a substitute for full verification.
-- Update `init.sh` and affected canonical docs when check commands or workspace modules change.
+- Update `init.sh` (adding `--app novels|abook` once `apps/abook` exists) and affected canonical docs when check commands or workspace modules change. Keep `novels` verification free of Node/npm.
 - Disclose coverage limits: iOS 26.5 simulator checks and an unsigned Mac build do not prove minimum-OS runtime behavior or real iCloud sync.
 
-<!-- harness 2.0.0 | migrated 2026-10-12 | repository-specific rules retained -->
+<!-- harness 2.0.0 | migrated 2026-10-12 | monorepo 2-app split 2026-12-17 -->

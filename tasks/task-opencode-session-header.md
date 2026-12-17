@@ -21,8 +21,8 @@ No Settings key/UI, provider sniffing, cache-key, retry, chunking, or logging ch
 
 ## Sources
 
-- [AI service contract](../docs/contracts/ai-service.md).
-- [Architecture](../ARCHITECTURE.md); [current verification policy](../docs/decisions/verification.md).
+- [AI service contract](../docs/novels/contracts/ai-service.md).
+- [Architecture](../ARCHITECTURE.md); [current verification policy](../docs/novels/decisions/verification.md).
 - `apps/novels/Services/AIClient.swift`.
 
 ## Verification And Handoff

@@ -28,9 +28,9 @@ Non-goals: No changes to active AI generation or reader identity gates; no budge
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/product/functional-specs/chapter-prefetch.md](../docs/product/functional-specs/chapter-prefetch.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/product/flows.md](../docs/product/flows.md)
+- [docs/novels/product/functional-specs/chapter-prefetch.md](../docs/novels/product/functional-specs/chapter-prefetch.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/product/flows.md](../docs/novels/product/flows.md)
 - [apps/novels/Services/PrefetchManager.swift](../apps/novels/Services/PrefetchManager.swift)
 - [apps/novels/Features/Reading/ReaderViewModel.swift](../apps/novels/Features/Reading/ReaderViewModel.swift)
 

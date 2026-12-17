@@ -20,8 +20,8 @@ Replace global API loading text with a spinner at the tapped Nghe speaker icon. 
 
 ## Sources
 
-- [Audio contract](../docs/contracts/audio-service.md)
-- [Learning behavior](../docs/product/functional-specs/bilingual-learning.md)
+- [Audio contract](../docs/novels/contracts/audio-service.md)
+- [Learning behavior](../docs/novels/product/functional-specs/bilingual-learning.md)
 - [Security](../SECURITY.md)
 
 ## Plan

@@ -29,10 +29,10 @@ Non-goals: No changes to timeout thresholds (180s/600s), chunk size thresholds (
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/product/functional-specs/chapter-prefetch.md](../docs/product/functional-specs/chapter-prefetch.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/product/functional-specs/chapter-prefetch.md](../docs/novels/product/functional-specs/chapter-prefetch.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Services/AIClient.swift](../apps/novels/Services/AIClient.swift)
 - [apps/novels/Services/AIReadingService.swift](../apps/novels/Services/AIReadingService.swift)
 - [apps/novels/Services/PrefetchManager.swift](../apps/novels/Services/PrefetchManager.swift)

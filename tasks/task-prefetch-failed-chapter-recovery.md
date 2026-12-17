@@ -20,8 +20,8 @@ Recover uncached failed chapters inside the next-N window on Next/Prev without r
 
 ## Sources
 
-- [Prefetch behavior](../docs/product/functional-specs/chapter-prefetch.md)
-- [Focused verification](../docs/decisions/verification.md)
+- [Prefetch behavior](../docs/novels/product/functional-specs/chapter-prefetch.md)
+- [Focused verification](../docs/novels/decisions/verification.md)
 
 ## Plan
 

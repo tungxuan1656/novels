@@ -1,0 +1,63 @@
+# Navigation and Screens — ABook (`abook`)
+
+> Adaptive iPhone, iPad, and macOS navigation, screen inventory, and localization rules. Overview → [overview.md](../product/overview.md). Reading → [library-and-reading.md](../product/library-and-reading.md). AI Agent → [ai-study-agent.md](../product/ai-study-agent.md).
+
+## 1. Adaptive Layout Strategy
+
+ABook uses two layout classes driven by horizontal size class (`compact` vs `regular`):
+
+- **Regular iPad & macOS — One Shared Split Workspace:**
+  - **Library:** Adaptive multi-column grid/list with toolbar import (`+`), format filter, and Settings.
+  - **Reader + AI Panel:** Main EPUB or PDF canvas alongside a collapsible trailing inspector/side panel for **AI Chat / MCQ Quiz** or **TOC** (hidden until toggled via toolbar button or `⌘\`, using native SwiftUI split/inspector sizing without hardcoded pixel widths).
+  - **Keyboard shortcuts (Mac & iPad hardware keyboard):** `⌘F` Search, `⌘\` Toggle AI Panel, `⌘[` Back to Library, `←`/`→` Prev/Next chapter or page when chat input is unfocused.
+- **iPhone & Narrow iPad Windows (`compact`) — Single-Column + Sheets:**
+  - **Library:** Single-column list with `+` import button, format filter, swipe for Info/Delete, and Settings button.
+  - **Reader:** Full-screen EPUB/PDF canvas with compact header (`Back`, `Search`, `AI`, `TOC`, `Appearance`).
+  - **AI Agent & TOC:** Presented as `.sheet` modals (`.medium` / `.large` detents) so the active EPUB `WKWebView` or `PDFView` stays mounted without losing scroll position.
+
+## 2. Navigation Map
+
+```text
+[Startup] ──► Library (or auto-resume last active EPUB/PDF if onScreen = true)
+Library ──► Reader (bookKey)
+Library ──► Settings
+Library --import--> System File Picker (.epub / .pdf)
+Reader --search / ⌘F--> Book Search (sheet)
+Reader --AI / ⌘\--> AI Study Panel (shared split inspector on regular iPad/Mac; sheet on compact)
+Reader --TOC--> Contents / Outline (inspector tab or sheet)
+Reader --appearance--> Reading Appearance Sheet (themes, typography, EPUB alignment)
+AI Study Panel --sessions--> Session Picker (switch / new / delete; read-only badge for older book revisions)
+AI Study Panel --preset--> Prompt Preset Picker (Q&A Tutor / Chapter Analysis / MCQ Quiz)
+Settings ──► AI Providers & Models
+Settings ──► Study Prompt Presets (edit 3 built-in presets + reset to default)
+```
+
+## 3. Screen Inventory
+
+| Screen / Panel | Purpose | Key Elements | Key States |
+|---|---|---|---|
+| **Library** | Browse & manage local EPUB/PDF books | `+` import, Settings, format filter (`"Tất cả"` / `"EPUB"` / `"PDF"`), rows/cards with format badge, title, author, unit count | Empty, Populated, Importing, Overwrite Confirm |
+| **Reader (EPUB / PDF)** | Distraction-free offline reading | Top bar (Back, title/progress, Search, AI toggle, TOC, Appearance), EPUB `WKWebView` or `PDFView` (original PDF pages), Kindle return bar while peeking | Loading, Reading, Error |
+| **Book Search** | Whole-book offline search | Pill query field, `ăá` diacritic toggle, live progress/count, 500-match cap notice, snippets | Prompt, Scanning, Results, No-match |
+| **AI Study Panel** | Chat, analyze, MCQ quiz with `pi-mobile` | Session picker, Spoiler Guard toggle, 3-preset selector, first-send data disclosure, streaming transcript with plain Markdown + interactive MCQ `QuizCard`s, input bar + Stop/Retry | Unconfigured, Idle, Streaming, Interrupted, Read-Only Revision, Error |
+| **Settings** | Configure AI providers & prompt presets | Provider list (Keychain API keys + custom OpenAI-compatible servers), default model, 3 editable prompt presets with reset-to-default | Content, Editing Provider, Editing Preset |
+
+## 4. Visual Tokens & Themes
+
+- Reuses the exact 5 reading themes from `novels` (copied independently, no shared Swift package):
+  - `Sách` (`#F7F1E3` / `#38342E`, default), `Xanh dịu` (`#EEF3F0` / `#29332F`), `Xanh lam` (`#EEF4F8` / `#29343B`), `Đêm` (`#1C1C1E` / `#D2D2D2`), `AMOLED` (`#000000` / `#C8C8C8`).
+- Reading theme styles EPUB canvas and reader chrome (darkening chrome only for PDF; PDF page content stays original). The AI Study Panel and Settings follow standard system light/dark appearance (matching the active theme scheme on compact iPhone sheets).
+
+## 5. Localization Rules
+
+- **Primary language:** Vietnamese (`vi`), authored in Xcode String Catalog `apps/abook/Resources/Localizable.xcstrings`.
+- **Localization-ready discipline:**
+  - All user-facing SwiftUI strings MUST use semantic localization keys backed by `Localizable.xcstrings` (e.g., `String(localized: "library.import.overwrite.title", defaultValue: "Ghi đè sách?")`).
+  - Keep code identifiers, comments, logs, and docs in English.
+
+## Links
+
+- Overview: [overview.md](../product/overview.md)
+- Reading: [library-and-reading.md](../product/library-and-reading.md)
+- AI Agent: [ai-study-agent.md](../product/ai-study-agent.md)
+- Platform ADR: [pdf-and-platform.md](../decisions/pdf-and-platform.md)

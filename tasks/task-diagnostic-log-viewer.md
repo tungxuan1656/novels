@@ -30,20 +30,20 @@ Non-goals: No persisted logging (SQLite or disk files), no raw secret or full pr
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/decisions/diagnostic-log-viewer.md](../docs/decisions/diagnostic-log-viewer.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/product/functional-specs/chapter-prefetch.md](../docs/product/functional-specs/chapter-prefetch.md)
-- [docs/design/navigation.md](../docs/design/navigation.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/decisions/diagnostic-log-viewer.md](../docs/novels/decisions/diagnostic-log-viewer.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/product/functional-specs/chapter-prefetch.md](../docs/novels/product/functional-specs/chapter-prefetch.md)
+- [docs/novels/design/navigation.md](../docs/novels/design/navigation.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [SECURITY.md](../SECURITY.md)
 - [apps/novels/Features/Diagnostics/](../apps/novels/Features/Diagnostics/)
 - [apps/novels/Services/DiagnosticsLog.swift](../apps/novels/Services/DiagnosticsLog.swift)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed `./init.sh` full PASS across format, lint, build, unit tests (including `DiagnosticsLogTests` 10 tests for redaction, ring buffer eviction at 501->500, and filtering), and drift check. Session-only diagnostic architecture documented in `docs/decisions/diagnostic-log-viewer.md`. Later flat timeline and JSON run refinements are detailed in [task-chapter-run-json-log](task-chapter-run-json-log.md) and [task-log-viewer-correctness](task-log-viewer-correctness.md).
+- Evidence: Historical verification passed at feature completion. Executed `./init.sh` full PASS across format, lint, build, unit tests (including `DiagnosticsLogTests` 10 tests for redaction, ring buffer eviction at 501->500, and filtering), and drift check. Session-only diagnostic architecture documented in `docs/novels/decisions/diagnostic-log-viewer.md`. Later flat timeline and JSON run refinements are detailed in [task-chapter-run-json-log](task-chapter-run-json-log.md) and [task-log-viewer-correctness](task-log-viewer-correctness.md).
 - Blockers: None.
 - Next: HISTORICAL: Manual verification of log screen timeline, filtering, and redaction behavior during reader AI runs.

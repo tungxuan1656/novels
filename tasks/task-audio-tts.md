@@ -26,9 +26,9 @@ Add exactly three persistent settings: Apple/API source, separate audio API key,
 
 ## Sources
 
-- [Bilingual learning](../docs/product/functional-specs/bilingual-learning.md)
-- [Settings](../docs/contracts/settings-schema.md)
-- [Audio service](../docs/contracts/audio-service.md)
+- [Bilingual learning](../docs/novels/product/functional-specs/bilingual-learning.md)
+- [Settings](../docs/novels/contracts/settings-schema.md)
+- [Audio service](../docs/novels/contracts/audio-service.md)
 - [Security](../SECURITY.md)
 
 ## Verification and Handoff

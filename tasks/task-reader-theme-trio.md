@@ -29,9 +29,9 @@ Non-goals: No changes to Library, Settings, AI, Prefetch, or Diagnostics screens
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/design/design-system.md](../docs/design/design-system.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/design/design-system.md](../docs/novels/design/design-system.md)
 - [apps/novels/Domain/ReadingTheme.swift](../apps/novels/Domain/ReadingTheme.swift)
 - [apps/novels/Resources/DesignTokens.swift](../apps/novels/Resources/DesignTokens.swift)
 - [apps/novels/Features/Reading/](../apps/novels/Features/Reading/)

@@ -29,10 +29,10 @@ Non-goals: No architectural FIFO queue or event-driven streaming status at this 
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/product/functional-specs/chapter-prefetch.md](../docs/product/functional-specs/chapter-prefetch.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/product/flows.md](../docs/product/flows.md)
+- [docs/novels/product/functional-specs/chapter-prefetch.md](../docs/novels/product/functional-specs/chapter-prefetch.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/product/flows.md](../docs/novels/product/flows.md)
 - [apps/novels/Services/PrefetchManager.swift](../apps/novels/Services/PrefetchManager.swift)
 - [apps/novels/Features/Reading/ReaderViewModel.swift](../apps/novels/Features/Reading/ReaderViewModel.swift)
 - [apps/novels/Persistence/ProcessedChapterCache.swift](../apps/novels/Persistence/ProcessedChapterCache.swift)
@@ -47,6 +47,6 @@ Non-goals: No architectural FIFO queue or event-driven streaming status at this 
 
 The FIFO queue proposal was subsequently delivered in [prefetch FIFO](task-prefetch-fifo-queue.md).
 Event-driven status publication and prompt/source-hash cache invalidation remained parked pending owner sign-off.
-The historical hash-migration proposal (`user_version` 1->2 with source/prompt hash columns) is not the implemented version-2 clear described in [local data](../docs/contracts/local-data.md); do not execute it from this history.
+The historical hash-migration proposal (`user_version` 1->2 with source/prompt hash columns) is not the implemented version-2 clear described in [local data](../docs/novels/contracts/local-data.md); do not execute it from this history.
 Outer-chapter concurrency was rejected unless measured `current+1` hit rate demonstrates the sequential model is insufficient (data, battery and ordering costs).
 Parked review items: reader M1/M4, settings/log 11-14 and prefetch log spam. Detailed old review/plan evidence remains in Git history.

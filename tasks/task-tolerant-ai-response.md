@@ -25,8 +25,8 @@ Non-goals: No additional retry logic, no treating arbitrary JSON envelopes (`{da
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/decisions/diagnostic-log-viewer.md](../docs/decisions/diagnostic-log-viewer.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/decisions/diagnostic-log-viewer.md](../docs/novels/decisions/diagnostic-log-viewer.md)
 - [SECURITY.md](../SECURITY.md)
 - [apps/novels/Services/AIClient.swift](../apps/novels/Services/AIClient.swift)
 - [apps/novels/Domain/](../apps/novels/Domain/)

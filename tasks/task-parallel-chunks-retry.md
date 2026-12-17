@@ -26,15 +26,15 @@ Non-goals: No alteration to timeout bounds (180s/600s), no chunk size changes (1
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Services/AIClient.swift](../apps/novels/Services/AIClient.swift)
 - [apps/novels/Services/AIReadingService.swift](../apps/novels/Services/AIReadingService.swift)
 - [apps/novels/Features/Reading/](../apps/novels/Features/Reading/)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed `./init.sh` format, lint, build, and drift checks cleanly; targeted unit tests (`AIClientTests`, `AIReadingServiceTests`, `DiagnosticsLogTests`, `PrefetchManagerTests`, `ReaderViewFixTests`) passed. The full historical suite flaked on the Simulator bundle; targeted passes do not certify a full-suite pass. The original acceptance wording is retained as historical. Current test policy lives in [verification](../docs/decisions/verification.md). Note that chunk retry and reader spinner behavior was subsequently consolidated and superseded by [task-rewrite-prefetch-correctness](task-rewrite-prefetch-correctness.md).
+- Evidence: Historical verification passed at feature completion. Executed `./init.sh` format, lint, build, and drift checks cleanly; targeted unit tests (`AIClientTests`, `AIReadingServiceTests`, `DiagnosticsLogTests`, `PrefetchManagerTests`, `ReaderViewFixTests`) passed. The full historical suite flaked on the Simulator bundle; targeted passes do not certify a full-suite pass. The original acceptance wording is retained as historical. Current test policy lives in [verification](../docs/novels/decisions/verification.md). Note that chunk retry and reader spinner behavior was subsequently consolidated and superseded by [task-rewrite-prefetch-correctness](task-rewrite-prefetch-correctness.md).
 - Blockers: None.
 - Next: HISTORICAL: Manual testing of parallel chunk translation and log inspection.

@@ -1,6 +1,6 @@
 # Bilingual Reading Implementation Plan
 
-Approved scope: [bilingual learning](../../docs/product/functional-specs/bilingual-learning.md). Task status/evidence live only in the linked tasks.
+Approved scope: [bilingual learning](../../docs/novels/product/functional-specs/bilingual-learning.md). Task status/evidence live only in the linked tasks.
 
 ## Delivery and Ownership
 

@@ -30,13 +30,13 @@ Non-goals: No coachmark or discoverability overlays (header buttons remain acces
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/product/functional-specs/book-reader.md](../docs/product/functional-specs/book-reader.md)
-- [docs/product/flows.md](../docs/product/flows.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/product/functional-specs/book-reader.md](../docs/novels/product/functional-specs/book-reader.md)
+- [docs/novels/product/flows.md](../docs/novels/product/flows.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Features/Reading/](../apps/novels/Features/Reading/)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed `./init.sh` full verification (format 0/89, lint 0, build PASS, test PASS including 18 ReaderViewFixTests and edge swipe decision tests, drift PASS). Overscroll trigger code removed; `EdgeSwipeDecision` thirds boundary testing passed. Canonical reading behavior documented in `docs/product/functional-specs/book-reader.md`.
+- Evidence: Historical verification passed at feature completion. Executed `./init.sh` full verification (format 0/89, lint 0, build PASS, test PASS including 18 ReaderViewFixTests and edge swipe decision tests, drift PASS). Overscroll trigger code removed; `EdgeSwipeDecision` thirds boundary testing passed. Canonical reading behavior documented in `docs/novels/product/functional-specs/book-reader.md`.
 - Blockers: None.
 - Next: HISTORICAL: Manual verification of edge swipes on Simulator across both boundaries and vertical scrolling safety.

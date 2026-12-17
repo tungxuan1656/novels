@@ -29,18 +29,18 @@ Non-goals: No schema change to local SQLite cache table (mode column continues s
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/product/functional-specs/settings-management.md](../docs/product/functional-specs/settings-management.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/product/functional-specs/settings-management.md](../docs/novels/product/functional-specs/settings-management.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Services/](../apps/novels/Services/)
 - [apps/novels/Features/Reading/](../apps/novels/Features/Reading/)
 - [apps/novels/Features/Settings/](../apps/novels/Features/Settings/)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed full `./init.sh` (format, lint, build/test, drift) with 0 errors. The multi-mode AI translation/summary behavior from [task-ai-reading](task-ai-reading.md) was officially replaced by the single prompt rewrite architecture documented in `docs/contracts/ai-service.md` and `docs/product/functional-specs/ai-reading.md`.
+- Evidence: Historical verification passed at feature completion. Executed full `./init.sh` (format, lint, build/test, drift) with 0 errors. The multi-mode AI translation/summary behavior from [task-ai-reading](task-ai-reading.md) was officially replaced by the single prompt rewrite architecture documented in `docs/novels/contracts/ai-service.md` and `docs/novels/product/functional-specs/ai-reading.md`.
 - Blockers: None.
 - Next: HISTORICAL: Complete remaining documentation and picker sync in follow-up task.

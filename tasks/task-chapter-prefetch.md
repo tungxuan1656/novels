@@ -21,7 +21,7 @@ Non-goals: No new AI transport protocol, no cache schema changes, no background 
 
 - [x] Prefetch runs only when eligible; batch check skips cached chapters.
 - [x] Sequential processing of misses in order; cancellation stops remaining work.
-- [x] `PrefetchStatus` runtime-only (isRunning/total/processed/message/errors[]) read-only UI, not persisted per `docs/product/domain-model.md:66`.
+- [x] `PrefetchStatus` runtime-only (isRunning/total/processed/message/errors[]) read-only UI, not persisted per `docs/novels/product/domain-model.md:66`.
 - [x] Single chapter failure does not abort batch; errors collected in `PrefetchStatus.errors`.
 - [x] Book folder deleted during prefetch cancels pending tasks.
 - [x] Invalid `PREFETCH_COUNT` coerced to 3.
@@ -29,16 +29,16 @@ Non-goals: No new AI transport protocol, no cache schema changes, no background 
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/product/functional-specs/chapter-prefetch.md](../docs/product/functional-specs/chapter-prefetch.md)
-- [docs/product/flows.md](../docs/product/flows.md)
-- [docs/product/domain-model.md](../docs/product/domain-model.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
+- [docs/novels/product/functional-specs/chapter-prefetch.md](../docs/novels/product/functional-specs/chapter-prefetch.md)
+- [docs/novels/product/flows.md](../docs/novels/product/flows.md)
+- [docs/novels/product/domain-model.md](../docs/novels/product/domain-model.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
 - [apps/novels/Domain/](../apps/novels/Domain/)
 - [apps/novels/Services/](../apps/novels/Services/)
 - [apps/novels/Features/Reading/](../apps/novels/Features/Reading/)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed `xcodebuild build` PASS; `swiftlint` 0 violations; `swiftformat` 0/87; `./init.sh` passed with full test suite (PrefetchStatusTests 2, PrefetchManagerTests 7, ReaderPrefetchIntegrationTests 4). Later prefetch queue modifications and status UI refinements route to canonical documentation in `docs/product/functional-specs/chapter-prefetch.md` and [task-prefetch-fifo-queue](task-prefetch-fifo-queue.md).
+- Evidence: Historical verification passed at feature completion. Executed `xcodebuild build` PASS; `swiftlint` 0 violations; `swiftformat` 0/87; `./init.sh` passed with full test suite (PrefetchStatusTests 2, PrefetchManagerTests 7, ReaderPrefetchIntegrationTests 4). Later prefetch queue modifications and status UI refinements route to canonical documentation in `docs/novels/product/functional-specs/chapter-prefetch.md` and [task-prefetch-fifo-queue](task-prefetch-fifo-queue.md).
 - Blockers: None.
 - Next: HISTORICAL: feat-008 Hardening + Release Readiness ready to activate.

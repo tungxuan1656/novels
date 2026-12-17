@@ -1,0 +1,83 @@
+# AI Study Agent — ABook (`abook`)
+
+> User-facing behavior for the embedded `pi-mobile` study assistant. Technical bridge & tools → [pi-mobile-engine.md](../contracts/pi-mobile-engine.md). Architecture decision → [pi-mobile-engine ADR](../decisions/pi-mobile-engine.md).
+
+## 1. Core Flows
+
+### Ask & Analyze (Chapter, Selection, or Whole Book)
+
+1. User opens the AI panel alongside the reader (shared split inspector on regular iPad/Mac; sheet on narrow iPad/iPhone) or selects a passage and taps `"Hỏi AI"`.
+2. Before the first outbound request, ABook clearly discloses that book excerpts, questions, and session context will be sent to the user's chosen provider (see [SECURITY.md](../../../SECURITY.md)).
+3. User sends a question or picks one of the 3 study prompt presets.
+4. `pi-mobile` streams the response in real time, calling native read-only book tools (`book_outline`, `book_read`, `book_search`) on demand instead of pasting the whole book into context.
+5. Responses cite chapters or pages as plain text (one-tap citation jump deferred beyond v1).
+
+### Active Recall & Quiz Practice (v1)
+
+1. User triggers the Quiz preset or asks for practice questions over the current chapter/page or book (within the Spoiler Guard bound).
+2. For structured practice, the agent calls `study_present_quiz` to emit **1–5 interactive MCQ cards** (replay-idempotent).
+   - User taps an option → immediate feedback showing correctness, explanation, and plain chapter/page reference.
+3. For open-ended recall or Socratic follow-ups, the agent simply asks and evaluates answers in normal chat turns (no separate structured short-answer card schema in v1).
+
+### Session Management
+
+- Every book (`bookKey`) maintains its own list of durable sessions persisted in `pi-durable` SQLite (`pi_sessions.sqlite`).
+- Users can create a new session, view/resume previous sessions for the current `importId` (past transcripts remain readable offline), or delete a session.
+- Sessions created against an older `importId` (before a book overwrite) remain viewable **read-only** and cannot send new turns against the replacement book.
+- Long study chats rely on `pi-durable` auto-compaction. *(Session fork UI and automatic study memory/notes tools are deferred beyond v1.)*
+
+## 2. Spoiler Guard (Strict Native Enforcement)
+
+- **Default: ON** for every new session.
+- **Bound definition:** `maxAllowedUnit` equals the book's **committed** `ReadingPosition.unitIndex`. Un-committed peek jumps from Book Search MUST NOT increase `maxAllowedUnit`.
+- **Covered inputs (enforced in Swift, never by prompt alone):**
+  - `book_outline`: omits outline items whose `unitIndex > maxAllowedUnit`.
+  - `book_read`: rejects `unitIndex > maxAllowedUnit` with a structured `spoiler_blocked` error naming `maxAllowedUnit`.
+  - `book_search`: filters out matches with `unitIndex > maxAllowedUnit`.
+  - Passage selection (`"Hỏi AI"`): blocked or prompts to unlock Spoiler Guard if the selected passage comes from a peeked unit past `maxAllowedUnit`.
+- **Turn binding & non-retraction:** Each turn binds to `(bookKey, importId, maxAllowedUnit)` at send time. Header toggle switches between `"Chỉ tới vị trí đã đọc"` (ON) and `"Cả quyển sách"` (OFF). Turning Spoiler Guard back ON prevents future tool access past `maxAllowedUnit` but cannot retract answers or context already sent in earlier turns.
+
+## 3. Fixed Editable Prompt Presets (v1)
+
+Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable prompt presets** stored in `UserDefaults` (`ABookSettingsStore`) with one-tap reset-to-default per preset (matching `novels`'s simple prompt-editing model):
+
+| Preset | Default Purpose |
+|---|---|
+| `qa_tutor` (default) | Grounded Q&A and concept explanation citing chapters/pages; invites active recall when useful |
+| `chapter_analysis` | Structured breakdown of main arguments, key terms, and core takeaways for the current chapter/section |
+| `mcq_quiz` | Generates 3–5 targeted MCQ cards via `study_present_quiz` to test comprehension |
+
+- System-level Spoiler Guard instructions and native tool rules are injected by the app **outside** user-editable prompt text so editing a preset cannot bypass tool safety.
+
+## 4. Models & Providers (BYOK + Self-Hosted)
+
+- Powered by `@earendil-works/pi-ai`: supports built-in cloud providers via user API key plus custom **OpenAI-compatible** self-hosted endpoints (e.g., Ollama, vLLM, local gateway) registered via `createProvider`.
+- **Launch bar (Accepted):** Verify at least **one cloud provider** (e.g., OpenAI or Anthropic) plus **one keyless/custom local OpenAI-compatible server** end-to-end on iPhone and Mac, with replay-idempotent MCQ quiz cards (`study_present_quiz`) and open-ended Q&A in chat.
+- Users can switch active model between turns. No network request ever fires automatically without an explicit user Send or Retry.
+
+## 5. Error Handling, Cancellation & Recovery
+
+| Case | Result |
+|---|---|
+| No API key / endpoint configured | Show inline setup prompt linking to AI Settings; block send |
+| Network offline, ATS/LAN denied, or timeout | Surface native error cause from `NetProxy`; keep draft and allow explicit Retry |
+| User taps Stop mid-stream | Abort active turn and cancel in-flight `NetProxy` request; ignore any stale events |
+| App killed or WebKit content process terminated mid-turn | `PiEngine` recreates hidden WebView, reopens committed transcript from SQLite **read-only**, marks unfinished turn `interrupted`, and requires explicit user Retry (NEVER auto-resume paid requests) |
+| Book overwritten (`importId` changed) | Invalidate active turn; keep prior sessions viewable read-only |
+| Scanned image-only PDF (no text layer) | Tools return explicit empty-text signal; agent informs user that OCR is unsupported in v1 |
+
+## 6. Acceptance
+
+- [ ] First-send disclosure clearly explains that book excerpts, questions, and session context are sent to the configured provider.
+- [ ] Streaming chat works with at least one cloud provider (API key in Keychain) and one custom OpenAI-compatible self-hosted endpoint on iPhone and Mac.
+- [ ] Agent uses `book_outline`, `book_read`, and `book_search` within the committed Spoiler Guard bound across all book-derived inputs (including outline titles and passage selections).
+- [ ] Replay-idempotent MCQ quiz cards (`study_present_quiz`) render, accept user selection, and show graded explanations.
+- [ ] Editing and resetting any of the 3 prompt presets works without weakening native Spoiler Guard or tool boundaries.
+- [ ] Killing and relaunching mid-turn preserves committed history, marks the unfinished turn interrupted, and proves a fresh Send or Retry cannot wake the old pending paid request.
+
+## Links
+
+- Engine contract: [pi-mobile-engine.md](../contracts/pi-mobile-engine.md)
+- Engine ADR: [pi-mobile-engine ADR](../decisions/pi-mobile-engine.md)
+- Local data: [local-data.md](../contracts/local-data.md)
+- UI layout: [navigation-and-screens.md](../design/navigation-and-screens.md)

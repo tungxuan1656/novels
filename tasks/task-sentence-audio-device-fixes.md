@@ -24,8 +24,8 @@ Fix Silent-mode playback for both Apple and API speech. Clarify the learning she
 
 ## Sources
 
-- [Audio contract](../docs/contracts/audio-service.md)
-- [Learning behavior](../docs/product/functional-specs/bilingual-learning.md)
+- [Audio contract](../docs/novels/contracts/audio-service.md)
+- [Learning behavior](../docs/novels/product/functional-specs/bilingual-learning.md)
 
 ## Verification and Handoff
 

@@ -2,7 +2,7 @@
 
 - Status: done
 - Owner: Coding agent
-- Required to start: user approval of [execution plan](../docs/plans/task-epub-reader.md)
+- Required to start: user approval of [execution plan](../docs/novels/plans/task-epub-reader.md)
 - Required to integrate/release: full `./init.sh` verification, lockfile resolution check, and signed iPhone/Mac manual smoke checks
 
 ## Scope and Non-Goals
@@ -35,13 +35,13 @@ Add a dedicated, offline-first local EPUB book reader for iPhone (iOS 26.0+) and
 ## Sources
 
 - [Architecture map](../ARCHITECTURE.md) · [Security](../SECURITY.md)
-- [Local persistence ADR](../docs/decisions/local-persistence.md) · [EPUB reader ADR](../docs/decisions/epub-reader.md) · [Local data contract](../docs/contracts/local-data.md)
-- [Business rules](../docs/product/business-rules.md) · [Verification policy](../docs/decisions/verification.md)
-- [Navigation](../docs/design/navigation.md) · [Screens](../docs/design/screens.md)
+- [Local persistence ADR](../docs/novels/decisions/local-persistence.md) · [EPUB reader ADR](../docs/abook/decisions/epub-reader.md) · [Local data contract](../docs/novels/contracts/local-data.md)
+- [Business rules](../docs/novels/product/business-rules.md) · [Verification policy](../docs/novels/decisions/verification.md)
+- [Navigation](../docs/novels/design/navigation.md) · [Screens](../docs/novels/design/screens.md)
 
 ## Plan
 
-[Execution plan](../docs/plans/task-epub-reader.md).
+[Execution plan](../docs/novels/plans/task-epub-reader.md).
 
 ## Verification and Handoff
 
@@ -55,4 +55,4 @@ Add a dedicated, offline-first local EPUB book reader for iPhone (iOS 26.0+) and
   - `xcodebuild build -project apps/novels.xcodeproj -scheme novels -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO -quiet` — pass.
   - `xcodebuild test -project apps/novels.xcodeproj -scheme novels -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5" -only-testing:novelsTests -parallel-testing-enabled NO -quiet` — pass (all existing suites + 35 EPUB tests across `EPUBPathResolverTests`, `EPUBParserTests`, `EPUBSecurityValidationTests`, `EPUBRepositoryTests`, `EPUBReaderCoreTests`, `LibraryEPUBIntegrationTests`).
 - **Handoff state:** Committed and pushed on branch `task/epub-reader` (PR #48), including all PR review fixes and 36 EPUB unit tests.
-- **Coverage limits (manual release gate):** Automated simulator checks and the unsigned macOS build do not verify iOS/macOS 26.0 minimum-OS runtime, signed sandboxed Mac Finder/"Open With"/entitlement handoff, live-network (Wi-Fi ON) WebKit isolation (including `dns-prefetch`/`preconnect`), or real-device scroll-to-background position delta. Run the manual smoke checklist in [execution plan §4](../docs/plans/task-epub-reader.md#4-manual-smoke-checklist--coverage-limits) on signed iPhone and Mac builds before release.
+- **Coverage limits (manual release gate):** Automated simulator checks and the unsigned macOS build do not verify iOS/macOS 26.0 minimum-OS runtime, signed sandboxed Mac Finder/"Open With"/entitlement handoff, live-network (Wi-Fi ON) WebKit isolation (including `dns-prefetch`/`preconnect`), or real-device scroll-to-background position delta. Run the manual smoke checklist in [execution plan §4](../docs/novels/plans/task-epub-reader.md#4-manual-smoke-checklist--coverage-limits) on signed iPhone and Mac builds before release.

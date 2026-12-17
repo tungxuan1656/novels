@@ -28,11 +28,11 @@ Non-goals: No rich text formatting (bold/italics removed); no changes to newline
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/product/functional-specs/book-reader.md](../docs/product/functional-specs/book-reader.md)
-- [docs/decisions/local-persistence.md](../docs/decisions/local-persistence.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/product/functional-specs/book-reader.md](../docs/novels/product/functional-specs/book-reader.md)
+- [docs/novels/decisions/local-persistence.md](../docs/novels/decisions/local-persistence.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Domain/HtmlParser.swift](../apps/novels/Domain/HtmlParser.swift)
 - [apps/novels/Features/Reading/ReaderView.swift](../apps/novels/Features/Reading/ReaderView.swift)
 - [apps/novels/Features/Reading/ReaderViewModel.swift](../apps/novels/Features/Reading/ReaderViewModel.swift)

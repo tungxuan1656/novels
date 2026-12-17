@@ -20,7 +20,7 @@ Add offline whole-book search to both the ZIP novel reader (`ReaderView`) and th
     - Keyed `Phase` state machine synchronously invalidating stale results on query change, debouncing only starting the next scan, showing live progress and honest `"Đã đạt giới hạn 500 kết quả"` cap notice.
     - Kindle-style return bar (`↩ Ch.X`, `Kết quả`, `Ở lại đây`) pausing saved-progress overwrites while peeking; returning restores exact pre-search location (including `offset == 0` top) and prior ZIP `aiMode`; staying commits the new location; TOC navigation clears peek safely without flushing unconfirmed previews.
   - EPUB `WKContentWorld` bridge extension (`scrollToLocator`, `scrollToProgress`) in `EPUBBridgeScript.swift` + `EPUBSearchSupport.swift` + `EPUBWebView.swift` using a zero-allocation streaming DOM cursor, literal witness drift verification, start-range + computed `visibility` guard, one last-intent-wins landing slot, and a failure toast (`"Không thể định vị chính xác đoạn này"`) when unmappable.
-  - Focused unit & live `WKWebView` bridge tests (`apps/novelsTests/BookSearchTests.swift`, `apps/novelsTests/BookSearchEPUBBridgeTests.swift`) and canonical doc updates (`docs/design/screens.md`, `docs/design/navigation.md`, `docs/product/functional-specs/book-reader.md`, `ARCHITECTURE.md`).
+  - Focused unit & live `WKWebView` bridge tests (`apps/novelsTests/BookSearchTests.swift`, `apps/novelsTests/BookSearchEPUBBridgeTests.swift`) and canonical doc updates (`docs/novels/design/screens.md`, `docs/novels/design/navigation.md`, `docs/novels/product/functional-specs/book-reader.md`, `ARCHITECTURE.md`).
 - **Non-goals:**
   - No in-page text highlighting inside reader content.
   - No in-chapter-only find mode or `▲`/`▼` next/previous match arrows.
@@ -37,9 +37,9 @@ Add offline whole-book search to both the ZIP novel reader (`ReaderView`) and th
 
 ## Sources
 
-- [Architecture map](../ARCHITECTURE.md) · [Screens](../docs/design/screens.md) · [Navigation](../docs/design/navigation.md)
-- [Book reader spec](../docs/product/functional-specs/book-reader.md) · [EPUB reader ADR](../docs/decisions/epub-reader.md)
-- [Verification policy](../docs/decisions/verification.md)
+- [Architecture map](../ARCHITECTURE.md) · [Screens](../docs/novels/design/screens.md) · [Navigation](../docs/novels/design/navigation.md)
+- [Book reader spec](../docs/novels/product/functional-specs/book-reader.md) · [EPUB reader ADR](../docs/abook/decisions/epub-reader.md)
+- [Verification policy](../docs/novels/decisions/verification.md)
 
 ## Verification and Handoff
 
