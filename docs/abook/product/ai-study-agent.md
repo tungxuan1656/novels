@@ -68,7 +68,7 @@ Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable
 
 ## 6. Acceptance
 
-- [x] First-send disclosure clearly explains that book excerpts, questions, and session context are sent to the configured provider (bound per destination URL in `ABOOK_AI_CONSENTED_DESTINATIONS`, verified in `AIStudyViewModelTests`).
+- [x] First-send disclosure clearly explains that book excerpts, questions, and session context are sent to the configured provider (bound per destination URL in `ABOOK_AI_CONSENTED_DESTINATIONS_V2`, verified in `AIStudyViewModelTests`).
 - [ ] Streaming chat works with at least one cloud provider (API key in Keychain) and one custom OpenAI-compatible self-hosted endpoint on signed iPhone and Mac *(automated loopback WebView E2E verified on iOS Simulator; live cloud + LAN Ollama/vLLM real-device smoke check remains a manual release gate)*.
 - [x] Agent uses `book_outline`, `book_read`, and `book_search` within the committed Spoiler Guard bound across all book-derived inputs (including outline titles and passage selections, verified in `PiEngineCoreServicesTests` and `AIStudyViewModelTests`).
 - [x] Replay-idempotent MCQ quiz cards (`study_present_quiz`) render, accept user selection, and show graded explanations (`PiEngineCoreServicesTests`, `AIStudyViewModelTests`).

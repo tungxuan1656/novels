@@ -185,14 +185,29 @@ final class AISettingsViewModel {
             return nil
         }
         let trimmedURL = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parsed = URL(string: trimmedURL),
-              let scheme = parsed.scheme?.lowercased(),
+        guard let components = URLComponents(string: trimmedURL),
+              let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
-              parsed.host != nil
+              let host = components.host,
+              !host.isEmpty
         else {
             errorMessage = String(
                 localized: "settings.ai.invalidURL",
                 defaultValue: "URL máy chủ phải bắt đầu bằng http:// hoặc https:// hợp lệ."
+            )
+            return nil
+        }
+        let hasUnsafeComponents = components.user != nil
+            || components.password != nil
+            || components.query != nil
+            || components.fragment != nil
+        if hasUnsafeComponents {
+            errorMessage = String(
+                localized: "settings.ai.urlNoCredentials",
+                defaultValue: """
+                URL máy chủ không được chứa thông tin đăng nhập, tham số truy vấn hoặc dấu #. \
+                Hãy nhập API key ở ô bảo mật riêng.
+                """
             )
             return nil
         }

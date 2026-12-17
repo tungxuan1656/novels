@@ -101,8 +101,8 @@ extension AIStudyViewModel {
     }
 
     func stopStreaming() async {
-        guard let sessionId = selectedSessionId else { return }
-        await coordinator.stopTurn(ownerId: ownerId, sessionId: sessionId)
+        cancelledSendGeneration = activeSendGeneration
+        await coordinator.stopTurn(ownerId: ownerId, sessionId: selectedSessionId)
         isStreaming = false
         streamingText = ""
         streamingThinking = ""
@@ -219,7 +219,7 @@ extension AIStudyViewModel {
 
 private extension AIStudyViewModel {
     func submitAction(_ action: PendingAISendAction) async {
-        guard !isStreaming, !isBooting else { return }
+        guard !isStreaming, !isBooting, !isLoadingTranscript else { return }
         guard !isSelectedSessionReadOnly else {
             errorMessage = String(
                 localized: "ai.error.readOnlyRevision",
@@ -232,7 +232,7 @@ private extension AIStudyViewModel {
             return
         }
 
-        if action == .draft, !revalidateAttachedPassageBeforeSend() {
+        if action == .draft, !validateAttachedPassage(attachedPassage, context: makeTurnContext()) {
             return
         }
         if !settingsStore.hasConsented(toDestination: provider.baseUrl) {
@@ -244,15 +244,15 @@ private extension AIStudyViewModel {
         await executeSend(action: action, model: model, provider: provider)
     }
 
-    func revalidateAttachedPassageBeforeSend() -> Bool {
-        guard let passage = attachedPassage else { return true }
-        guard passage.bookKey == bookKey, passage.importId == currentImportId else {
+    func validateAttachedPassage(_ passage: PassageSelection?, context: TurnBookContext) -> Bool {
+        guard let passage else { return true }
+        guard passage.bookKey == context.bookKey, passage.importId == context.importId else {
             attachedPassage = nil
             errorMessage = BookToolError.revisionMismatch.localizedDescription
             return false
         }
         let result = bookToolService.validatePassageSelection(
-            context: makeTurnContext(),
+            context: context,
             unitIndex: passage.unitIndex,
             selectedText: passage.text
         )
@@ -282,15 +282,13 @@ private extension AIStudyViewModel {
         errorMessage = nil
         let previousDraft = draftText
         let previousPassage = attachedPassage
-        let composedText: String?
-        if action == .draft {
-            let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty || attachedPassage != nil else { return }
-            composedText = composeUserPrompt(draft: trimmed, passage: attachedPassage)
-        } else {
-            composedText = nil
+        let trimmedDraft = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if action == .draft, trimmedDraft.isEmpty, previousPassage == nil {
+            return
         }
 
+        activeSendGeneration += 1
+        let attemptGen = activeSendGeneration
         isStreaming = true
         streamingText = ""
         streamingThinking = ""
@@ -300,10 +298,49 @@ private extension AIStudyViewModel {
             streamingThinking = ""
         }
 
+        let didSend = await performSendAttempt(
+            action: action,
+            attemptGen: attemptGen,
+            trimmedDraft: trimmedDraft,
+            previousDraft: previousDraft,
+            previousPassage: previousPassage,
+            model: model,
+            provider: provider
+        )
+        guard didSend else { return }
+
+        // Refresh sessions separately so a post-send refresh error never restores an already-sent draft.
+        do {
+            try await refreshSessions(selectFirstIfNeeded: false)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func performSendAttempt(
+        action: PendingAISendAction,
+        attemptGen: Int,
+        trimmedDraft: String,
+        previousDraft: String,
+        previousPassage: PassageSelection?,
+        model: ActiveModelSelection,
+        provider: AIProviderConfig
+    ) async -> Bool {
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
+            guard cancelledSendGeneration < attemptGen else { return false }
+            guard !isSelectedSessionReadOnly, !isBookDeleted, !isBookRevisionStale else {
+                errorMessage = BookToolError.revisionMismatch.localizedDescription
+                return false
+            }
             let context = makeTurnContext()
+            if action == .draft, !validateAttachedPassage(previousPassage, context: context) {
+                return false
+            }
+            let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let sessionId = try await resolveSessionIdForSend(context: context, model: model)
+            guard cancelledSendGeneration < attemptGen else { return false }
             if action == .draft {
                 draftText = ""
                 attachedPassage = nil
@@ -320,18 +357,44 @@ private extension AIStudyViewModel {
                 provider: provider,
                 providers: settingsStore.allProviders()
             )
-            if result.status != "done", result.reason != "aborted", let err = result.error, !err.isEmpty {
-                errorMessage = err
-            }
-            isSessionInterrupted = false
-            try await refreshSessions(selectFirstIfNeeded: false)
+            handleCompletedSendResult(
+                result,
+                action: action,
+                previousDraft: previousDraft,
+                previousPassage: previousPassage
+            )
+            return true
         } catch {
-            if action == .draft, draftText.isEmpty {
-                draftText = previousDraft
-                attachedPassage = previousPassage
-            }
+            restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
             errorMessage = error.localizedDescription
+            return false
         }
+    }
+
+    func handleCompletedSendResult(
+        _ result: PiTurnResult,
+        action: PendingAISendAction,
+        previousDraft: String,
+        previousPassage: PassageSelection?
+    ) {
+        if result.status != "done", result.reason != "aborted" {
+            restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
+            errorMessage = (result.error?.isEmpty == false)
+                ? result.error
+                : String(localized: "ai.error.turnFailed", defaultValue: "Yêu cầu AI chưa hoàn tất. Vui lòng thử lại.")
+            return
+        }
+        isSessionInterrupted = false
+    }
+
+    func restoreDraftIfEmpty(
+        action: PendingAISendAction,
+        previousDraft: String,
+        previousPassage: PassageSelection?
+    ) {
+        guard action == .draft, draftText.isEmpty, attachedPassage == nil else { return }
+        draftText = previousDraft
+        attachedPassage = previousPassage
     }
 
     func resolveSessionIdForSend(context: TurnBookContext, model: ActiveModelSelection) async throws -> Int {

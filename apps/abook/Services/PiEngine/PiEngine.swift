@@ -117,8 +117,10 @@ final class PiEngine: NSObject {
     }
 
     /// Single-flight lazy start that opens the SQLite store strictly read-only (zero writes, zero outbound traffic).
-    func startIfNeeded(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
-        currentProviders = providers
+    func startIfNeeded(
+        providers: [AIProviderConfig],
+        syncProvidersIfAlreadyOpen: Bool = true
+    ) async throws -> PiOpenSnapshot {
         if let recoveryTask {
             return try await recoveryTask.value
         }
@@ -126,14 +128,18 @@ final class PiEngine: NSObject {
             return try await bootTask.value
         }
         if isOpened, webView != nil {
-            _ = try await sendCommand(
-                "providers.sync",
-                params: ["providers": providers.map { $0.toEngineDictionary() }]
-            )
+            if syncProvidersIfAlreadyOpen {
+                currentProviders = providers
+                _ = try await sendCommand(
+                    "providers.sync",
+                    params: ["providers": providers.map { $0.toEngineDictionary() }]
+                )
+            }
             let sessions = try await listSessions()
             let interrupted = sessions.filter { $0.interruptedTurn != nil }.map(\.id)
             return PiOpenSnapshot(sessions: sessions, interruptedIds: interrupted)
         }
+        currentProviders = providers
         activeRecoveryToken = nil
         let task = Task { @MainActor [weak self] () throws -> PiOpenSnapshot in
             guard let self else { throw PiEngineError.notStarted }
@@ -187,28 +193,6 @@ final class PiEngine: NSObject {
             throw PiEngineError.commandFailed("session.create", "Invalid session response")
         }
         return parsed
-    }
-
-    func deleteSession(sessionId: Int) async throws {
-        if activeSessionId == sessionId {
-            await stopActiveTurn(sessionId: sessionId)
-        }
-        _ = try await sendCommand("session.delete", params: ["sessionId": sessionId])
-        try studyToolService.deleteQuizzes(forSessionIds: [sessionId])
-        try await sqliteService.purgeReadOnlySnapshots()
-    }
-
-    func deleteSessionsForBook(bookKey: String) async throws -> Int {
-        let existing = try await listSessions(bookKey: bookKey)
-        let ids = Set(existing.map(\.id))
-        if let activeSessionId, ids.contains(activeSessionId) {
-            await stopActiveTurn(sessionId: activeSessionId)
-        }
-        let raw = try await sendCommand("session.deleteForBook", params: ["bookKey": bookKey])
-        try studyToolService.deleteQuizzes(forSessionIds: ids)
-        try studyToolService.deleteQuizzes(forBookKey: bookKey)
-        try await sqliteService.purgeReadOnlySnapshots()
-        return (raw as? [String: Any])?["deletedCount"] as? Int ?? ids.count
     }
 
     // swiftlint:disable:next function_parameter_count
@@ -381,3 +365,29 @@ final class PiEngine: NSObject {
 }
 
 // swiftlint:enable switch_case_alignment trailing_comma
+
+extension PiEngine {
+    func deleteSession(sessionId: Int) async throws {
+        try studyToolService.validateStoreForDeletion()
+        if activeSessionId == sessionId {
+            await stopActiveTurn(sessionId: sessionId)
+        }
+        _ = try await sendCommand("session.delete", params: ["sessionId": sessionId])
+        try studyToolService.deleteQuizzes(forSessionIds: [sessionId])
+        try await sqliteService.purgeReadOnlySnapshots()
+    }
+
+    func deleteSessionsForBook(bookKey: String) async throws -> Int {
+        try studyToolService.validateStoreForDeletion()
+        let existing = try await listSessions(bookKey: bookKey)
+        let ids = Set(existing.map(\.id))
+        if let activeSessionId, ids.contains(activeSessionId) {
+            await stopActiveTurn(sessionId: activeSessionId)
+        }
+        let raw = try await sendCommand("session.deleteForBook", params: ["bookKey": bookKey])
+        try studyToolService.deleteQuizzes(forSessionIds: ids)
+        try studyToolService.deleteQuizzes(forBookKey: bookKey)
+        try await sqliteService.purgeReadOnlySnapshots()
+        return (raw as? [String: Any])?["deletedCount"] as? Int ?? ids.count
+    }
+}

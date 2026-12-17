@@ -41,8 +41,8 @@ struct AIStudyPanelView: View {
                     String(
                         localized: "ai.consent.message",
                         defaultValue: """
-                        Câu hỏi, đoạn trích đã chọn và các phần sách mà AI đọc qua công cụ sẽ được gửi tới \
-                        \(provider.name) (\(provider.baseUrl)). Bạn có muốn tiếp tục không?
+                        Câu hỏi, đoạn trích đã chọn, lịch sử hội thoại trong phiên và các phần sách mà AI đọc qua \
+                        công cụ sẽ được gửi tới \(provider.name) (\(provider.baseUrl)). Bạn có muốn tiếp tục không?
                         """
                     )
                 )

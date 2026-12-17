@@ -94,13 +94,29 @@ final class SettingsStore {
     }
 
     func normalizedDestinationKey(for baseUrl: String) -> String {
-        let trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let url = URL(string: trimmed), let scheme = url.scheme, let host = url.host else {
+        let trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmed),
+              let rawScheme = components.scheme?.lowercased(),
+              rawScheme == "http" || rawScheme == "https",
+              let rawHost = components.host?.lowercased(),
+              !rawHost.isEmpty
+        else {
             return trimmed
         }
-        let port = url.port.map { ":\($0)" } ?? ""
-        let path = url.standardized.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return "\(scheme)://\(host)\(port)/\(path)"
+        let defaultPort = rawScheme == "https" ? 443 : 80
+        let portSuffix = if let port = components.port, port != defaultPort {
+            ":\(port)"
+        } else {
+            ""
+        }
+        var rawPath = components.percentEncodedPath
+        while rawPath.hasSuffix("/"), rawPath.count > 1 {
+            rawPath.removeLast()
+        }
+        if rawPath == "/" {
+            rawPath = ""
+        }
+        return "\(rawScheme)://\(rawHost)\(portSuffix)\(rawPath)"
     }
 
     func hasConsented(toDestination baseUrl: String) -> Bool {

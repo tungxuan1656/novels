@@ -52,11 +52,12 @@
       }
     },
     "ai.consent.message": {
+      "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Câu hỏi, đoạn trích đã chọn và các phần sách mà AI đọc qua công cụ sẽ được gửi tới %@ (%@). Bạn có muốn tiếp tục không?"
+            "value": "Câu hỏi, đoạn trích đã chọn, lịch sử hội thoại trong phiên và các phần sách mà AI đọc qua công cụ sẽ được gửi tới %@ (%@). Bạn có muốn tiếp tục không?"
           }
         }
       }
@@ -148,6 +149,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Phiên này thuộc bản sách cũ và chỉ có thể xem. Hãy tạo phiên mới."
+          }
+        }
+      }
+    },
+    "ai.error.turnFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yêu cầu AI chưa hoàn tất. Vui lòng thử lại."
           }
         }
       }
@@ -2068,6 +2080,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Base URL (http://... hoặc https://...)"
+          }
+        }
+      }
+    },
+    "settings.ai.urlNoCredentials": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL máy chủ không được chứa thông tin đăng nhập, tham số truy vấn hoặc dấu #. Hãy nhập API key ở ô bảo mật riêng."
           }
         }
       }

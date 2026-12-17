@@ -19,7 +19,7 @@ private final class MockStudyEngineController: StudyEngineControlling {
     var transcriptsBySessionId: [Int: PiTranscriptSnapshot] = [:]
     var nextSessionId = 1
     var recordedSends: [RecordedSend] = []
-    var stoppedOwners: [(ownerId: UUID, sessionId: Int)] = []
+    var stoppedOwners: [(ownerId: UUID, sessionId: Int?)] = []
     var syncedProviderCounts: [Int] = []
     var nextSendResult = PiTurnResult(status: "done", text: "Câu trả lời mẫu", error: nil, reason: nil)
     var onSendHook: ((UUID, Int) -> Void)?
@@ -118,7 +118,7 @@ private final class MockStudyEngineController: StudyEngineControlling {
         return nextSendResult
     }
 
-    func stopTurn(ownerId: UUID, sessionId: Int) async {
+    func stopTurn(ownerId: UUID, sessionId: Int?) async {
         stoppedOwners.append((ownerId, sessionId))
     }
 }

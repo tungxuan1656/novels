@@ -69,7 +69,7 @@ protocol StudyEngineControlling: AnyObject {
         provider: AIProviderConfig,
         providers: [AIProviderConfig]
     ) async throws -> PiTurnResult
-    func stopTurn(ownerId: UUID, sessionId: Int) async
+    func stopTurn(ownerId: UUID, sessionId: Int?) async
 }
 
 /// App-owned lazy singleton coordinating the single embedded `PiEngine` across multiwindow scenes.
@@ -94,7 +94,11 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     private var engine: PiEngine?
     private var activeTurnOwnerId: UUID?
     private var activeTurnBookKey: String?
+    private var activeTurnSessionId: Int?
+    private var activeAttemptId: UUID?
+    private var cancelledAttemptIds: Set<UUID> = []
     private var mutatingBookKeys: Set<String> = []
+    private var inFlightSessionCreations: [String: Int] = [:]
     private var pendingProvidersToSync: [AIProviderConfig]?
     private var eventHandlers: [UUID: (PiEngineStreamEvent) -> Void] = [:]
     private var terminationHandlers: [UUID: (PiOpenSnapshot?) -> Void] = [:]
@@ -151,7 +155,8 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 
     func reserveBookMutation(bookKey: String) -> Bool {
-        mutatingBookKeys.insert(bookKey).inserted
+        guard inFlightSessionCreations[bookKey, default: 0] == 0 else { return false }
+        return mutatingBookKeys.insert(bookKey).inserted
     }
 
     func releaseBookMutation(bookKey: String) {
@@ -160,7 +165,17 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
 
     func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
         let activeEngine = try resolveOrCreateEngine()
-        return try await activeEngine.startIfNeeded(providers: providers)
+        if isTurnActive {
+            pendingProvidersToSync = providers
+            return try await activeEngine.startIfNeeded(
+                providers: providers,
+                syncProvidersIfAlreadyOpen: false
+            )
+        }
+        return try await activeEngine.startIfNeeded(
+            providers: providers,
+            syncProvidersIfAlreadyOpen: true
+        )
     }
 
     func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {
@@ -192,6 +207,16 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         guard !mutatingBookKeys.contains(context.bookKey) else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
+        try verifyLiveBookRevision(for: context)
+        inFlightSessionCreations[context.bookKey, default: 0] += 1
+        defer {
+            let remaining = inFlightSessionCreations[context.bookKey, default: 1] - 1
+            if remaining <= 0 {
+                inFlightSessionCreations.removeValue(forKey: context.bookKey)
+            } else {
+                inFlightSessionCreations[context.bookKey] = remaining
+            }
+        }
         let activeEngine = try resolveOrCreateEngine()
         return try await activeEngine.createSession(
             context: context,
@@ -202,6 +227,12 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 
     func deleteSession(sessionId: Int) async throws {
+        if activeTurnSessionId == sessionId {
+            if let attemptId = activeAttemptId {
+                cancelledAttemptIds.insert(attemptId)
+            }
+            await engine?.stopActiveTurn(sessionId: sessionId)
+        }
         let activeEngine = try resolveOrCreateEngine()
         try await activeEngine.deleteSession(sessionId: sessionId)
     }
@@ -227,28 +258,20 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         }
 
         let activeEngine = try resolveOrCreateEngine()
+        let attemptId = UUID()
         activeTurnOwnerId = ownerId
         activeTurnBookKey = context.bookKey
-        defer {
-            if activeTurnOwnerId == ownerId {
-                activeTurnOwnerId = nil
-                activeTurnBookKey = nil
-            }
-            if let deferred = pendingProvidersToSync {
-                pendingProvidersToSync = nil
-                Task { @MainActor [weak self] in
-                    await self?.syncProvidersIfIdle(deferred)
-                }
-            }
-        }
+        activeTurnSessionId = sessionId
+        activeAttemptId = attemptId
+        defer { finishTurnAttempt(attemptId: attemptId, ownerId: ownerId) }
 
-        if let pending = pendingProvidersToSync {
-            pendingProvidersToSync = nil
-            try await activeEngine.syncProviders(pending)
-        } else {
-            try await activeEngine.syncProviders(providers)
-        }
+        let providersToSync = pendingProvidersToSync ?? providers
+        pendingProvidersToSync = nil
+        try await activeEngine.syncProviders(providersToSync)
 
+        if cancelledAttemptIds.contains(attemptId) {
+            return PiTurnResult(status: "done", text: "", error: nil, reason: "aborted")
+        }
         guard !mutatingBookKeys.contains(context.bookKey), activeTurnOwnerId == ownerId else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
@@ -265,13 +288,21 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         )
     }
 
-    func stopTurn(ownerId: UUID, sessionId: Int) async {
+    func stopTurn(ownerId: UUID, sessionId: Int?) async {
         guard activeTurnOwnerId == ownerId else { return }
-        await engine?.stopActiveTurn(sessionId: sessionId)
+        if let attemptId = activeAttemptId {
+            cancelledAttemptIds.insert(attemptId)
+        }
+        if let targetSessionId = sessionId ?? activeTurnSessionId {
+            await engine?.stopActiveTurn(sessionId: targetSessionId)
+        }
     }
 
     func invalidateActiveTurn(forBookKey bookKey: String) async {
         guard activeTurnBookKey == bookKey else { return }
+        if let attemptId = activeAttemptId {
+            cancelledAttemptIds.insert(attemptId)
+        }
         await engine?.invalidateActiveTurnForBookChange(bookKey: bookKey)
     }
 
@@ -284,7 +315,11 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         }
 
         let activeEngine = try resolveOrCreateEngine()
-        _ = try await activeEngine.startIfNeeded(providers: SettingsStore.shared.allProviders())
+        let providers = SettingsStore.shared.allProviders()
+        _ = try await activeEngine.startIfNeeded(
+            providers: providers,
+            syncProvidersIfAlreadyOpen: !isTurnActive
+        )
         _ = try await activeEngine.deleteSessionsForBook(bookKey: bookKey)
     }
 
@@ -321,11 +356,52 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
             guard let self else { return }
             self.activeTurnOwnerId = nil
             self.activeTurnBookKey = nil
+            self.activeTurnSessionId = nil
+            self.activeAttemptId = nil
             for handler in self.terminationHandlers.values {
                 handler(snapshot)
             }
         }
         engine = created
         return created
+    }
+}
+
+private extension PiEngineCoordinator {
+    func finishTurnAttempt(attemptId: UUID, ownerId: UUID) {
+        cancelledAttemptIds.remove(attemptId)
+        if activeTurnOwnerId == ownerId {
+            activeTurnOwnerId = nil
+            activeTurnBookKey = nil
+            activeTurnSessionId = nil
+            activeAttemptId = nil
+        }
+        if let deferred = pendingProvidersToSync {
+            pendingProvidersToSync = nil
+            Task { @MainActor [weak self] in
+                await self?.syncProvidersIfIdle(deferred)
+            }
+        }
+    }
+
+    func verifyLiveBookRevision(for context: TurnBookContext) throws {
+        // swiftlint:disable switch_case_alignment
+        switch context.format {
+            case .epub:
+                guard let live = try epubRepository.book(slug: context.slug) else {
+                    throw BookToolError.bookNotFound
+                }
+                guard live.importId.uuidString == context.importId else {
+                    throw BookToolError.revisionMismatch
+                }
+            case .pdf:
+                guard let live = try pdfRepository.book(slug: context.slug) else {
+                    throw BookToolError.bookNotFound
+                }
+                guard live.importId.uuidString == context.importId else {
+                    throw BookToolError.revisionMismatch
+                }
+        }
+        // swiftlint:enable switch_case_alignment
     }
 }

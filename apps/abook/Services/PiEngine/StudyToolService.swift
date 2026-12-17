@@ -49,6 +49,12 @@ final class StudyToolService {
             .sorted { $0.quizId < $1.quizId }
     }
 
+    /// Preflights `presented_quizzes.json` before destructive SQLite purges so corrupt/unreadable quiz
+    /// state aborts cleanly without first erasing session chat history.
+    func validateStoreForDeletion() throws {
+        try reloadAndValidateFromDiskIfPresent()
+    }
+
     func deleteQuizzes(forSessionIds sessionIds: Set<Int>) throws {
         guard !sessionIds.isEmpty else { return }
         try reloadAndValidateFromDiskIfPresent()

@@ -99,25 +99,24 @@ struct LibraryView: View {
                         }
                     }
                 ),
-                actions: {
+                presenting: viewModel.showDeleteEPUBConfirm,
+                actions: { epub in
                     Button(
                         String(localized: "common.delete", defaultValue: "Xóa"),
                         role: .destructive
-                    ) { Task { await viewModel.deleteEPUBConfirmed() } }
+                    ) { Task { await viewModel.deleteEPUBConfirmed(epub) } }
                     Button(
                         String(localized: "common.cancel", defaultValue: "Hủy"),
                         role: .cancel
                     ) { viewModel.showDeleteEPUBConfirm = nil }
                 },
-                message: {
-                    if let epub = viewModel.showDeleteEPUBConfirm {
-                        Text(
-                            String(
-                                localized: "library.delete.message",
-                                defaultValue: "Bạn có chắc muốn xóa “\(epub.title)” không?"
-                            )
+                message: { epub in
+                    Text(
+                        String(
+                            localized: "library.delete.message",
+                            defaultValue: "Bạn có chắc muốn xóa “\(epub.title)” không?"
                         )
-                    }
+                    )
                 }
             )
             .alert(
@@ -130,25 +129,24 @@ struct LibraryView: View {
                         }
                     }
                 ),
-                actions: {
+                presenting: viewModel.showDeletePDFConfirm,
+                actions: { pdf in
                     Button(
                         String(localized: "common.delete", defaultValue: "Xóa"),
                         role: .destructive
-                    ) { Task { await viewModel.deletePDFConfirmed() } }
+                    ) { Task { await viewModel.deletePDFConfirmed(pdf) } }
                     Button(
                         String(localized: "common.cancel", defaultValue: "Hủy"),
                         role: .cancel
                     ) { viewModel.showDeletePDFConfirm = nil }
                 },
-                message: {
-                    if let pdf = viewModel.showDeletePDFConfirm {
-                        Text(
-                            String(
-                                localized: "library.delete.message",
-                                defaultValue: "Bạn có chắc muốn xóa “\(pdf.title)” không?"
-                            )
+                message: { pdf in
+                    Text(
+                        String(
+                            localized: "library.delete.message",
+                            defaultValue: "Bạn có chắc muốn xóa “\(pdf.title)” không?"
                         )
-                    }
+                    )
                 }
             )
             .alert(

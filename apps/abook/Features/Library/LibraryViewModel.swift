@@ -350,8 +350,9 @@ extension LibraryViewModel {
         showDeletePDFConfirm = pdf
     }
 
-    func deleteEPUBConfirmed() async {
-        guard let epub = showDeleteEPUBConfirm, !isDeletingBook else { return }
+    func deleteEPUBConfirmed(_ confirmedBook: EPUBBook? = nil) async {
+        guard let epub = confirmedBook ?? showDeleteEPUBConfirm, !isDeletingBook else { return }
+        showDeleteEPUBConfirm = nil
         let bookKey = BookFormat.epub.bookKey(slug: epub.id)
         guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
             toast.show(externalOpenBusyMessage, type: .info)
@@ -390,8 +391,9 @@ extension LibraryViewModel {
         }
     }
 
-    func deletePDFConfirmed() async {
-        guard let pdf = showDeletePDFConfirm, !isDeletingBook else { return }
+    func deletePDFConfirmed(_ confirmedBook: PDFBook? = nil) async {
+        guard let pdf = confirmedBook ?? showDeletePDFConfirm, !isDeletingBook else { return }
+        showDeletePDFConfirm = nil
         let bookKey = BookFormat.pdf.bookKey(slug: pdf.id)
         guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
             toast.show(externalOpenBusyMessage, type: .info)
@@ -482,18 +484,5 @@ extension LibraryViewModel {
             object: self,
             userInfo: userInfo.isEmpty ? nil : userInfo
         )
-    }
-}
-
-extension LibraryViewModel {
-    static func safeErrorCode(_ error: Error) -> String {
-        if let epubError = error as? EPUBError {
-            return epubError.diagnosticCode
-        }
-        if let pdfError = error as? PDFError {
-            return pdfError.diagnosticCode
-        }
-        let nsError = error as NSError
-        return "\(nsError.domain):\(nsError.code)"
     }
 }

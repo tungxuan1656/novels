@@ -22,6 +22,8 @@ final class AIStudyViewModel {
     let bookToolService: BookToolService
     let notificationCenter: NotificationCenter
     @ObservationIgnored var libraryObserver: NSObjectProtocol?
+    @ObservationIgnored var activeSendGeneration = 0
+    @ObservationIgnored var cancelledSendGeneration = 0
 
     var sessions: [StudySessionSummary] = []
     var selectedSessionId: Int?
@@ -130,7 +132,9 @@ final class AIStudyViewModel {
     }
 
     var canSendDraft: Bool {
-        guard !isStreaming, !isBooting, !isSelectedSessionReadOnly, isProviderConfigured else { return false }
+        guard !isStreaming, !isBooting, !isLoadingTranscript, !isSelectedSessionReadOnly, isProviderConfigured else {
+            return false
+        }
         let hasText = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return hasText || attachedPassage != nil
     }
@@ -151,9 +155,11 @@ final class AIStudyViewModel {
     }
 
     func teardown() {
-        if isStreaming, let sessionId = selectedSessionId {
+        cancelledSendGeneration = activeSendGeneration
+        if isStreaming {
             let coordinatorRef = coordinator
             let owner = ownerId
+            let sessionId = selectedSessionId
             Task { await coordinatorRef.stopTurn(ownerId: owner, sessionId: sessionId) }
         }
         coordinator.unregisterEventHandler(ownerId: ownerId)
@@ -210,7 +216,7 @@ final class AIStudyViewModel {
             transcriptItems = snap.items
             quizzes = snap.quizzes
             isSessionInterrupted = snap.interrupted || (snap.session?.interruptedTurn != nil)
-            if let session = snap.session {
+            if !isStreaming, let session = snap.session {
                 spoilerGuardEnabled = session.spoilerGuardEnabled
                 if let preset = StudyPromptPresetID(rawValue: session.presetId) {
                     selectedPreset = preset
@@ -222,7 +228,7 @@ final class AIStudyViewModel {
     }
 
     func createNewSession() async {
-        guard !isStreaming, !isBookDeleted, !isBookRevisionStale else { return }
+        guard !isStreaming, !isLoadingTranscript, !isBookDeleted, !isBookRevisionStale else { return }
         guard let model = activeModelSelection ?? fallbackModelForSessionCreation() else {
             showSettingsSheet = true
             return
@@ -230,6 +236,12 @@ final class AIStudyViewModel {
         errorMessage = nil
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
+            guard !isBookDeleted, !isBookRevisionStale else {
+                errorMessage = BookToolError.revisionMismatch.localizedDescription
+                return
+            }
+            // Per spec, every new study session starts with Spoiler Guard ON by default.
+            spoilerGuardEnabled = true
             let created = try await coordinator.createSession(
                 context: makeTurnContext(),
                 title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),

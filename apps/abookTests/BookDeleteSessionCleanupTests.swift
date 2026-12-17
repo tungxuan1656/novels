@@ -128,4 +128,176 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
         let service = StudyToolService(sessionsDirectory: sessionsDir)
         XCTAssertThrowsError(try service.deleteQuizzes(forBookKey: "pdf:any"))
     }
+
+    func testConfirmedDeleteStillRunsWhenAlertBindingClearsBeforeAsyncTaskExecutes() async throws {
+        let epubURL = tempDir.appendingPathComponent("alert-dismiss.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, title: "Sách Alert", author: "Tác giả")
+        let epubRepo = FileEPUBRepository(root: epubsRoot)
+        let staged = try epubRepo.stageImport(from: epubURL)
+        try epubRepo.commitImport(staged)
+
+        let cleanup = MockStudySessionCleanup()
+        let vm = LibraryViewModel(
+            epubRepository: epubRepo,
+            pdfRepository: FilePDFRepository(root: pdfsRoot),
+            epubProgressStore: EPUBProgressStore(defaults: defaults, repository: epubRepo),
+            sessionCleanup: cleanup
+        )
+        await vm.load(force: true)
+
+        vm.confirmDeleteEPUB(staged.book)
+        let captured = try XCTUnwrap(vm.showDeleteEPUBConfirm)
+        // Simulate SwiftUI alert dismissal clearing binding BEFORE enqueued Task executes
+        vm.showDeleteEPUBConfirm = nil
+
+        await vm.deleteEPUBConfirmed(captured)
+        XCTAssertNil(try epubRepo.book(slug: staged.book.id))
+        XCTAssertEqual(cleanup.deletedBookKeys, [BookFormat.epub.bookKey(slug: staged.book.id)])
+    }
+
+    func testCorruptQuizFileAbortsBookSessionPurgeBeforeWipingSQLiteHistory() async throws {
+        let bundleDir = try XCTUnwrap(PiEngine.defaultBundleDirectory())
+        let pdfRepo = FilePDFRepository(root: pdfsRoot)
+        let pdfURL = tempDir.appendingPathComponent("corrupt-preflight.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Sách Quiz Hỏng", pages: ["Trang 1"])
+        let staged = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(staged)
+        let bookKey = BookFormat.pdf.bookKey(slug: staged.book.id)
+
+        let engine = PiEngine(
+            bundleDirectory: bundleDir,
+            sessionsDirectory: sessionsDir,
+            epubRepository: FileEPUBRepository(root: epubsRoot),
+            pdfRepository: pdfRepo,
+            keyStore: InMemoryAPIKeyStore()
+        )
+        do {
+            _ = try await engine.startIfNeeded(providers: AIProviderConfig.builtInProviders)
+            let context = TurnBookContext(
+                format: .pdf,
+                slug: staged.book.id,
+                importId: staged.book.importId.uuidString,
+                spoilerGuardEnabled: true,
+                maxAllowedUnit: 0
+            )
+            let created = try await engine.createSession(
+                context: context,
+                title: "Phiên cần giữ nguyên",
+                presetId: .qaTutor,
+                model: ActiveModelSelection(providerId: "openai", modelId: "gpt-4.1-mini")
+            )
+
+            // Corrupt presented_quizzes.json on disk BEFORE deleting book sessions
+            let quizzesURL = sessionsDir.appendingPathComponent("presented_quizzes.json")
+            try Data("{corrupt-json".utf8).write(to: quizzesURL)
+
+            do {
+                _ = try await engine.deleteSessionsForBook(bookKey: bookKey)
+                XCTFail("Expected corrupt quiz store preflight error")
+            } catch {
+                // Expected failure
+            }
+
+            // Critical invariant: SQLite session MUST still exist because preflight failed before destructive purge
+            let remaining = try await engine.listSessions(bookKey: bookKey)
+            XCTAssertEqual(remaining.map(\.id), [created.id])
+
+            // Repair quiz file -> retry succeeds cleanly
+            try Data("{}".utf8).write(to: quizzesURL)
+            let deletedCount = try await engine.deleteSessionsForBook(bookKey: bookKey)
+            XCTAssertEqual(deletedCount, 1)
+            let afterRetry = try await engine.listSessions(bookKey: bookKey)
+            XCTAssertTrue(afterRetry.isEmpty)
+        } catch {
+            await engine.shutdown()
+            throw error
+        }
+        await engine.shutdown()
+    }
+
+    func testCoordinatorCreateSessionRejectsStaleRevisionAgainstLiveRepository() async throws {
+        let epubRepo = FileEPUBRepository(root: epubsRoot)
+        let epubURL = tempDir.appendingPathComponent("rev-check.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, title: "Sách Revision", author: "Tác giả")
+        let staged = try epubRepo.stageImport(from: epubURL)
+        try epubRepo.commitImport(staged)
+
+        let bundleDir = PiEngine.defaultBundleDirectory()
+        let coordinator = PiEngineCoordinator(
+            bundleDirectoryProvider: { bundleDir },
+            sessionsDirectory: sessionsDir,
+            epubRepository: epubRepo,
+            pdfRepository: FilePDFRepository(root: pdfsRoot),
+            keyStore: InMemoryAPIKeyStore()
+        )
+        let staleContext = TurnBookContext(
+            format: .epub,
+            slug: staged.book.id,
+            importId: UUID().uuidString,
+            spoilerGuardEnabled: true,
+            maxAllowedUnit: 0
+        )
+
+        do {
+            _ = try await coordinator.createSession(
+                context: staleContext,
+                title: "Phiên cũ",
+                presetId: .qaTutor,
+                model: ActiveModelSelection(providerId: "openai", modelId: "gpt-4.1-mini")
+            )
+            XCTFail("Expected stale revision mismatch")
+        } catch let error as BookToolError {
+            XCTAssertEqual(error, .revisionMismatch)
+        }
+    }
+
+    func testEPUBCommittedSpoilerUnitDoesNotInheritUncommittedChapterDuringSearchPeek() async throws {
+        let epubURL = tempDir.appendingPathComponent("spoiler-peek.epub")
+        try EPUBTestZIPBuilder.writeCustomEPUB3(
+            to: epubURL,
+            title: "Sách 3 Chương",
+            chapters: [
+                .init(fileName: "ch1.xhtml", title: "Chương 1", body: "<p>Nội dung chương một.</p>"),
+                .init(fileName: "ch2.xhtml", title: "Chương 2", body: "<p>Nội dung chương hai.</p>"),
+                .init(fileName: "ch3.xhtml", title: "Chương 3",
+                      body: "<p>Nội dung chương ba.</p>"), // swiftlint:disable:this trailing_comma
+            ]
+        )
+        let epubRepo = FileEPUBRepository(root: epubsRoot)
+        let staged = try epubRepo.stageImport(from: epubURL)
+        try epubRepo.commitImport(staged)
+
+        let progressStore = EPUBProgressStore(defaults: defaults, repository: epubRepo)
+        let readerVM = EPUBReaderViewModel(
+            bookId: staged.book.id,
+            repository: epubRepo,
+            progressStore: progressStore,
+            settingsStore: SettingsStore(userDefaults: defaults)
+        )
+        readerVM.loadBookIfNeeded()
+        readerVM.handleBridgeReady(generation: readerVM.loadGeneration, progress: 0.2)
+        XCTAssertEqual(readerVM.committedSpoilerUnit, 0)
+
+        // Start loading chapter 1 (index 1), hold handleBridgeReady so it never commits
+        readerVM.navigateTo(spineIndex: 1, fragment: nil)
+        XCTAssertTrue(readerVM.isRestoring)
+        XCTAssertEqual(readerVM.committedSpoilerUnit, 0)
+
+        // Search-jump to chapter 2 (index 2) while chapter 1 was still uncommitted
+        let match = BookSearchMatch(
+            id: "m-2",
+            sectionTitle: "Chương 3",
+            snippet: "Nội dung chương ba.",
+            matchUTF16Location: 0,
+            matchUTF16Length: 8,
+            target: .epub(spineIndex: 2, utf16Start: 0, utf16Length: 8, witness: "Nội dung")
+        )
+        await readerVM.jumpToSearchMatch(match)
+        XCTAssertTrue(readerVM.isSearchPeeking)
+        XCTAssertEqual(
+            readerVM.committedSpoilerUnit,
+            0,
+            "Committed Spoiler Guard bound MUST stay at saved chapter 0, not uncommitted chapter 1 or peeked chapter 2"
+        )
+    }
 }

@@ -8,7 +8,7 @@ ABook uses two layout classes driven by horizontal size class (`compact` vs `reg
 
 - **Regular iPad & macOS — One Shared Split Workspace:**
   - **Library:** Adaptive multi-column grid/list with toolbar import (`+`), format filter, and Settings.
-  - **Reader + AI Panel:** Main EPUB or PDF canvas alongside a collapsible trailing inspector/side panel for **AI Chat / MCQ Quiz** or **TOC** (hidden until toggled via toolbar button or `⌘\`, using native SwiftUI split/inspector sizing without hardcoded pixel widths).
+  - **Reader + AI Panel:** Main EPUB or PDF canvas alongside a collapsible trailing `.inspector` panel for **AI Chat / MCQ Quiz** (hidden until toggled via toolbar button or `⌘\`, using native SwiftUI inspector sizing). **TOC / Outline** opens as a dedicated pushed route in the navigation stack.
   - **Keyboard shortcuts (Mac & iPad hardware keyboard):** `⌘F` Search, `⌘\` Toggle AI Panel, `⌘[` Back to Library, `←`/`→` Prev/Next chapter or page when chat input is unfocused.
 - **iPhone & Narrow iPad Windows (`compact`) — Single-Column + Sheets:**
   - **Library:** Single-column list with `+` import button, format filter, swipe for Info/Delete, and Settings button.
@@ -24,7 +24,7 @@ Library ──► Settings
 Library --import--> System File Picker (.epub / .pdf)
 Reader --search / ⌘F--> Book Search (sheet)
 Reader --AI / ⌘\--> AI Study Panel (shared split inspector on regular iPad/Mac; sheet on compact)
-Reader --TOC--> Contents / Outline (inspector tab or sheet)
+Reader --TOC--> Contents / Outline (pushed navigation route)
 Reader --appearance--> Reading Appearance Sheet (themes, typography, EPUB alignment)
 AI Study Panel --sessions--> Session Picker (switch / new / delete; read-only badge for older book revisions)
 AI Study Panel --preset--> Prompt Preset Picker (Q&A Tutor / Chapter Analysis / MCQ Quiz)

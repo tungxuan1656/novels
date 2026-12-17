@@ -55,7 +55,7 @@ private final class SpyProviderSyncController: StudyEngineControlling {
         throw StudyCoordinatorError.missingEngineBundle
     }
 
-    func stopTurn(ownerId: UUID, sessionId: Int) async {}
+    func stopTurn(ownerId: UUID, sessionId: Int?) async {}
 }
 
 @MainActor
@@ -155,5 +155,55 @@ final class AISettingsAndPresetsTests: XCTestCase {
         vm.resetPrompt(for: .qaTutor)
         XCTAssertEqual(settingsStore.promptText(for: .qaTutor), StudyPromptPresetID.qaTutor.defaultPrompt)
         XCTAssertEqual(settingsStore.promptText(for: .mcqQuiz), "Custom Quiz prompt")
+    }
+
+    func testCustomProviderRejectsUserinfoQueryAndFragmentInURL() {
+        let vm = AISettingsViewModel(
+            settingsStore: settingsStore,
+            keyStore: keyStore,
+            coordinator: spyController
+        )
+
+        let badURLs = [
+            "https://user:secretpass@proxy.example.com/v1",
+            "https://token@proxy.example.com/v1",
+            "https://proxy.example.com/v1?api_key=leak123",
+            "https://proxy.example.com/v1#frag", // swiftlint:disable:this trailing_comma
+        ]
+        for url in badURLs {
+            XCTAssertFalse(
+                vm.saveCustomProvider(
+                    name: "Bad",
+                    baseUrl: url,
+                    modelIdsCSV: "llama3",
+                    requiresAPIKey: false,
+                    apiKey: ""
+                ),
+                "Should reject unsafe URL: \(url)"
+            )
+            XCTAssertNotNil(vm.errorMessage)
+        }
+        XCTAssertTrue(vm.customProviders.isEmpty)
+        for (_, value) in defaults.dictionaryRepresentation() {
+            let serialized = String(describing: value)
+            XCTAssertFalse(serialized.contains("secretpass"))
+            XCTAssertFalse(serialized.contains("leak123"))
+        }
+    }
+
+    func testConsentKeyPreservesCaseSensitivePathAndInvalidatesOldLossyKey() {
+        // Pre-populate legacy lossy key to prove V2 does not trust it
+        defaults.set(["https://proxy.example.com/teama/v1"], forKey: "aiConsentedDestinations")
+        let freshStore = SettingsStore(userDefaults: defaults)
+        XCTAssertFalse(freshStore.hasConsented(toDestination: "https://proxy.example.com/TeamA/v1"))
+        XCTAssertFalse(freshStore.hasConsented(toDestination: "https://proxy.example.com/teama/v1"))
+
+        freshStore.recordConsent(forDestination: "HTTPS://Proxy.Example.COM:443/TeamA/v1/")
+        // Equivalent scheme/host/default-port/trailing-slash matches
+        XCTAssertTrue(freshStore.hasConsented(toDestination: "https://proxy.example.com/TeamA/v1"))
+        // Distinct path case MUST require fresh consent
+        XCTAssertFalse(freshStore.hasConsented(toDestination: "https://proxy.example.com/teama/v1"))
+        // Distinct port MUST require fresh consent
+        XCTAssertFalse(freshStore.hasConsented(toDestination: "https://proxy.example.com:8443/TeamA/v1"))
     }
 }

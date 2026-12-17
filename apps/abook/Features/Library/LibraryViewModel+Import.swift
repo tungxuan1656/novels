@@ -261,4 +261,15 @@ extension LibraryViewModel {
             toast.show(PDFError.saveFailed.userMessage, type: .error)
         }
     }
+
+    static func safeErrorCode(_ error: Error) -> String {
+        if let epubError = error as? EPUBError {
+            return epubError.diagnosticCode
+        }
+        if let pdfError = error as? PDFError {
+            return pdfError.diagnosticCode
+        }
+        let nsError = error as NSError
+        return "\(nsError.domain):\(nsError.code)"
+    }
 }
