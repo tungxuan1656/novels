@@ -76,11 +76,7 @@ extension PiEngine {
         view.navigationDelegate = self
         webView = view
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            readyContinuation = continuation
-            let indexURL = URL(string: "\(EngineSchemeHandler.scheme)://\(EngineSchemeHandler.host)/index.html")!
-            view.load(URLRequest(url: indexURL))
-        }
+        try await waitForWebViewReady(view: view, timeoutSeconds: 15)
 
         let openRaw = try await sendCommand("open", params: [
             "generation": targetGeneration,
@@ -93,11 +89,38 @@ extension PiEngine {
         return PiOpenSnapshot(sessions: sessions, interruptedIds: interruptedIds)
     }
 
-    func teardownWebView() {
+    private func waitForWebViewReady(view: WKWebView, timeoutSeconds: UInt64) async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                readyContinuation = continuation
+                readyTimeoutTask?.cancel()
+                readyTimeoutTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(timeoutSeconds))
+                    guard let self, let pending = self.readyContinuation else { return }
+                    self.readyContinuation = nil
+                    pending.resume(throwing: PiEngineError.bootTimedOut)
+                }
+                let indexURL = URL(string: "\(EngineSchemeHandler.scheme)://\(EngineSchemeHandler.host)/index.html")!
+                view.load(URLRequest(url: indexURL))
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.failReadyIfPending(CancellationError())
+            }
+        }
+    }
+
+    func failReadyIfPending(_ error: Error) {
+        readyTimeoutTask?.cancel()
+        readyTimeoutTask = nil
         if let continuation = readyContinuation {
             readyContinuation = nil
-            continuation.resume(throwing: PiEngineError.contentProcessTerminated)
+            continuation.resume(throwing: error)
         }
+    }
+
+    func teardownWebView() {
+        failReadyIfPending(PiEngineError.contentProcessTerminated)
         guard let old = webView else { return }
         webView = nil
         old.navigationDelegate = nil
@@ -174,6 +197,8 @@ extension PiEngine {
     private func handleEngineEvent(_ dict: [String: Any]) {
         guard let type = dict["type"] as? String else { return }
         if type == "ready" {
+            readyTimeoutTask?.cancel()
+            readyTimeoutTask = nil
             if let continuation = readyContinuation {
                 readyContinuation = nil
                 continuation.resume()
@@ -200,6 +225,37 @@ extension PiEngine {
             onEvent?(parsed)
         }
     }
+
+    /// Test helper invoking the exact production `WKNavigationDelegate.webViewWebContentProcessDidTerminate` callback.
+    func triggerWebContentProcessTerminationForTesting() async -> PiOpenSnapshot? {
+        guard let currentView = webView else { return nil }
+        webViewWebContentProcessDidTerminate(currentView)
+        if let recoveryTask {
+            return try? await recoveryTask.value
+        }
+        return nil
+    }
+
+    @discardableResult
+    func beginWebContentTerminationRecovery() -> Task<PiOpenSnapshot, Error> {
+        logger.error("pi-mobile WebContent process terminated; recovering read-only without replaying turns")
+        activeTurnId = nil
+        activeSessionId = nil
+        isOpened = false
+        disarmAllServices()
+        teardownWebView()
+
+        let providers = currentProviders
+        let task = Task { @MainActor [weak self] () throws -> PiOpenSnapshot in
+            guard let self else { throw PiEngineError.notStarted }
+            let snapshot = try await self.bootFreshGeneration(providers: providers)
+            self.recoveryTask = nil
+            self.onContentProcessTerminated?(snapshot)
+            return snapshot
+        }
+        recoveryTask = task
+        return task
+    }
 }
 
 extension PiEngine: WKNavigationDelegate {
@@ -220,20 +276,19 @@ extension PiEngine: WKNavigationDelegate {
         decisionHandler(.allow)
     }
 
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        failReadyIfPending(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        failReadyIfPending(error)
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === self.webView else { return }
-        logger.error("pi-mobile WebContent process terminated; disarming services and invalidating active turn")
-        activeTurnId = nil
-        activeSessionId = nil
-        isOpened = false
-        disarmAllServices()
-        teardownWebView()
-        let nextGeneration = generation + 1
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.sqliteService.resetForNewGeneration(nextGeneration)
-            self.onContentProcessTerminated?()
-        }
+        _ = beginWebContentTerminationRecovery()
     }
 }
 

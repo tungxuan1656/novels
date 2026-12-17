@@ -105,9 +105,15 @@ verify_pi_mobile_bundle() {
     echo "Forbidden Node built-in or excluded package detected in $dist_dir/engine.js" >&2
     return 1
   fi
-  if [ -d "engines/pi-mobile/node_modules" ] && command -v npm >/dev/null; then
-    (cd engines/pi-mobile && npm run typecheck && npm test)
+  if ! command -v npm >/dev/null; then
+    echo "Required tool missing for full ABook verification: npm (Node >=22.19.0)" >&2
+    return 1
   fi
+  if [ ! -d "engines/pi-mobile/node_modules" ]; then
+    echo "Missing engines/pi-mobile/node_modules; run: cd engines/pi-mobile && npm ci && npm run build" >&2
+    return 1
+  fi
+  (cd engines/pi-mobile && npm run typecheck && npm test)
 }
 
 verify_abook() {

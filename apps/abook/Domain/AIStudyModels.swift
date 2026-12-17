@@ -210,8 +210,16 @@ nonisolated struct StudyQuizQuestion: Codable, Equatable, Identifiable, Sendable
 
 nonisolated struct StudyQuizPresentation: Codable, Equatable, Identifiable, Sendable {
     let sessionId: Int
+    let bookKey: String
     let quizId: String
     let questions: [StudyQuizQuestion]
+
+    init(sessionId: Int, bookKey: String = "", quizId: String, questions: [StudyQuizQuestion]) {
+        self.sessionId = sessionId
+        self.bookKey = bookKey
+        self.quizId = quizId
+        self.questions = questions
+    }
 
     var id: String {
         "\(sessionId)::\(quizId)"

@@ -111,8 +111,11 @@ export class NativeSqliteDatabase extends NativeExecutor implements SqliteDataba
 		this.access = access;
 	}
 
-	static async open(generation: number): Promise<NativeSqliteDatabase> {
-		await request("sqlite", "open", { generation });
+	static async open(generation: number, mode: "readOnly" | "readWrite" = "readWrite"): Promise<NativeSqliteDatabase | null> {
+		const res = await request<{ exists?: boolean }>("sqlite", "open", { generation, mode });
+		if (mode === "readOnly" && res?.exists === false) {
+			return null;
+		}
 		return new NativeSqliteDatabase(generation, new SerialOperationQueue());
 	}
 

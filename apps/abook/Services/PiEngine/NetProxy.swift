@@ -11,6 +11,7 @@ nonisolated struct ArmedProviderTransport: Sendable {
     let apiKey: String?
 
     func allows(targetURL: URL) -> Bool {
+        guard targetURL.user == nil, targetURL.password == nil else { return false }
         guard let targetScheme = targetURL.scheme?.lowercased(),
               let baseScheme = baseURL.scheme?.lowercased(),
               targetScheme == baseScheme,
@@ -24,12 +25,31 @@ nonisolated struct ArmedProviderTransport: Sendable {
         let basePort = baseURL.port ?? (baseScheme == "https" ? 443 : 80)
         guard targetPort == basePort else { return false }
 
-        let basePath = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if basePath.isEmpty {
+        // Reject dot-segments and percent-encoded path separators/dots before path comparison.
+        guard let rawComponents = URLComponents(url: targetURL, resolvingAgainstBaseURL: false) else {
+            return false
+        }
+        let encodedPath = rawComponents.percentEncodedPath
+        let loweredEncoded = encodedPath.lowercased()
+        if loweredEncoded.contains("%2e") || loweredEncoded.contains("%2f") || loweredEncoded.contains("%5c") {
+            return false
+        }
+        let rawSegments = encodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        if rawSegments.contains(".") || rawSegments.contains("..") {
+            return false
+        }
+
+        let baseSegments = Self.canonicalPathSegments(of: baseURL)
+        let targetSegments = Self.canonicalPathSegments(of: targetURL)
+        if baseSegments.isEmpty {
             return true
         }
-        let targetPath = targetURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return targetPath == basePath || targetPath.hasPrefix(basePath + "/")
+        guard targetSegments.count >= baseSegments.count else { return false }
+        return Array(targetSegments.prefix(baseSegments.count)) == baseSegments
+    }
+
+    private static func canonicalPathSegments(of url: URL) -> [String] {
+        url.standardized.pathComponents.filter { $0 != "/" && !$0.isEmpty }
     }
 }
 
@@ -37,12 +57,14 @@ nonisolated struct ArmedProviderTransport: Sendable {
 ///
 /// Security guarantees:
 /// - Rejects every request unless armed with a matching `(generation, turnId, providerId, capabilityToken)`.
-/// - Enforces exact active provider origin/port/base-path scope on the initial request.
-/// - Strictly rejects all HTTP redirects (`willPerformHTTPRedirection`) so credentials never leak to unrelated hosts.
-/// - Strips JS auth/cookie headers and injects real Keychain auth headers natively.
-/// - Streams SSE response chunks incrementally and propagates `WKURLSchemeTask` stop/disarm to native cancellation.
+/// - Enforces canonical active provider origin/port/base-path scope on the initial request (rejecting dot-segments,
+///   encoded traversal, and URL userinfo).
+/// - Strictly rejects all HTTP redirects (`willPerformHTTPRedirection`).
+/// - Strips JS auth/cookie headers, injects real Keychain auth headers natively, and redacts any reflected secret
+///   from upstream error responses before forwarding to WebKit.
+/// - Uses a weak-referencing delegate proxy + `invalidate()` so `URLSession` never retains `NetProxy`.
 @MainActor
-final class NetProxy: NSObject {
+final class NetProxy {
     private static let droppedRequestHeaders: Set<String> = [
         "host",
         "content-length",
@@ -62,17 +84,20 @@ final class NetProxy: NSObject {
     private var dataTasksBySchemeId: [ObjectIdentifier: URLSessionDataTask] = [:]
     private var schemeTasksByTaskId: [Int: any WKURLSchemeTask] = [:]
     private var requestIdsByTaskId: [Int: String] = [:]
+    private var taskSecretsByTaskId: [Int: String] = [:]
+    private var taskIsErrorStatus: Set<Int> = []
     private var failures: [String: String] = [:]
     private var failureOrder: [String] = []
 
-    override init() {
-        super.init()
+    init() {
         let config = URLSessionConfiguration.ephemeral
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.timeoutIntervalForRequest = 10 * 60
-        session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
+        let delegateProxy = NetProxySessionDelegate()
+        session = URLSession(configuration: config, delegate: delegateProxy, delegateQueue: .main)
+        delegateProxy.owner = self
     }
 
     func arm(_ transport: ArmedProviderTransport) {
@@ -85,9 +110,16 @@ final class NetProxy: NSObject {
         dataTasksBySchemeId.removeAll()
         schemeTasksByTaskId.removeAll()
         requestIdsByTaskId.removeAll()
+        taskSecretsByTaskId.removeAll()
+        taskIsErrorStatus.removeAll()
         for task in activeTasks {
             task.cancel()
         }
+    }
+
+    func invalidate() {
+        disarm()
+        session?.invalidateAndCancel()
     }
 
     func failureReason(for requestId: String) -> String? {
@@ -136,6 +168,9 @@ final class NetProxy: NSObject {
         if let requestId {
             requestIdsByTaskId[dataTask.taskIdentifier] = requestId
         }
+        if let secret = armed.apiKey, !secret.isEmpty {
+            taskSecretsByTaskId[dataTask.taskIdentifier] = secret
+        }
         dataTask.resume()
     }
 
@@ -145,7 +180,80 @@ final class NetProxy: NSObject {
         }
         schemeTasksByTaskId.removeValue(forKey: dataTask.taskIdentifier)
         requestIdsByTaskId.removeValue(forKey: dataTask.taskIdentifier)
+        taskSecretsByTaskId.removeValue(forKey: dataTask.taskIdentifier)
+        taskIsErrorStatus.remove(dataTask.taskIdentifier)
         dataTask.cancel()
+    }
+
+    func handleRedirection(taskId: Int, task: URLSessionTask) {
+        let requestId = requestIdsByTaskId.removeValue(forKey: taskId)
+        taskSecretsByTaskId.removeValue(forKey: taskId)
+        taskIsErrorStatus.remove(taskId)
+        recordFailure("Redirect rejected by provider origin policy", requestId: requestId)
+        if let schemeTask = schemeTasksByTaskId.removeValue(forKey: taskId) {
+            dataTasksBySchemeId.removeValue(forKey: ObjectIdentifier(schemeTask))
+            schemeTask.didFailWithError(URLError(.httpTooManyRedirects))
+        }
+        task.cancel()
+    }
+
+    func handleResponse(taskId: Int, response: URLResponse) -> URLSession.ResponseDisposition {
+        guard let schemeTask = schemeTasksByTaskId[taskId] else {
+            return .cancel
+        }
+        let secret = taskSecretsByTaskId[taskId]
+        let forwardedResponse: URLResponse
+        if let http = response as? HTTPURLResponse, let requestURL = schemeTask.request.url {
+            if http.statusCode >= 400 {
+                taskIsErrorStatus.insert(taskId)
+            }
+            var filteredHeaders: [String: String] = [:]
+            for (rawKey, rawValue) in http.allHeaderFields {
+                guard let key = rawKey as? String, let value = rawValue as? String else { continue }
+                if !Self.droppedResponseHeaders.contains(key.lowercased()) {
+                    filteredHeaders[key] = Self.redactSecret(secret, in: value)
+                }
+            }
+            filteredHeaders["Access-Control-Allow-Origin"] = "abook-pi://app"
+            forwardedResponse = HTTPURLResponse(
+                url: requestURL,
+                statusCode: http.statusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: filteredHeaders
+            ) ?? response
+        } else {
+            forwardedResponse = response
+        }
+        schemeTask.didReceive(forwardedResponse)
+        return .allow
+    }
+
+    func handleData(taskId: Int, data: Data) {
+        guard let schemeTask = schemeTasksByTaskId[taskId] else { return }
+        if taskIsErrorStatus.contains(taskId),
+           let secret = taskSecretsByTaskId[taskId],
+           let text = String(bytes: data, encoding: .utf8),
+           text.contains(secret)
+        { // swiftlint:disable:this opening_brace
+            let redacted = text.replacingOccurrences(of: secret, with: "[REDACTED]")
+            schemeTask.didReceive(Data(redacted.utf8))
+            return
+        }
+        schemeTask.didReceive(data)
+    }
+
+    func handleCompletion(taskId: Int, error: Error?) {
+        let requestId = requestIdsByTaskId.removeValue(forKey: taskId)
+        taskSecretsByTaskId.removeValue(forKey: taskId)
+        taskIsErrorStatus.remove(taskId)
+        guard let schemeTask = schemeTasksByTaskId.removeValue(forKey: taskId) else { return }
+        dataTasksBySchemeId.removeValue(forKey: ObjectIdentifier(schemeTask))
+        if let error {
+            recordFailure(Self.sanitizedErrorReason(error), requestId: requestId)
+            schemeTask.didFailWithError(error)
+        } else {
+            schemeTask.didFinish()
+        }
     }
 
     private func applyNativeAuth(to request: inout URLRequest, armed: ArmedProviderTransport) {
@@ -168,6 +276,11 @@ final class NetProxy: NSObject {
             let oldest = failureOrder.removeFirst()
             failures.removeValue(forKey: oldest)
         }
+    }
+
+    private static func redactSecret(_ secret: String?, in value: String) -> String {
+        guard let secret, !secret.isEmpty, value.contains(secret) else { return value }
+        return value.replacingOccurrences(of: secret, with: "[REDACTED]")
     }
 
     private static func decodeCapability(_ encoded: String?) -> TurnCapability? {
@@ -235,7 +348,9 @@ final class NetProxy: NSObject {
     }
 }
 
-extension NetProxy: URLSessionDataDelegate {
+private final class NetProxySessionDelegate: NSObject, URLSessionDataDelegate {
+    weak var owner: NetProxy?
+
     nonisolated func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -245,13 +360,7 @@ extension NetProxy: URLSessionDataDelegate {
     ) {
         let taskId = task.taskIdentifier
         MainActor.assumeIsolated {
-            let requestId = requestIdsByTaskId.removeValue(forKey: taskId)
-            recordFailure("Redirect rejected by provider origin policy", requestId: requestId)
-            if let schemeTask = schemeTasksByTaskId.removeValue(forKey: taskId) {
-                dataTasksBySchemeId.removeValue(forKey: ObjectIdentifier(schemeTask))
-                schemeTask.didFailWithError(URLError(.httpTooManyRedirects))
-            }
-            task.cancel()
+            owner?.handleRedirection(taskId: taskId, task: task)
             completionHandler(nil)
         }
     }
@@ -264,53 +373,22 @@ extension NetProxy: URLSessionDataDelegate {
     ) {
         let taskId = dataTask.taskIdentifier
         MainActor.assumeIsolated {
-            guard let schemeTask = schemeTasksByTaskId[taskId] else {
-                completionHandler(.cancel)
-                return
-            }
-            let forwardedResponse: URLResponse
-            if let http = response as? HTTPURLResponse, let requestURL = schemeTask.request.url {
-                var filteredHeaders: [String: String] = [:]
-                for (rawKey, rawValue) in http.allHeaderFields {
-                    guard let key = rawKey as? String, let value = rawValue as? String else { continue }
-                    if !Self.droppedResponseHeaders.contains(key.lowercased()) {
-                        filteredHeaders[key] = value
-                    }
-                }
-                filteredHeaders["Access-Control-Allow-Origin"] = "abook-pi://app"
-                forwardedResponse = HTTPURLResponse(
-                    url: requestURL,
-                    statusCode: http.statusCode,
-                    httpVersion: "HTTP/1.1",
-                    headerFields: filteredHeaders
-                ) ?? response
-            } else {
-                forwardedResponse = response
-            }
-            schemeTask.didReceive(forwardedResponse)
-            completionHandler(.allow)
+            let disposition = owner?.handleResponse(taskId: taskId, response: response) ?? .cancel
+            completionHandler(disposition)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         let taskId = dataTask.taskIdentifier
         MainActor.assumeIsolated {
-            schemeTasksByTaskId[taskId]?.didReceive(data)
+            owner?.handleData(taskId: taskId, data: data)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let taskId = task.taskIdentifier
         MainActor.assumeIsolated {
-            let requestId = requestIdsByTaskId.removeValue(forKey: taskId)
-            guard let schemeTask = schemeTasksByTaskId.removeValue(forKey: taskId) else { return }
-            dataTasksBySchemeId.removeValue(forKey: ObjectIdentifier(schemeTask))
-            if let error {
-                recordFailure(Self.sanitizedErrorReason(error), requestId: requestId)
-                schemeTask.didFailWithError(error)
-            } else {
-                schemeTask.didFinish()
-            }
+            owner?.handleCompletion(taskId: taskId, error: error)
         }
     }
 }

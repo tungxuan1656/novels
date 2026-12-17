@@ -27,7 +27,7 @@ onCommand(
 		}
 		runtime = new StudyEngineRuntime({
 			generation: params.generation,
-			openDatabase: (gen) => NativeSqliteDatabase.open(gen),
+			openDatabase: (gen, mode) => NativeSqliteDatabase.open(gen, mode),
 			providers: params.providers,
 			recoveryDrainTimeoutMs: params.recoveryDrainTimeoutMs,
 		});
@@ -83,7 +83,9 @@ onCommand(
 	}) => requireRuntime().sendTurn(params),
 );
 
-onCommand("session.stop", (params: { sessionId: number }) => requireRuntime().stopTurn(params.sessionId));
+onCommand("session.stop", (params: { sessionId: number; turnId?: string }) =>
+	requireRuntime().stopTurn(params.sessionId, params.turnId),
+);
 
 onCommand("engine.inspect", () => requireRuntime().inspectHarness());
 

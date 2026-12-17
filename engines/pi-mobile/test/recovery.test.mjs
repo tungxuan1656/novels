@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 
-import { fileURLToPath } from "node:url";
-
-// Bundle src/sessions.ts inside dist/ (gitignored) so Node resolves engines/pi-mobile/node_modules cleanly.
+// Bundle src/sessions.ts into dist/ (gitignored) so Node resolves node_modules cleanly.
 const workDir = mkdtempSync(join(tmpdir(), "abook-pi-recovery-"));
 const sessionsModulePath = fileURLToPath(new URL("../dist/.test-sessions.mjs", import.meta.url));
 await build({
@@ -47,45 +48,92 @@ function sseResponse(text) {
 			controller.close();
 		},
 	});
-	return new Response(stream, {
-		status: 200,
-		headers: { "content-type": "text/event-stream" },
-	});
+	return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
-test("recovery barrier prevents orphaned placed and queued submissions from replaying on fresh Send", async () => {
-	const dbPath = join(workDir, "pi_sessions.sqlite");
-	const receivedPrompts = [];
+function openSqliteWithMode(dbPath, mode) {
+	if (mode === "readOnly") {
+		if (!existsSync(dbPath)) return null;
+		// Wrap Node's DatabaseSync opened with readOnly: true so SQLite itself enforces zero writes.
+		const raw = new DatabaseSync(dbPath, { readOnly: true });
+		return {
+			async exec() {
+				throw new Error("Write exec forbidden on readOnly handle");
+			},
+			async run() {
+				throw new Error("Write run forbidden on readOnly handle");
+			},
+			async runCounted() {
+				throw new Error("Write runCounted forbidden on readOnly handle");
+			},
+			async get(sql, ...params) {
+				return raw.prepare(sql).get(...params);
+			},
+			async all(sql, ...params) {
+				return raw.prepare(sql).all(...params);
+			},
+			async transaction() {
+				throw new Error("Transaction forbidden on readOnly handle");
+			},
+			async close() {
+				raw.close();
+			},
+		};
+	}
+	return openNodeSqliteDatabase(dbPath);
+}
 
-	// Phase 1: Start a turn that hangs mid-request (simulating app kill / WebContent termination)
-	// and also leave a second queued submission behind in SQLite.
-	let releaseHangingRequest;
+function copySqliteSnapshot(sourcePath, destPath) {
+	copyFileSync(sourcePath, destPath);
+	for (const suffix of ["-wal", "-shm"]) {
+		if (existsSync(`${sourcePath}${suffix}`)) {
+			copyFileSync(`${sourcePath}${suffix}`, `${destPath}${suffix}`);
+		}
+	}
+}
+
+const providerConfig = [
+	{
+		id: "mock-local",
+		name: "Mock Local",
+		baseUrl: "http://127.0.0.1:9999/v1",
+		protocol: "openai-completions",
+		models: [{ id: "mock-model", name: "Mock Model" }],
+	},
+];
+
+test("read-only open on fresh path creates no SQLite file", async () => {
+	const missingPath = join(workDir, "fresh-no-create.sqlite");
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(missingPath, mode),
+		providers: providerConfig,
+	});
+	const opened = await runtime.openReadOnly();
+	assert.deepEqual(opened.sessions, []);
+	assert.deepEqual(opened.interruptedSessionIds, []);
+	assert.equal(existsSync(missingPath), false, "Fresh read-only open must NOT create a SQLite file");
+	await runtime.closeHarness();
+});
+
+test("abrupt crash snapshot proves zero-write read-only reopen, non-replay on Fresh Send AND Explicit Retry, crash-window durability, and durable purge", async () => {
+	const liveDbPath = join(workDir, "live_crash.sqlite");
+
+	// Phase 1: Start a turn that hangs mid-request AND queue a second followUp submission.
+	let signalRequestArrived;
 	const requestArrived = new Promise((resolve) => {
-		releaseHangingRequest = resolve;
+		signalRequestArrived = resolve;
 	});
 	let abortPendingFetch;
 
-	const providerConfig = [
-		{
-			id: "mock-local",
-			name: "Mock Local",
-			baseUrl: "http://127.0.0.1:9999/v1",
-			protocol: "openai-completions",
-			models: [{ id: "mock-model", name: "Mock Model" }],
-		},
-	];
-
 	const runtime1 = new StudyEngineRuntime({
 		generation: 1,
-		openDatabase: async () => openNodeSqliteDatabase(dbPath),
+		openDatabase: async (_gen, mode) => openSqliteWithMode(liveDbPath, mode),
 		providers: providerConfig,
 		customFetch: async (_input, init) => {
-			const body = JSON.parse(String(init?.body ?? "{}"));
-			const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === "user");
-			receivedPrompts.push({ phase: 1, content: lastUser?.content ?? "" });
-			releaseHangingRequest();
+			signalRequestArrived();
 			return new Promise((_resolve, reject) => {
-				abortPendingFetch = () => reject(new DOMException("Simulated kill", "AbortError"));
+				abortPendingFetch = () => reject(new DOMException("Simulated crash", "AbortError"));
 				init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
 			});
 		},
@@ -95,20 +143,19 @@ test("recovery barrier prevents orphaned placed and queued submissions from repl
 	const session = await runtime1.createSession({
 		bookKey: "epub:test-book",
 		importId: "imp-v1",
-		title: "Test Session",
+		title: "Crash Proof Session",
 		spoilerGuardEnabled: true,
 		presetId: "qa_tutor",
 		model: { provider: "mock-local", modelId: "mock-model" },
 	});
 
-	// Start turn 1 (will become placed + running task)
 	const hangingTurn = runtime1
 		.sendTurn({
 			sessionId: session.id,
 			turnId: "turn-old-1",
 			requestId: "req-old-1",
 			capabilityToken: "cap-1",
-			text: "OLD_PLACED_PROMPT_NEVER_REPLAY",
+			text: "OLD_PLACED_PROMPT",
 			bookKey: "epub:test-book",
 			importId: "imp-v1",
 			spoilerGuardEnabled: true,
@@ -120,71 +167,169 @@ test("recovery barrier prevents orphaned placed and queued submissions from repl
 		.catch(() => {});
 
 	await requestArrived;
-	assert.equal(receivedPrompts.length, 1);
 
-	// Directly admit a second queued submission on the same conversation while busy (simulating queued follow-up)
-	const { Harness } = await import("@earendil-works/pi-durable");
-	const conv1 = await runtime1["harness"].conversation(session.id, (await import("@earendil-works/chord/context")).BACKGROUND_CONTEXT);
+	// Admit a queued follow-up submission while turn 1 is still active (placed).
+	const conv1 = await runtime1["harness"].conversation(session.id, BACKGROUND_CONTEXT);
 	await conv1.submit(
 		{ type: "input", content: "OLD_QUEUED_PROMPT_NEVER_REPLAY", requestId: "req-old-2", whenBusy: "followUp" },
-		(await import("@earendil-works/chord/context")).BACKGROUND_CONTEXT,
+		BACKGROUND_CONTEXT,
 	);
-	assert.ok(Harness);
 
-	// Simulate sudden process kill: close harness without finishing the turn.
+	// Capture TRUE abrupt-crash snapshots BEFORE closing runtime1!
+	const crashForSendPath = join(workDir, "crash_send.sqlite");
+	const crashForRetryPath = join(workDir, "crash_retry.sqlite");
+	const crashForDoubleCrashPath = join(workDir, "crash_double.sqlite");
+	copySqliteSnapshot(liveDbPath, crashForSendPath);
+	copySqliteSnapshot(liveDbPath, crashForRetryPath);
+	copySqliteSnapshot(liveDbPath, crashForDoubleCrashPath);
+
+	// Clean up runtime1 handles after snapshots are taken.
 	abortPendingFetch?.();
 	await runtime1.closeHarness();
 	await hangingTurn;
 
-	// Phase 2: Fresh runtime reopens same SQLite DB after relaunch.
-	const phase2Requests = [];
-	const runtime2 = new StudyEngineRuntime({
-		generation: 2,
-		openDatabase: async () => openNodeSqliteDatabase(dbPath),
-		providers: providerConfig,
-		customFetch: async (_input, init) => {
-			const body = JSON.parse(String(init?.body ?? "{}"));
-			const userMessages = (body.messages ?? []).filter((m) => m.role === "user").map((m) => m.content);
-			phase2Requests.push({ userMessages });
-			return sseResponse("Fresh answer after clean recovery.");
-		},
-	});
+	// Verify right before reopen that the abrupt-crash snapshot actually contains BOTH placed & queued submissions + live task!
+	{
+		const probeDb = new DatabaseSync(crashForSendPath, { readOnly: true });
+		const statuses = probeDb.prepare("SELECT status FROM submissions ORDER BY id ASC").all().map((r) => r.status);
+		const liveTasks = probeDb.prepare("SELECT status FROM tasks WHERE status != 'terminal'").all();
+		probeDb.close();
+		assert.ok(statuses.includes("placed"), `Expected placed submission in crash DB, got ${JSON.stringify(statuses)}`);
+		assert.ok(statuses.includes("queued"), `Expected queued submission in crash DB, got ${JSON.stringify(statuses)}`);
+		assert.ok(liveTasks.length >= 1, "Expected live non-terminal task in crash DB");
+	}
 
-	// 2a) Read-only reopen MUST NOT fire any provider request and MUST project interrupted status.
-	const opened = await runtime2.openReadOnly();
-	assert.equal(phase2Requests.length, 0, "Read-only reopen must not dispatch any provider request");
-	assert.equal(opened.interruptedSessionIds.includes(session.id), true, "Must flag interrupted session on read-only open");
-	assert.ok(opened.sessions.find((s) => s.id === session.id)?.interruptedTurn, "Session must project interruptedTurn");
+	// Case A: Read-only reopen (zero writes, zero network) -> Fresh Send sends ONLY 1 request and drops OLD_QUEUED_PROMPT.
+	{
+		const beforeMtime = statSync(crashForSendPath).mtimeMs;
+		const requestsA = [];
+		const rtA = new StudyEngineRuntime({
+			generation: 2,
+			openDatabase: async (_gen, mode) => openSqliteWithMode(crashForSendPath, mode),
+			providers: providerConfig,
+			customFetch: async (_input, init) => {
+				const body = JSON.parse(String(init?.body ?? "{}"));
+				requestsA.push((body.messages ?? []).filter((m) => m.role === "user").map((m) => m.content));
+				return sseResponse("Fresh Send Answer");
+			},
+		});
 
-	// 2b) Fresh Send runs recovery barrier first, drains stale placed + queued work with transport disarmed,
-	// and sends ONLY the fresh prompt (never replaying OLD_QUEUED_PROMPT_NEVER_REPLAY as a separate request!).
-	const reply = await runtime2.sendTurn({
-		sessionId: session.id,
-		turnId: "turn-fresh-2",
-		requestId: "req-fresh-2",
-		capabilityToken: "cap-2",
-		text: "FRESH_USER_PROMPT",
-		bookKey: "epub:test-book",
-		importId: "imp-v1",
-		spoilerGuardEnabled: true,
-		maxAllowedUnit: 2,
-		presetId: "qa_tutor",
-		presetPrompt: "",
-		model: { provider: "mock-local", modelId: "mock-model" },
-	});
+		const opened = await rtA.openReadOnly();
+		assert.equal(requestsA.length, 0);
+		assert.equal(statSync(crashForSendPath).mtimeMs, beforeMtime, "Read-only open must not modify DB mtime");
+		assert.ok(opened.interruptedSessionIds.includes(session.id));
+		assert.ok(opened.sessions.find((s) => s.id === session.id)?.interruptedTurn);
 
-	assert.equal(reply.status, "done");
-	assert.equal(reply.text, "Fresh answer after clean recovery.");
-	assert.equal(phase2Requests.length, 1, "Exactly ONE fresh provider request may fire after recovery");
-	const lastUserText = phase2Requests[0].userMessages[phase2Requests[0].userMessages.length - 1];
-	assert.equal(lastUserText, "FRESH_USER_PROMPT");
-	assert.equal(
-		phase2Requests[0].userMessages.some((m) => String(m).includes("OLD_QUEUED_PROMPT_NEVER_REPLAY")),
-		false,
-		"Withdrawn queued prompt must never appear in fresh request",
-	);
+		const transcriptRO = await rtA.getTranscript(session.id);
+		assert.equal(transcriptRO.interrupted, true);
+		assert.ok(transcriptRO.items.some((i) => i.kind === "user" && i.text === "OLD_PLACED_PROMPT"));
 
-	await runtime2.closeHarness();
+		const res = await rtA.sendTurn({
+			sessionId: session.id,
+			turnId: "turn-fresh-a",
+			requestId: "req-fresh-a",
+			capabilityToken: "cap-a",
+			text: "FRESH_PROMPT_A",
+			bookKey: "epub:test-book",
+			importId: "imp-v1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 2,
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(res.status, "done");
+		assert.equal(res.text, "Fresh Send Answer");
+		assert.equal(requestsA.length, 1, "Fresh Send must dispatch exactly 1 request");
+		assert.equal(requestsA[0][requestsA[0].length - 1], "FRESH_PROMPT_A");
+		assert.equal(
+			requestsA[0].some((m) => String(m).includes("OLD_QUEUED_PROMPT_NEVER_REPLAY")),
+			false,
+			"Old queued submission must never be admitted or sent on Fresh Send",
+		);
+
+		// Also verify durable purge on deleteSession physically removes all private rows from SQLite!
+		await rtA.deleteSession(session.id);
+		const afterDeleteTranscript = await rtA.getTranscript(session.id);
+		assert.equal(afterDeleteTranscript.session, null);
+		assert.equal(afterDeleteTranscript.items.length, 0);
+		await rtA.closeHarness();
+
+		const verifyPurgeDb = new DatabaseSync(crashForSendPath, { readOnly: true });
+		assert.equal(verifyPurgeDb.prepare("SELECT COUNT(*) AS c FROM entries WHERE conversation_id = ?").get(session.id).c, 0);
+		assert.equal(verifyPurgeDb.prepare("SELECT COUNT(*) AS c FROM submissions WHERE conversation_id = ?").get(session.id).c, 0);
+		assert.equal(verifyPurgeDb.prepare("SELECT COUNT(*) AS c FROM tasks WHERE conversation_id = ?").get(session.id).c, 0);
+		assert.equal(verifyPurgeDb.prepare("SELECT COUNT(*) AS c FROM conversations WHERE id = ?").get(session.id).c, 0);
+		verifyPurgeDb.close();
+	}
+
+	// Case B: Explicit Retry (continueInterrupted: true) after abrupt crash sends ONLY 1 request and NEVER admits queued prompt.
+	{
+		const requestsB = [];
+		const rtB = new StudyEngineRuntime({
+			generation: 3,
+			openDatabase: async (_gen, mode) => openSqliteWithMode(crashForRetryPath, mode),
+			providers: providerConfig,
+			customFetch: async (_input, init) => {
+				const body = JSON.parse(String(init?.body ?? "{}"));
+				requestsB.push((body.messages ?? []).filter((m) => m.role === "user").map((m) => m.content));
+				return sseResponse("Explicit Retry Answer");
+			},
+		});
+
+		await rtB.openReadOnly();
+		assert.equal(requestsB.length, 0);
+
+		const res = await rtB.sendTurn({
+			sessionId: session.id,
+			turnId: "turn-retry-b",
+			requestId: "req-retry-b",
+			capabilityToken: "cap-b",
+			continueInterrupted: true,
+			bookKey: "epub:test-book",
+			importId: "imp-v1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 2,
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(res.status, "done");
+		assert.equal(res.text, "Explicit Retry Answer");
+		assert.equal(requestsB.length, 1, "Explicit Retry must dispatch exactly 1 request");
+		assert.equal(
+			requestsB[0].some((m) => String(m).includes("OLD_QUEUED_PROMPT_NEVER_REPLAY")),
+			false,
+			"Old queued submission must never be admitted on Explicit Retry",
+		);
+		await rtB.closeHarness();
+	}
+
+	// Case C: Double-crash durability — if a second crash happens right after marker persist / mid-drain,
+	// the persisted interruptedTurn marker survives into the next read-only open.
+	{
+		const rtC1 = new StudyEngineRuntime({
+			generation: 4,
+			openDatabase: async (_gen, mode) => openSqliteWithMode(crashForDoubleCrashPath, mode),
+			providers: providerConfig,
+			onAfterInterruptedMarkerPersisted: async () => {
+				throw new Error("Simulated second crash before drain completes");
+			},
+		});
+		await assert.rejects(() => rtC1.ensureWritableAndRecovered(), /Simulated second crash/);
+		await rtC1.closeHarness();
+
+		const rtC2 = new StudyEngineRuntime({
+			generation: 5,
+			openDatabase: async (_gen, mode) => openSqliteWithMode(crashForDoubleCrashPath, mode),
+			providers: providerConfig,
+		});
+		const reopened = await rtC2.openReadOnly();
+		const s = reopened.sessions.find((item) => item.id === session.id);
+		assert.ok(s?.interruptedTurn, "Persisted interruptedTurn marker must survive a second crash during recovery");
+		await rtC2.closeHarness();
+	}
+
 	rmSync(workDir, { recursive: true, force: true });
 	rmSync(sessionsModulePath, { force: true });
 });

@@ -1,6 +1,15 @@
 // swiftlint:disable switch_case_alignment
 import Foundation
 
+nonisolated enum SQLiteOpenMode: Sendable {
+    case readOnly
+    case readWrite
+}
+
+final nonisolated class SQLiteAuthorizerState: @unchecked Sendable {
+    var allowNativeControl = false
+}
+
 nonisolated enum SQLiteServiceError: LocalizedError, Equatable {
     case closed
     case notOpen

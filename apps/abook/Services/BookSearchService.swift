@@ -96,7 +96,8 @@ nonisolated enum BookSearchService {
         source: BookSearchSource,
         query: String,
         ignoreDiacritics: Bool,
-        maxResults: Int = defaultMaxResults
+        maxResults: Int = defaultMaxResults,
+        maxUnitIndex: Int? = nil
     ) -> AsyncStream<BookSearchEvent> {
         let normalizedQuery = BookSearchMatcher.normalizeQuery(query)
         let cap = max(1, maxResults)
@@ -117,6 +118,7 @@ nonisolated enum BookSearchService {
                             query: normalizedQuery,
                             ignoreDiacritics: ignoreDiacritics,
                             maxResults: cap,
+                            maxUnitIndex: maxUnitIndex,
                             continuation: continuation
                         )
                     case let .pdf(book, handle):
@@ -126,6 +128,7 @@ nonisolated enum BookSearchService {
                             query: normalizedQuery,
                             ignoreDiacritics: ignoreDiacritics,
                             maxResults: cap,
+                            maxUnitIndex: maxUnitIndex,
                             continuation: continuation
                         )
                 }
@@ -146,10 +149,17 @@ nonisolated enum BookSearchService {
         query: String,
         ignoreDiacritics: Bool,
         maxResults: Int,
+        maxUnitIndex: Int?,
         continuation: AsyncStream<BookSearchEvent>.Continuation
     ) {
-        let readableIndices = book.spine.indices.filter {
-            EPUBSchemeHandler.isHTMLResource(path: book.spine[$0].href, mediaType: book.spine[$0].mediaType)
+        let readableIndices = book.spine.indices.filter { index in
+            if let maxUnitIndex, index > maxUnitIndex {
+                return false
+            }
+            return EPUBSchemeHandler.isHTMLResource(
+                path: book.spine[index].href,
+                mediaType: book.spine[index].mediaType
+            )
         }
         let total = readableIndices.count
         guard total > 0 else {
@@ -274,6 +284,7 @@ nonisolated extension BookSearchService {
         query: String,
         ignoreDiacritics: Bool,
         maxResults: Int,
+        maxUnitIndex: Int?,
         continuation: AsyncStream<BookSearchEvent>.Continuation
     ) {
         let total = book.pageCount
@@ -288,12 +299,13 @@ nonisolated extension BookSearchService {
             return
         }
 
-        let pageCount = min(total, document.pageCount)
+        let documentPages = min(total, document.pageCount)
+        let pageLimit = maxUnitIndex.map { min(documentPages, max(0, $0 + 1)) } ?? documentPages
         var totalFound = 0
         var lastScanned = 0
         var sawExtractableText = false
 
-        for pageIndex in 0 ..< pageCount {
+        for pageIndex in 0 ..< pageLimit {
             if Task.isCancelled {
                 return
             }
@@ -308,7 +320,7 @@ nonisolated extension BookSearchService {
             let matches = searchPDFPageText(
                 rawText: rawText,
                 pageIndex: pageIndex,
-                totalPages: pageCount,
+                totalPages: documentPages,
                 query: query,
                 ignoreDiacritics: ignoreDiacritics,
                 remainingLimit: remaining
@@ -318,7 +330,7 @@ nonisolated extension BookSearchService {
             }
 
             totalFound += matches.count
-            continuation.yield(.batch(scanned: lastScanned, total: pageCount, matches: matches))
+            continuation.yield(.batch(scanned: lastScanned, total: pageLimit, matches: matches))
             if totalFound >= maxResults {
                 break
             }
@@ -327,7 +339,7 @@ nonisolated extension BookSearchService {
         if !Task.isCancelled {
             continuation.yield(.completed(
                 scanned: lastScanned,
-                total: pageCount,
+                total: pageLimit,
                 reachedLimit: totalFound >= maxResults,
                 hasExtractableText: sawExtractableText
             ))

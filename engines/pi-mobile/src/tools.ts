@@ -128,14 +128,16 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 					isError: true,
 				};
 			}
-			emit({
-				type: "quiz_presented",
-				generation: turn.capability.generation,
-				turnId: turn.capability.turnId,
-				sessionId: turn.sessionId,
-				quizId: args.quizId,
-				questions: args.questions,
-			});
+			if (!result.duplicate) {
+				emit({
+					type: "quiz_presented",
+					generation: turn.capability.generation,
+					turnId: turn.capability.turnId,
+					sessionId: turn.sessionId,
+					quizId: args.quizId,
+					questions: args.questions,
+				});
+			}
 			return { output: [{ type: "text", text: JSON.stringify(result) }] };
 		},
 	});

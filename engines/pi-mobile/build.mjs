@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
 
 const outdir = new URL("./dist/", import.meta.url);
@@ -81,79 +81,92 @@ const browserOnlyPiAi = {
 	},
 };
 
-const result = await build({
-	plugins: [browserOnlyPiAi],
-	entryPoints: ["src/main.ts"],
-	outfile: "dist/engine.js",
-	bundle: true,
-	format: "esm",
-	platform: "browser",
-	target: "safari17",
-	define: {
-		process: "undefined",
-	},
-	minifySyntax: true,
-	sourcemap: false,
-	metafile: true,
-	logLevel: "info",
-});
+const tmpEngineURL = new URL(".engine.js.tmp", outdir);
+const finalEngineURL = new URL("engine.js", outdir);
 
-// Gate 1: Reject ANY import record (import-statement, dynamic-import, require-call, require-resolve) targeting Node built-ins.
-const nodeViolations = [];
-for (const [file, input] of Object.entries(result.metafile.inputs)) {
-	for (const imp of input.imports) {
-		const raw = imp.path;
-		const bare = raw.startsWith("node:") ? raw.slice(5) : raw;
-		if (raw.startsWith("node:") || NODE_BUILTINS.has(bare)) {
-			nodeViolations.push({ file, path: raw, kind: imp.kind });
+try {
+	const result = await build({
+		plugins: [browserOnlyPiAi],
+		entryPoints: ["src/main.ts"],
+		outfile: tmpEngineURL.pathname,
+		bundle: true,
+		format: "esm",
+		platform: "browser",
+		target: "safari17",
+		define: {
+			process: "undefined",
+		},
+		minifySyntax: true,
+		sourcemap: false,
+		metafile: true,
+		logLevel: "info",
+	});
+
+	// Gate 1: Reject ANY import record targeting Node built-ins.
+	const nodeViolations = [];
+	for (const [file, input] of Object.entries(result.metafile.inputs)) {
+		for (const imp of input.imports) {
+			const raw = imp.path;
+			const bare = raw.startsWith("node:") ? raw.slice(5) : raw;
+			if (raw.startsWith("node:") || NODE_BUILTINS.has(bare)) {
+				nodeViolations.push({ file, path: raw, kind: imp.kind });
+			}
 		}
 	}
-}
-if (nodeViolations.length > 0) {
-	console.error("FATAL: Node built-in imports detected in browser bundle:");
-	for (const v of nodeViolations) {
-		console.error(`  - [${v.kind}] ${v.path} imported by ${v.file}`);
+	if (nodeViolations.length > 0) {
+		console.error("FATAL: Node built-in imports detected in browser bundle:");
+		for (const v of nodeViolations) console.error(`  - [${v.kind}] ${v.path} imported by ${v.file}`);
+		throw new Error("Node built-in import violation");
 	}
-	process.exit(1);
-}
 
-// Gate 2: Reject forbidden packages in bundled inputs.
-const inputPaths = Object.keys(result.metafile.inputs);
-const forbiddenHits = inputPaths.filter((p) => FORBIDDEN_PACKAGES.some((pkg) => p.includes(`/${pkg}/`) || p.includes(`@${pkg}`)));
-if (forbiddenHits.length > 0) {
-	console.error("FATAL: Forbidden packages detected in browser bundle:");
-	for (const hit of forbiddenHits) console.error(`  - ${hit}`);
-	process.exit(1);
-}
+	// Gate 2: Reject forbidden packages in bundled inputs.
+	const inputPaths = Object.keys(result.metafile.inputs);
+	const forbiddenHits = inputPaths.filter((p) =>
+		FORBIDDEN_PACKAGES.some((pkg) => p.includes(`/${pkg}/`) || p.includes(`@${pkg}`)),
+	);
+	if (forbiddenHits.length > 0) {
+		console.error("FATAL: Forbidden packages detected in browser bundle:");
+		for (const hit of forbiddenHits) console.error(`  - ${hit}`);
+		throw new Error("Forbidden package violation");
+	}
 
-// Gate 3: Inspect emitted JS text for executable node:* imports/requires or computed Node loaders.
-const emittedJS = await readFile(new URL("engine.js", outdir), "utf8");
-const rawNodeMatches = emittedJS.match(
-	/(?<![`\w])(?:import|require)\s*\(\s*["']node:[^"']+["']\s*\)|from\s+["']node:[^"']+["']|\bimportNodeModule\b|["']node:(?:fs|fs\/promises|os|http|https|net|tls|child_process|crypto|path|util)["']/g,
-);
-if (rawNodeMatches && rawNodeMatches.length > 0) {
-	console.error("FATAL: Node built-in reference found in emitted dist/engine.js:", rawNodeMatches);
-	process.exit(1);
-}
+	// Gate 3: Inspect emitted JS text for executable node:* imports/requires or computed dynamic loaders.
+	const emittedJS = await readFile(tmpEngineURL, "utf8");
+	const rawNodeMatches = emittedJS.match(
+		/(?<![`\w])(?:import|require)\s*\(\s*["']node:[^"']+["']\s*\)|from\s+["']node:[^"']+["']|\bimportNodeModule\b|["']node:(?:fs|fs\/promises|os|http|https|net|tls|child_process|crypto|path|util)["']|(?<![.\w])import\s*\(\s*(?!["'])/g,
+	);
+	if (rawNodeMatches && rawNodeMatches.length > 0) {
+		console.error("FATAL: Node built-in or computed dynamic import found in emitted bundle:", rawNodeMatches);
+		throw new Error("Disallowed dynamic/node import violation");
+	}
 
-const html = `<!doctype html>
+	// Atomically publish validated artifacts only after all gates pass.
+	await rename(tmpEngineURL, finalEngineURL);
+
+	const html = `<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>ABook pi-mobile engine</title></head>
 <body><script type="module" src="engine.js"></script></body>
 </html>
 `;
-await writeFile(new URL("index.html", outdir), html, "utf8");
+	await writeFile(new URL("index.html", outdir), html, "utf8");
 
-const packages = new Set();
-for (const file of inputPaths) {
-	const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(file);
-	if (match) packages.add(match[1]);
+	const packages = new Set();
+	for (const file of inputPaths) {
+		const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(file);
+		if (match) packages.add(match[1]);
+	}
+	const sha256 = createHash("sha256").update(emittedJS).digest("hex");
+	const manifest = {
+		bundleBytes: Buffer.byteLength(emittedJS, "utf8"),
+		sha256,
+		packages: [...packages].sort(),
+	};
+	await writeFile(new URL("bundle-manifest.json", outdir), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+	console.log(`Built dist/engine.js (${(manifest.bundleBytes / 1024).toFixed(1)} KiB), packages: ${manifest.packages.join(", ")}`);
+} catch (error) {
+	await rm(tmpEngineURL, { force: true });
+	await rm(finalEngineURL, { force: true });
+	await rm(new URL("index.html", outdir), { force: true });
+	throw error;
 }
-const sha256 = createHash("sha256").update(emittedJS).digest("hex");
-const manifest = {
-	bundleBytes: Buffer.byteLength(emittedJS, "utf8"),
-	sha256,
-	packages: [...packages].sort(),
-};
-await writeFile(new URL("bundle-manifest.json", outdir), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
-console.log(`Built dist/engine.js (${(manifest.bundleBytes / 1024).toFixed(1)} KiB), packages: ${manifest.packages.join(", ")}`);

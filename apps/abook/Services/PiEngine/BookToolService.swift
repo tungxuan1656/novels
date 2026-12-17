@@ -102,7 +102,7 @@ final class BookToolService {
                     max(1, params["maxResults"] as? Int ?? Self.hardMaxSearchResults),
                     Self.hardMaxSearchResults
                 )
-                return await handleSearch(
+                return try await handleSearch(
                     armed: armed,
                     query: query,
                     ignoreDiacritics: ignoreDiacritics,
@@ -233,7 +233,7 @@ final class BookToolService {
         query: String,
         ignoreDiacritics: Bool,
         maxResults: Int
-    ) async -> [String: Any] {
+    ) async throws -> [String: Any] {
         let source: BookSearchSource = switch armed.pinned {
             case let .epub(book, archive, archiveURL):
                 .epub(book: book, archiveURL: archiveURL, archive: archive)
@@ -241,8 +241,7 @@ final class BookToolService {
                 .pdf(book: book, handle: handle)
         }
 
-        let maxAllowed = armed.context.spoilerGuardEnabled ? armed.context.maxAllowedUnit : Int.max
-        let scanBudget = armed.context.spoilerGuardEnabled ? 500 : maxResults
+        let maxAllowed: Int? = armed.context.spoilerGuardEnabled ? armed.context.maxAllowedUnit : nil
         var filteredMatches: [[String: Any]] = []
         var hasExtractableText = true
 
@@ -250,9 +249,13 @@ final class BookToolService {
             source: source,
             query: query,
             ignoreDiacritics: ignoreDiacritics,
-            maxResults: scanBudget
+            maxResults: maxResults,
+            maxUnitIndex: maxAllowed
         )
         for await event in stream {
+            guard armedTurn?.capability == armed.capability else {
+                throw BookToolError.disarmed
+            }
             switch event {
                 case let .batch(_, _, matches):
                     for match in matches {
@@ -260,7 +263,7 @@ final class BookToolService {
                             case let .epub(spineIndex, _, _, _): spineIndex
                             case let .pdf(pageIndex, _, _, _): pageIndex
                         }
-                        if unitIndex <= maxAllowed, filteredMatches.count < maxResults {
+                        if maxAllowed.map({ unitIndex <= $0 }) ?? true, filteredMatches.count < maxResults {
                             filteredMatches.append([
                                 "unitIndex": unitIndex,
                                 "title": match.sectionTitle,
@@ -276,6 +279,9 @@ final class BookToolService {
             }
         }
 
+        guard armedTurn?.capability == armed.capability else {
+            throw BookToolError.disarmed
+        }
         return [
             "query": query,
             "matches": filteredMatches,

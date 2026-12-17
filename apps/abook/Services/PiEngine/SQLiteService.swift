@@ -6,10 +6,13 @@ import SQLite3
 ///
 /// Security & durability guarantees:
 /// - Always opens one fixed path (`databaseURL`); caller-supplied DB names/paths are ignored.
-/// - `sqlite3_set_authorizer` blocks `ATTACH`, `DETACH`, `load_extension`, disallowed pragmas, and `VACUUM INTO`.
-/// - Generation-bound transaction tokens isolate multi-RPC transactions; unrelated operations wait until
-/// commit/rollback.
-/// - Engine termination or replacement rolls back any open transaction and closes the old handle before reopening.
+/// - Read-only mode returns `exists: false` without creating files when absent, and uses
+///   `SQLITE_OPEN_READONLY` (no WAL pragma writes) when present.
+/// - Host-only generation authority: only `resetForNewGeneration` advances `currentGeneration`.
+/// - `sqlite3_set_authorizer` blocks `ATTACH`, `DETACH`, `load_extension` (via `arg2`),
+///   raw JS `SQLITE_TRANSACTION`/`SQLITE_SAVEPOINT`, disallowed pragmas, and `VACUUM INTO`.
+/// - Generation-bound transaction tokens isolate multi-RPC transactions; engine loss rolls back
+///   any open transaction cleanly.
 @MainActor
 final class SQLiteService {
     let databaseURL: URL
@@ -34,8 +37,9 @@ final class SQLiteService {
         let txId = params["txId"] as? String
         switch method {
             case "open":
-                try await connection.open(path: databaseURL, generation: generation)
-                return ["ok": true]
+                let mode = (params["mode"] as? String) == "readOnly" ? SQLiteOpenMode.readOnly : .readWrite
+                let exists = try await connection.open(path: databaseURL, generation: generation, mode: mode)
+                return ["ok": true, "exists": exists]
             case "close":
                 await connection.close(generation: generation)
                 return ["ok": true]
@@ -50,22 +54,32 @@ final class SQLiteService {
                 guard let txId else { throw SQLiteServiceError.invalidTransaction }
                 try await connection.rollbackTransaction(generation: generation, txId: txId)
                 return ["ok": true]
-            case "exec":
-                let sql = params["sql"] as? String ?? ""
-                try await connection.exec(sql: sql, generation: generation, txId: txId)
-                return NSNull()
+            case "exec", "run", "runCounted", "get", "all":
+                return try await handleQuery(method: method, params: params, generation: generation, txId: txId)
+            default:
+                throw SQLiteServiceError.unknownMethod(method)
+        }
+    }
+
+    private func handleQuery(
+        method: String,
+        params: [String: Any],
+        generation: Int,
+        txId: String?
+    ) async throws -> Any? {
+        let sql = params["sql"] as? String ?? ""
+        if method == "exec" {
+            try await connection.exec(sql: sql, generation: generation, txId: txId)
+            return NSNull()
+        }
+        let values = try (params["params"] as? [Any] ?? []).map(SQLiteWireValue.init(bridged:))
+        switch method {
             case "run":
-                let sql = params["sql"] as? String ?? ""
-                let values = try (params["params"] as? [Any] ?? []).map(SQLiteWireValue.init(bridged:))
                 _ = try await connection.query(sql: sql, values: values, limit: 0, generation: generation, txId: txId)
                 return NSNull()
             case "runCounted":
-                let sql = params["sql"] as? String ?? ""
-                let values = try (params["params"] as? [Any] ?? []).map(SQLiteWireValue.init(bridged:))
                 return try await connection.runCounted(sql: sql, values: values, generation: generation, txId: txId)
             case "get":
-                let sql = params["sql"] as? String ?? ""
-                let values = try (params["params"] as? [Any] ?? []).map(SQLiteWireValue.init(bridged:))
                 let rows = try await connection.query(
                     sql: sql,
                     values: values,
@@ -74,9 +88,7 @@ final class SQLiteService {
                     txId: txId
                 )
                 return rows.first?.mapValues(\.bridged) ?? NSNull()
-            case "all":
-                let sql = params["sql"] as? String ?? ""
-                let values = try (params["params"] as? [Any] ?? []).map(SQLiteWireValue.init(bridged:))
+            default:
                 let rows = try await connection.query(
                     sql: sql,
                     values: values,
@@ -85,8 +97,6 @@ final class SQLiteService {
                     txId: txId
                 )
                 return rows.map { $0.mapValues(\.bridged) }
-            default:
-                throw SQLiteServiceError.unknownMethod(method)
         }
     }
 
@@ -97,12 +107,7 @@ final class SQLiteService {
 
 private actor SQLiteEngineConnection {
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    private static let allowedPragmas: Set<String> = [
-        "journal_mode",
-        "synchronous",
-        "wal_autocheckpoint",
-        "foreign_keys",
-        "busy_timeout",
+    private static let readOnlyPragmas: Set<String> = [
         "table_info",
         "table_list",
         "index_list",
@@ -112,27 +117,44 @@ private actor SQLiteEngineConnection {
         "quick_check",
         "integrity_check",
         "compile_options",
+    ]
+    private static let nativeSetupPragmas: Set<String> = [
+        "journal_mode",
+        "synchronous",
+        "wal_autocheckpoint",
+        "foreign_keys",
+        "busy_timeout",
         "page_size",
         "cache_size",
     ]
 
+    private let authorizerState = SQLiteAuthorizerState()
     private var db: OpaquePointer?
+    private var isReadOnlyHandle = false
     private var currentGeneration: Int = 0
     private var activeTransaction: (generation: Int, txId: String)?
     private var txWaiters: [CheckedContinuation<Void, Error>] = []
 
-    func open(path url: URL, generation: Int) throws {
-        guard generation >= currentGeneration else {
+    func open(path url: URL, generation: Int, mode: SQLiteOpenMode) throws -> Bool {
+        // Host-only generation authority: JS cannot advance currentGeneration.
+        guard currentGeneration > 0, generation == currentGeneration else {
             throw SQLiteServiceError.staleGeneration
         }
         rollbackAndCloseCurrent(errorForWaiters: SQLiteServiceError.staleGeneration)
-        currentGeneration = generation
 
-        let directory = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if mode == .readOnly, !FileManager.default.fileExists(atPath: url.path) {
+            return false
+        }
+
+        if mode == .readWrite {
+            let directory = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
 
         var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let flags: Int32 = mode == .readOnly
+            ? (SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+            : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX)
         guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK, let handle else {
             let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open database"
             sqlite3_close_v2(handle)
@@ -140,22 +162,29 @@ private actor SQLiteEngineConnection {
         }
 
         sqlite3_busy_timeout(handle, 5000)
-        sqlite3_set_authorizer(handle, Self.authorizerCallback, nil)
+        let contextPtr = Unmanaged.passUnretained(authorizerState).toOpaque()
+        sqlite3_set_authorizer(handle, Self.authorizerCallback, contextPtr)
 
-        for pragma in [
-            "PRAGMA journal_mode = WAL",
-            "PRAGMA synchronous = NORMAL",
-            "PRAGMA wal_autocheckpoint = 1000",
-            "PRAGMA foreign_keys = ON",
-        ] {
-            guard sqlite3_exec(handle, pragma, nil, nil, nil) == SQLITE_OK else {
-                let code = sqlite3_errcode(handle)
-                let message = String(cString: sqlite3_errmsg(handle))
-                sqlite3_close_v2(handle)
-                throw SQLiteServiceError.sqlite(code: code, message: message)
+        if mode == .readWrite {
+            try withNativeControl {
+                for pragma in [
+                    "PRAGMA journal_mode = WAL",
+                    "PRAGMA synchronous = NORMAL",
+                    "PRAGMA wal_autocheckpoint = 1000",
+                    "PRAGMA foreign_keys = ON",
+                ] {
+                    guard sqlite3_exec(handle, pragma, nil, nil, nil) == SQLITE_OK else {
+                        let code = sqlite3_errcode(handle)
+                        let message = String(cString: sqlite3_errmsg(handle))
+                        sqlite3_close_v2(handle)
+                        throw SQLiteServiceError.sqlite(code: code, message: message)
+                    }
+                }
             }
         }
         db = handle
+        isReadOnlyHandle = (mode == .readOnly)
+        return true
     }
 
     func resetForNewGeneration(_ newGeneration: Int) {
@@ -183,9 +212,13 @@ private actor SQLiteEngineConnection {
     func beginTransaction(generation: Int) async throws -> String {
         try await waitForTransactionAccess(generation: generation, txId: nil)
         guard let db else { throw SQLiteServiceError.notOpen }
+        guard !isReadOnlyHandle
+        else { throw SQLiteServiceError.forbiddenSQL("Transactions forbidden in read-only mode") }
         guard generation == currentGeneration else { throw SQLiteServiceError.staleGeneration }
-        guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else {
-            throw sqliteError(db)
+        try withNativeControl {
+            guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else {
+                throw sqliteError(db)
+            }
         }
         let txId = UUID().uuidString
         activeTransaction = (generation: generation, txId: txId)
@@ -198,12 +231,16 @@ private actor SQLiteEngineConnection {
             throw SQLiteServiceError.invalidTransaction
         }
         guard let db else { throw SQLiteServiceError.notOpen }
-        let status = sqlite3_exec(db, "COMMIT", nil, nil, nil)
+        let status: Int32 = withNativeControl {
+            sqlite3_exec(db, "COMMIT", nil, nil, nil)
+        }
         activeTransaction = nil
         resumeAllWaiters()
         if status != SQLITE_OK {
             if sqlite3_get_autocommit(db) == 0 {
-                _ = sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+                withNativeControl {
+                    _ = sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+                }
             }
             throw sqliteError(db)
         }
@@ -215,7 +252,9 @@ private actor SQLiteEngineConnection {
             throw SQLiteServiceError.invalidTransaction
         }
         guard let db else { throw SQLiteServiceError.notOpen }
-        let status = sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+        let status: Int32 = withNativeControl {
+            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+        }
         activeTransaction = nil
         resumeAllWaiters()
         if status != SQLITE_OK {
@@ -256,6 +295,12 @@ private actor SQLiteEngineConnection {
         return try executePrepared(db: db, sql: sql, values: values, limit: limit)
     }
 
+    private func withNativeControl<T>(_ body: () throws -> T) rethrows -> T {
+        authorizerState.allowNativeControl = true
+        defer { authorizerState.allowNativeControl = false }
+        return try body()
+    }
+
     private func waitForTransactionAccess(generation: Int, txId: String?) async throws {
         guard generation == currentGeneration else {
             throw SQLiteServiceError.staleGeneration
@@ -287,10 +332,13 @@ private actor SQLiteEngineConnection {
     private func rollbackAndCloseCurrent(errorForWaiters: Error) {
         if let handle = db {
             if sqlite3_get_autocommit(handle) == 0 {
-                _ = sqlite3_exec(handle, "ROLLBACK", nil, nil, nil)
+                withNativeControl {
+                    _ = sqlite3_exec(handle, "ROLLBACK", nil, nil, nil)
+                }
             }
             sqlite3_close_v2(handle)
             db = nil
+            isReadOnlyHandle = false
         }
         activeTransaction = nil
         let waiters = txWaiters
@@ -413,19 +461,31 @@ private extension SQLiteEngineConnection {
         UnsafePointer<CChar>?,
         UnsafePointer<CChar>?,
         UnsafePointer<CChar>?
-    ) -> Int32 = { _, actionCode, arg1, _, _, _ in
+    ) -> Int32 = { userData, actionCode, arg1, arg2, _, _ in
+        let allowNative = userData.map {
+            Unmanaged<SQLiteAuthorizerState>.fromOpaque($0).takeUnretainedValue().allowNativeControl
+        } ?? false
         switch actionCode {
             case SQLITE_ATTACH, SQLITE_DETACH:
                 return SQLITE_DENY
+            case SQLITE_TRANSACTION, SQLITE_SAVEPOINT:
+                return allowNative ? SQLITE_OK : SQLITE_DENY
             case SQLITE_FUNCTION:
-                if let arg1, String(cString: arg1).lowercased() == "load_extension" {
+                // In SQLite's authorizer API, SQLITE_FUNCTION passes the function name in arg2.
+                if let arg2, String(cString: arg2).lowercased() == "load_extension" {
                     return SQLITE_DENY
                 }
                 return SQLITE_OK
             case SQLITE_PRAGMA:
                 guard let arg1 else { return SQLITE_DENY }
                 let pragmaName = String(cString: arg1).lowercased()
-                return allowedPragmas.contains(pragmaName) ? SQLITE_OK : SQLITE_DENY
+                if readOnlyPragmas.contains(pragmaName) {
+                    return SQLITE_OK
+                }
+                if allowNative, nativeSetupPragmas.contains(pragmaName) {
+                    return SQLITE_OK
+                }
+                return SQLITE_DENY
             default:
                 return SQLITE_OK
         }

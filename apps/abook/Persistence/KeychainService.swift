@@ -23,6 +23,18 @@ final nonisolated class KeychainService: APIKeyStore, @unchecked Sendable {
         self.service = service
     }
 
+    private func baseQuery(forProvider providerId: String) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: providerId,
+        ]
+        #if os(macOS)
+        query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
+    }
+
     func saveKey(_ key: String, forProvider providerId: String) throws {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -33,11 +45,7 @@ final nonisolated class KeychainService: APIKeyStore, @unchecked Sendable {
             throw KeychainError.encodingFailed
         }
 
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: providerId,
-        ]
+        let query = baseQuery(forProvider: providerId)
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
@@ -61,13 +69,9 @@ final nonisolated class KeychainService: APIKeyStore, @unchecked Sendable {
     }
 
     func readKey(forProvider providerId: String) throws -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: providerId,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var query = baseQuery(forProvider: providerId)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound {
@@ -83,11 +87,7 @@ final nonisolated class KeychainService: APIKeyStore, @unchecked Sendable {
     }
 
     func deleteKey(forProvider providerId: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: providerId,
-        ]
+        let query = baseQuery(forProvider: providerId)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainError.unexpectedStatus(status)

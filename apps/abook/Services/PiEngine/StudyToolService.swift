@@ -19,8 +19,14 @@ nonisolated enum StudyToolError: LocalizedError, Equatable {
 /// `pi_sessions.sqlite` so transcript reloads and recovery never duplicate cards or accept conflicting reuse.
 @MainActor
 final class StudyToolService {
+    private struct ArmedQuizTurn {
+        let capability: TurnCapability
+        let sessionId: Int
+        let bookKey: String
+    }
+
     private let storeURL: URL
-    private var armedCapability: TurnCapability?
+    private var armedTurn: ArmedQuizTurn?
     private var records: [String: StudyQuizPresentation] = [:]
 
     init(sessionsDirectory: URL? = nil) {
@@ -29,12 +35,12 @@ final class StudyToolService {
         loadFromDisk()
     }
 
-    func arm(capability: TurnCapability) {
-        armedCapability = capability
+    func arm(capability: TurnCapability, sessionId: Int, bookKey: String) {
+        armedTurn = ArmedQuizTurn(capability: capability, sessionId: sessionId, bookKey: bookKey)
     }
 
     func disarm() {
-        armedCapability = nil
+        armedTurn = nil
     }
 
     func quizzes(forSessionId sessionId: Int) -> [StudyQuizPresentation] {
@@ -52,23 +58,32 @@ final class StudyToolService {
         }
     }
 
+    func deleteQuizzes(forBookKey bookKey: String) throws {
+        let before = records.count
+        records = records.filter { $0.value.bookKey != bookKey }
+        if records.count != before {
+            try persistToDisk()
+        }
+    }
+
     func handle(method: String, params: [String: Any]) throws -> [String: Any] {
-        guard let armed = armedCapability else {
+        guard let armed = armedTurn else {
             throw StudyToolError.disarmed
         }
-        guard let cap = Self.decodeCapability(params["capability"]), cap == armed else {
+        guard let cap = Self.decodeCapability(params["capability"]), cap == armed.capability else {
             throw StudyToolError.unauthorizedCapability
         }
         guard method == "study_present_quiz" else {
             throw StudyToolError.unknownMethod(method)
         }
-        return presentQuiz(params: params)
+        return presentQuiz(params: params, armed: armed)
     }
 
-    private func presentQuiz(params: [String: Any]) -> [String: Any] {
-        guard let sessionId = params["sessionId"] as? Int,
-              let rawQuizId = params["quizId"] as? String
-        else {
+    private func presentQuiz(params: [String: Any], armed: ArmedQuizTurn) -> [String: Any] {
+        if let requestedSessionId = params["sessionId"] as? Int, requestedSessionId != armed.sessionId {
+            return ["presented": false, "count": 0, "error": "session_mismatch"]
+        }
+        guard let rawQuizId = params["quizId"] as? String else {
             return ["presented": false, "count": 0, "error": "invalid_quiz_header"]
         }
         let quizId = rawQuizId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -81,36 +96,16 @@ final class StudyToolService {
             return ["presented": false, "count": 0, "error": "question_count_out_of_range"]
         }
 
-        var parsed: [StudyQuizQuestion] = []
-        var seenQuestionIds = Set<String>()
-        for raw in rawQuestions {
-            guard let id = (raw["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !id.isEmpty,
-                  seenQuestionIds.insert(id).inserted,
-                  let question = (raw["question"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !question.isEmpty,
-                  let options = raw["options"] as? [String],
-                  options.count >= 2,
-                  options.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
-                  let correctIndex = raw["correctIndex"] as? Int,
-                  options.indices.contains(correctIndex),
-                  let explanation = (raw["explanation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !explanation.isEmpty
-            else {
-                return ["presented": false, "count": 0, "error": "invalid_question_payload"]
-            }
-            let citation = (raw["citation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            parsed.append(StudyQuizQuestion(
-                id: id,
-                question: question,
-                options: options,
-                correctIndex: correctIndex,
-                explanation: explanation,
-                citation: citation?.isEmpty == false ? citation : nil
-            ))
+        guard let parsed = Self.parseQuestions(rawQuestions) else {
+            return ["presented": false, "count": 0, "error": "invalid_question_payload"]
         }
 
-        let presentation = StudyQuizPresentation(sessionId: sessionId, quizId: quizId, questions: parsed)
+        let presentation = StudyQuizPresentation(
+            sessionId: armed.sessionId,
+            bookKey: armed.bookKey,
+            quizId: quizId,
+            questions: parsed
+        )
         let key = presentation.id
 
         if let existing = records[key] {
@@ -128,6 +123,38 @@ final class StudyToolService {
             return ["presented": false, "count": 0, "error": "persistence_failed"]
         }
         return ["presented": true, "count": parsed.count, "duplicate": false]
+    }
+
+    private static func parseQuestions(_ rawQuestions: [[String: Any]]) -> [StudyQuizQuestion]? {
+        var parsed: [StudyQuizQuestion] = []
+        var seenQuestionIds = Set<String>()
+        for raw in rawQuestions {
+            guard let id = (raw["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !id.isEmpty,
+                  seenQuestionIds.insert(id).inserted,
+                  let question = (raw["question"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !question.isEmpty,
+                  let options = raw["options"] as? [String],
+                  options.count >= 2,
+                  options.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+                  let correctIndex = raw["correctIndex"] as? Int,
+                  options.indices.contains(correctIndex),
+                  let explanation = (raw["explanation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !explanation.isEmpty
+            else {
+                return nil
+            }
+            let citation = (raw["citation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            parsed.append(StudyQuizQuestion(
+                id: id,
+                question: question,
+                options: options,
+                correctIndex: correctIndex,
+                explanation: explanation,
+                citation: citation?.isEmpty == false ? citation : nil
+            ))
+        }
+        return parsed
     }
 
     private func loadFromDisk() {

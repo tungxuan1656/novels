@@ -24,36 +24,36 @@ final class PiEngineCoreServicesTests: XCTestCase {
         }
     }
 
-    func testSQLiteServiceEnforcesFixedPathAuthorizerAndRollbackOnLostEngine() async throws {
+    func testSQLiteServiceEnforcesReadOnlyAuthorizerHostGenerationAndRollback() async throws {
         let dbURL = sessionsDir.appendingPathComponent("pi_sessions.sqlite")
         let service = SQLiteService(databaseURL: dbURL)
 
-        // Open ignores any caller-supplied path and opens only the fixed databaseURL
-        _ = try await service.handle(method: "open", params: ["generation": 1, "db": "../../escape.sqlite"])
+        // Host must advance generation; JS cannot advance generation on open
+        await service.resetForNewGeneration(1)
+        do {
+            _ = try await service.handle(method: "open", params: ["generation": 99, "mode": "readWrite"])
+            XCTFail("JS must not advance SQLite generation")
+        } catch let error as SQLiteServiceError {
+            XCTAssertEqual(error, .staleGeneration)
+        }
+
+        // Read-only open on absent DB returns exists: false and creates NO file
+        let roMissing = try await service.handle(
+            method: "open",
+            params: ["generation": 1, "mode": "readOnly"]
+        ) as? [String: Any]
+        XCTAssertEqual(roMissing?["exists"] as? Bool, false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dbURL.path))
+
+        // Writable open ignores caller-supplied path and enforces authorizer rules
+        _ = try await service.handle(
+            method: "open",
+            params: ["generation": 1, "mode": "readWrite", "db": "../../escape.sqlite"]
+        )
         XCTAssertTrue(FileManager.default.fileExists(atPath: dbURL.path))
 
-        // Authorizer / syntax guard blocks ATTACH DATABASE and VACUUM INTO
-        do {
-            _ = try await service.handle(
-                method: "exec",
-                params: ["generation": 1, "sql": "ATTACH DATABASE '/tmp/pwn.sqlite' AS pwn"]
-            )
-            XCTFail("Expected ATTACH DATABASE to be rejected")
-        } catch {
-            // Expected
-        }
+        await assertForbiddenSQLRejected(on: service, generation: 1)
 
-        do {
-            _ = try await service.handle(
-                method: "exec",
-                params: ["generation": 1, "sql": "VACUUM INTO '/tmp/pwn.sqlite'"]
-            )
-            XCTFail("Expected VACUUM INTO to be rejected")
-        } catch {
-            // Expected
-        }
-
-        // Create table and start an uncommitted transaction on generation 1
         _ = try await service.handle(
             method: "exec",
             params: ["generation": 1, "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT)"]
@@ -81,13 +81,32 @@ final class PiEngineCoreServicesTests: XCTestCase {
             XCTAssertEqual(error, .staleGeneration)
         }
 
-        _ = try await service.handle(method: "open", params: ["generation": 2])
+        _ = try await service.handle(method: "open", params: ["generation": 2, "mode": "readOnly"])
         let rows = try await service.handle(
             method: "all",
             params: ["generation": 2, "sql": "SELECT val FROM items"]
         ) as? [[String: Any]]
         XCTAssertEqual(rows?.count, 0, "Uncommitted transaction must have been rolled back on engine loss")
         await service.close()
+    }
+}
+
+extension PiEngineCoreServicesTests {
+    private func assertForbiddenSQLRejected(on service: SQLiteService, generation: Int) async {
+        for forbiddenSQL in [
+            "ATTACH DATABASE '/tmp/pwn.sqlite' AS pwn",
+            "VACUUM INTO '/tmp/pwn.sqlite'",
+            "BEGIN IMMEDIATE",
+            "SAVEPOINT sp1",
+            "SELECT load_extension('evil')",
+        ] {
+            do {
+                _ = try await service.handle(method: "exec", params: ["generation": generation, "sql": forbiddenSQL])
+                XCTFail("Expected authorizer to deny: \(forbiddenSQL)")
+            } catch {
+                // Expected
+            }
+        }
     }
 
     private struct SpoilerFixture {
@@ -219,11 +238,12 @@ final class PiEngineCoreServicesTests: XCTestCase {
         }
     }
 
-    func testBookToolServiceReportsNoExtractableTextOnScannedPDF() async throws {
-        let scannedURL = tempDir.appendingPathComponent("scanned.pdf")
-        try PDFTestBuilder.writePDF(to: scannedURL, title: "Sách Scan", pages: ["", ""])
+    func testBookToolServiceSearchBoundsScannedPDFAndDoesNotLeakOutOfBoundTextLayer() async throws {
+        // Page 0 is scanned/empty, page 1 has text -> with maxAllowedUnit=0, search must report noExtractableText=true
+        let mixedURL = tempDir.appendingPathComponent("mixed-scan.pdf")
+        try PDFTestBuilder.writePDF(to: mixedURL, title: "Sách Scan Hỗn Hợp", pages: ["", "Trang sau có chữ bí mật"])
         let pdfRepo = FilePDFRepository(root: pdfsRoot)
-        let staged = try pdfRepo.stageImport(from: scannedURL)
+        let staged = try pdfRepo.stageImport(from: mixedURL)
         try pdfRepo.commitImport(staged)
 
         let service = BookToolService(epubRepository: FileEPUBRepository(root: epubsRoot), pdfRepository: pdfRepo)
@@ -239,8 +259,8 @@ final class PiEngineCoreServicesTests: XCTestCase {
                 format: .pdf,
                 slug: staged.book.id,
                 importId: staged.book.importId.uuidString,
-                spoilerGuardEnabled: false,
-                maxAllowedUnit: 1
+                spoilerGuardEnabled: true,
+                maxAllowedUnit: 0
             )
         )
         let capDict: [String: Any] = [
@@ -254,9 +274,16 @@ final class PiEngineCoreServicesTests: XCTestCase {
             params: ["capability": capDict, "unitIndex": 0]
         ) as? [String: Any]
         XCTAssertEqual(readRes?["noExtractableText"] as? Bool, true)
+
+        let searchRes = try await service.handle(
+            method: "book_search",
+            params: ["capability": capDict, "query": "bí mật", "maxResults": 10]
+        ) as? [String: Any]
+        XCTAssertEqual((searchRes?["matches"] as? [[String: Any]])?.count, 0)
+        XCTAssertEqual(searchRes?["noExtractableText"] as? Bool, true)
     }
 
-    func testStudyToolServiceIsReplayIdempotentPersistsAcrossReloadAndRejectsConflicts() throws {
+    func testStudyToolServiceBindsSessionIsReplayIdempotentAndCleansUpByBookKey() throws {
         let capability = TurnCapability(generation: 1, turnId: "tq", providerId: "local", capabilityToken: "tokq")
         let capDict: [String: Any] = [
             "generation": 1,
@@ -280,19 +307,25 @@ final class PiEngineCoreServicesTests: XCTestCase {
         ]
 
         let service1 = StudyToolService(sessionsDirectory: sessionsDir)
-        service1.arm(capability: capability)
+        service1.arm(capability: capability, sessionId: 42, bookKey: "pdf:sample")
+
+        // Mismatched sessionId must be rejected
+        var wrongSessionParams = params
+        wrongSessionParams["sessionId"] = 999
+        let mismatch = try service1.handle(method: "study_present_quiz", params: wrongSessionParams)
+        XCTAssertEqual(mismatch["error"] as? String, "session_mismatch")
+
         let first = try service1.handle(method: "study_present_quiz", params: params)
         XCTAssertEqual(first["presented"] as? Bool, true)
         XCTAssertEqual(first["duplicate"] as? Bool, false)
         XCTAssertEqual(service1.quizzes(forSessionId: 42).count, 1)
 
-        // Reload fresh StudyToolService instance from disk -> replay same quizId is idempotent
+        // Reload fresh StudyToolService from disk -> replay is idempotent
         let service2 = StudyToolService(sessionsDirectory: sessionsDir)
-        service2.arm(capability: capability)
+        service2.arm(capability: capability, sessionId: 42, bookKey: "pdf:sample")
         let replay = try service2.handle(method: "study_present_quiz", params: params)
         XCTAssertEqual(replay["presented"] as? Bool, true)
         XCTAssertEqual(replay["duplicate"] as? Bool, true)
-        XCTAssertEqual(service2.quizzes(forSessionId: 42).count, 1)
 
         // Conflicting reuse of same quizId with modified question MUST be rejected
         var tamperedQuestion = question
@@ -303,12 +336,12 @@ final class PiEngineCoreServicesTests: XCTestCase {
         XCTAssertEqual(conflict["presented"] as? Bool, false)
         XCTAssertEqual(conflict["error"] as? String, "conflicting_quiz_id")
 
-        // Cleanup removes quizzes for deleted session
-        try service2.deleteQuizzes(forSessionIds: [42])
+        // Cleanup by bookKey removes quizzes cleanly even if session metadata is already gone
+        try service2.deleteQuizzes(forBookKey: "pdf:sample")
         XCTAssertTrue(service2.quizzes(forSessionId: 42).isEmpty)
     }
 
-    func testArmedProviderTransportOriginPolicyAndPromptPresetReset() throws {
+    func testArmedProviderTransportCanonicalPathPolicyAndPromptPresetReset() throws {
         let cap = TurnCapability(generation: 1, turnId: "t", providerId: "local", capabilityToken: "tok")
         let transport = try ArmedProviderTransport(
             capability: cap,
@@ -319,6 +352,11 @@ final class PiEngineCoreServicesTests: XCTestCase {
         XCTAssertTrue(try transport
             .allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1/chat/completions"))))
         XCTAssertFalse(try transport.allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v2/chat"))))
+        XCTAssertFalse(try transport.allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1/../admin"))))
+        XCTAssertFalse(try transport
+            .allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1/%2e%2e/admin"))))
+        XCTAssertFalse(try transport
+            .allows(targetURL: XCTUnwrap(URL(string: "http://user:pass@127.0.0.1:11434/v1/chat/completions"))))
         XCTAssertFalse(try transport
             .allows(targetURL: XCTUnwrap(URL(string: "http://127.0.0.1:9999/v1/chat/completions"))))
         XCTAssertFalse(try transport

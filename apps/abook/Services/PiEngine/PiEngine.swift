@@ -6,6 +6,7 @@ import WebKit
 nonisolated enum PiEngineError: LocalizedError, Equatable {
     case missingEngineBundle(String)
     case contentProcessTerminated
+    case bootTimedOut
     case notStarted
     case missingAPIKey(String)
     case invalidProviderURL(String)
@@ -16,6 +17,7 @@ nonisolated enum PiEngineError: LocalizedError, Equatable {
         switch self {
             case let .missingEngineBundle(path): "Missing prebuilt pi-mobile bundle at \(path)"
             case .contentProcessTerminated: "AI engine WebContent process terminated"
+            case .bootTimedOut: "AI engine failed to report ready before timeout"
             case .notStarted: "AI engine is not started"
             case let .missingAPIKey(provider): "Missing API key in Keychain for provider '\(provider)'"
             case let .invalidProviderURL(url): "Invalid provider URL: \(url)"
@@ -47,10 +49,10 @@ nonisolated struct PiTurnResult: Equatable, Sendable {
 /// Headless hidden-WebView host for ABook's embedded static `pi-mobile` bundle (`abook-pi://`).
 ///
 /// Strictly isolated from `EPUBWebView` (`abook-epub://`):
-/// - Boots lazily on first AI open; never blocks Library startup.
-/// - Reopens durable SQLite transcripts read-only first and enforces a non-replay recovery barrier
-///   before accepting any new Send/Retry.
-/// - Disarms `NetProxy`, `BookToolService`, and `StudyToolService` on Stop, error, or WebContent loss.
+/// - Single-flight lazy boot with navigation error & timeout settlement.
+/// - Reopens durable SQLite transcripts strictly read-only (zero writes, zero network)
+///   and enforces a non-replay recovery barrier before accepting any new Send/Retry.
+/// - Owns turn lifecycle atomically across arm, Stop, error, and WebContent process termination.
 @MainActor
 final class PiEngine: NSObject {
     let logger = Logger(subsystem: "com.tungxuan.abook", category: "PiEngine")
@@ -68,11 +70,15 @@ final class PiEngine: NSObject {
     var isOpened = false
     var activeTurnId: String?
     var activeSessionId: Int?
+    var stoppingTurnTask: Task<Void, Never>?
+    var bootTask: Task<PiOpenSnapshot, Error>?
+    var recoveryTask: Task<PiOpenSnapshot, Error>?
     var readyContinuation: CheckedContinuation<Void, Error>?
+    var readyTimeoutTask: Task<Void, Never>?
     var currentProviders: [AIProviderConfig] = []
 
     var onEvent: ((PiEngineStreamEvent) -> Void)?
-    var onContentProcessTerminated: (() -> Void)?
+    var onContentProcessTerminated: ((PiOpenSnapshot?) -> Void)?
 
     static func defaultBundleDirectory() -> URL? {
         guard let resourceURL = Bundle.main.resourceURL else { return nil }
@@ -103,9 +109,15 @@ final class PiEngine: NSObject {
         }
     }
 
-    /// Lazily starts the hidden WebView and opens the SQLite store **read-only** (zero outbound requests).
+    /// Single-flight lazy start that opens the SQLite store strictly read-only (zero writes, zero outbound traffic).
     func startIfNeeded(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
         currentProviders = providers
+        if let recoveryTask {
+            return try await recoveryTask.value
+        }
+        if let bootTask {
+            return try await bootTask.value
+        }
         if isOpened, webView != nil {
             _ = try await sendCommand(
                 "providers.sync",
@@ -115,7 +127,13 @@ final class PiEngine: NSObject {
             let interrupted = sessions.filter { $0.interruptedTurn != nil }.map(\.id)
             return PiOpenSnapshot(sessions: sessions, interruptedIds: interrupted)
         }
-        return try await bootFreshGeneration(providers: providers)
+        let task = Task { @MainActor [weak self] () throws -> PiOpenSnapshot in
+            guard let self else { throw PiEngineError.notStarted }
+            return try await self.bootFreshGeneration(providers: providers)
+        }
+        bootTask = task
+        defer { bootTask = nil }
+        return try await task.value
     }
 
     func syncProviders(_ providers: [AIProviderConfig]) async throws {
@@ -139,7 +157,7 @@ final class PiEngine: NSObject {
         let session = (dict["session"] as? [String: Any]).flatMap(Self.parseSession)
         let items = Self.parseTranscriptItems(dict["items"])
         let interrupted = dict["interrupted"] as? Bool ?? false
-        let quizzes = studyToolService.quizzes(forSessionId: sessionId)
+        let quizzes = session != nil ? studyToolService.quizzes(forSessionId: sessionId) : []
         return PiTranscriptSnapshot(session: session, items: items, quizzes: quizzes, interrupted: interrupted)
     }
 
@@ -179,6 +197,7 @@ final class PiEngine: NSObject {
         }
         let raw = try await sendCommand("session.deleteForBook", params: ["bookKey": bookKey])
         try studyToolService.deleteQuizzes(forSessionIds: ids)
+        try studyToolService.deleteQuizzes(forBookKey: bookKey)
         return (raw as? [String: Any])?["deletedCount"] as? Int ?? ids.count
     }
 
@@ -193,6 +212,9 @@ final class PiEngine: NSObject {
         model: ActiveModelSelection,
         provider: AIProviderConfig
     ) async throws -> PiTurnResult {
+        if let stoppingTurnTask {
+            await stoppingTurnTask.value
+        }
         guard activeTurnId == nil else {
             throw PiEngineError.turnAlreadyActive
         }
@@ -207,21 +229,22 @@ final class PiEngine: NSObject {
 
         activeTurnId = turnId
         activeSessionId = sessionId
+        defer {
+            if activeTurnId == turnId {
+                activeTurnId = nil
+                activeSessionId = nil
+                disarmAllServices()
+            }
+        }
+
         try bookToolService.arm(capability: capability, context: context)
-        studyToolService.arm(capability: capability)
+        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: context.bookKey)
         netProxy.arm(ArmedProviderTransport(
             capability: capability,
             baseURL: baseURL,
             authHeaderStyle: provider.authHeaderStyle,
             apiKey: apiKey
         ))
-        defer {
-            if activeTurnId == turnId {
-                activeTurnId = nil
-                activeSessionId = nil
-            }
-            disarmAllServices()
-        }
 
         let params = buildTurnParams(
             sessionId: sessionId,
@@ -245,11 +268,25 @@ final class PiEngine: NSObject {
     }
 
     func stopActiveTurn(sessionId: Int) async {
-        activeTurnId = nil
-        activeSessionId = nil
+        let stoppedTurnId = activeTurnId
         disarmAllServices()
-        guard isOpened, webView != nil else { return }
-        _ = try? await sendCommand("session.stop", params: ["sessionId": sessionId])
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.isOpened, self.webView != nil {
+                var params: [String: Any] = ["sessionId": sessionId]
+                if let stoppedTurnId {
+                    params["turnId"] = stoppedTurnId
+                }
+                _ = try? await self.sendCommand("session.stop", params: params)
+            }
+            if self.activeTurnId == stoppedTurnId {
+                self.activeTurnId = nil
+                self.activeSessionId = nil
+            }
+        }
+        stoppingTurnTask = task
+        await task.value
+        stoppingTurnTask = nil
     }
 
     func invalidateActiveTurnForBookChange(bookKey: String? = nil) async {
@@ -259,21 +296,19 @@ final class PiEngine: NSObject {
     }
 
     func shutdown() async {
+        bootTask?.cancel()
+        bootTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        stoppingTurnTask?.cancel()
+        stoppingTurnTask = nil
         activeTurnId = nil
         activeSessionId = nil
         isOpened = false
         disarmAllServices()
+        netProxy.invalidate()
         teardownWebView()
         await sqliteService.close()
-    }
-
-    func simulateProcessLossAndReopenReadOnly() async throws -> PiOpenSnapshot {
-        activeTurnId = nil
-        activeSessionId = nil
-        isOpened = false
-        disarmAllServices()
-        teardownWebView()
-        return try await bootFreshGeneration(providers: currentProviders)
     }
 }
 
