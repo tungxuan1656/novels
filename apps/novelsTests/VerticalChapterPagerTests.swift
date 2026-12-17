@@ -5,7 +5,6 @@ import SwiftUI
 #if os(iOS)
 import UIKit
 #endif
-import WebKit
 import XCTest
 
 @MainActor
@@ -122,26 +121,7 @@ final class VerticalChapterPagerTests: XCTestCase {
         )
     }
 
-    func testAdjacentPageInfoForZIPAndEPUBViewModels() throws {
-        let epubURL = tempDir.appendingPathComponent("pager.epub")
-        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, includeNonLinearNotes: true)
-        let repo = FileEPUBRepository(root: tempDir.appendingPathComponent("epubs", isDirectory: true))
-        let staged = try repo.stageImport(from: epubURL)
-        try repo.commitImport(staged)
-
-        let epubVM = EPUBReaderViewModel(
-            bookId: staged.book.id,
-            repository: repo,
-            progressStore: EPUBProgressStore(defaults: defaults)
-        )
-        epubVM.loadBookIfNeeded()
-        XCTAssertNil(epubVM.prevPageInfo)
-        XCTAssertEqual(epubVM.nextPageInfo?.counter, "【2/2】")
-
-        epubVM.goNext()
-        XCTAssertEqual(epubVM.prevPageInfo?.counter, "【1/2】")
-        XCTAssertNil(epubVM.nextPageInfo)
-
+    func testAdjacentPageInfoForZIPViewModel() throws {
         let book = Book(id: "sample", name: "Truyện mẫu", author: nil, count: 2, references: ["Khởi đầu", "Kết thúc"])
         let zipVM = try ReaderViewModel(
             bookId: book.id,
@@ -200,17 +180,6 @@ final class VerticalChapterPagerTests: XCTestCase {
         XCTAssertTrue(driver.attachedScrollView === replacement)
         driver.detach()
         window.isHidden = true
-    }
-
-    func testDriverAttachesToRealWKWebViewScrollView() {
-        let driver = VerticalPagerGestureDriver()
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        driver.attach(to: webView.scrollView)
-        XCTAssertTrue(driver.isAttached)
-        XCTAssertTrue(driver.attachedScrollView === webView.scrollView)
-        XCTAssertTrue(driver.currentBoundary().isAtTop)
-        driver.detach(from: webView.scrollView)
-        XCTAssertFalse(driver.isAttached)
     }
 
     func testDriverSuppressesHorizontalSwipeDuringAndBrieflyAfterVerticalPan() {

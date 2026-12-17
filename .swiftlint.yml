@@ -1,9 +1,6 @@
-# SwiftLint configuration for Novels — app and unit tests.
-# Swift 5 language mode, minimum iOS 26.0.
-# Tuned for small team: not too strict, but catches real issues.
-
-included:
-  - apps
+# SwiftLint configuration for Novels & ABook monorepo — apps and unit tests.
+# Swift 5 language mode, minimum iOS/macOS 26.0.
+# Paths are passed explicitly by init.sh and .githooks/pre-commit so per-app lint stays isolated.
 
 excluded:
   - DerivedData

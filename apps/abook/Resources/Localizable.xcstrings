@@ -1,0 +1,476 @@
+{
+  "sourceLanguage": "vi",
+  "strings": {
+    "app.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ABook"
+          }
+        }
+      }
+    },
+    "common.bookNotFound": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy sách"
+          }
+        }
+      }
+    },
+    "common.cancel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hủy"
+          }
+        }
+      }
+    },
+    "common.close": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng"
+          }
+        }
+      }
+    },
+    "common.delete": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa"
+          }
+        }
+      }
+    },
+    "common.info": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông tin"
+          }
+        }
+      }
+    },
+    "common.pleaseWait": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng chờ"
+          }
+        }
+      }
+    },
+    "common.retry": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử lại"
+          }
+        }
+      }
+    },
+    "epub.error.archiveTooLarge": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp EPUB vượt quá giới hạn dung lượng (100 MB)"
+          }
+        }
+      }
+    },
+    "epub.error.destinationChanged": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thư viện đã thay đổi trong lúc nhập, vui lòng thử lại"
+          }
+        }
+      }
+    },
+    "epub.error.drmProtected": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sách EPUB có bảo vệ DRM, không thể nhập"
+          }
+        }
+      }
+    },
+    "epub.error.emptySpine": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp EPUB không có nội dung đọc được"
+          }
+        }
+      }
+    },
+    "epub.error.fileNotAccessible": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể đọc tệp EPUB đã chọn"
+          }
+        }
+      }
+    },
+    "epub.error.invalidArchive": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp EPUB không hợp lệ, không thể nhập"
+          }
+        }
+      }
+    },
+    "epub.error.malformedOPF": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp EPUB không đúng cấu trúc, không thể nhập"
+          }
+        }
+      }
+    },
+    "epub.error.saveFailed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể lưu sách EPUB"
+          }
+        }
+      }
+    },
+    "epub.error.unsafePath": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp EPUB chứa đường dẫn không hợp lệ"
+          }
+        }
+      }
+    },
+    "library.delete.failed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể xóa sách"
+          }
+        }
+      }
+    },
+    "library.delete.message": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn có chắc muốn xóa “%@” không?"
+          }
+        }
+      }
+    },
+    "library.delete.success": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xóa “%@”"
+          }
+        }
+      }
+    },
+    "library.delete.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa sách?"
+          }
+        }
+      }
+    },
+    "library.empty.description": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn + để nhập tệp EPUB từ thiết bị"
+          }
+        }
+      }
+    },
+    "library.empty.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có sách"
+          }
+        }
+      }
+    },
+    "library.import.action": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập tệp EPUB"
+          }
+        }
+      }
+    },
+    "library.import.busy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang xử lý nhập sách EPUB, vui lòng hoàn tất trước"
+          }
+        }
+      }
+    },
+    "library.import.closeModalFirst": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng đóng hộp thoại hiện tại rồi thử mở lại tệp EPUB"
+          }
+        }
+      }
+    },
+    "library.import.progress": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang nhập EPUB..."
+          }
+        }
+      }
+    },
+    "library.import.success": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhập sách EPUB"
+          }
+        }
+      }
+    },
+    "library.import.updated": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã cập nhật sách EPUB"
+          }
+        }
+      }
+    },
+    "library.loadError.description": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xảy ra lỗi khi đọc danh sách sách"
+          }
+        }
+      }
+    },
+    "library.loadError.epub": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể tải sách EPUB"
+          }
+        }
+      }
+    },
+    "library.loadError.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể tải thư viện"
+          }
+        }
+      }
+    },
+    "library.overwrite.confirm": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi đè"
+          }
+        }
+      }
+    },
+    "library.overwrite.corrupt": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thư mục sách “%@” đã tồn tại nhưng bị lỗi dữ liệu. Bạn có muốn ghi đè không?"
+          }
+        }
+      }
+    },
+    "library.overwrite.generic": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn có muốn ghi đè sách này không?"
+          }
+        }
+      }
+    },
+    "library.overwrite.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi đè sách?"
+          }
+        }
+      }
+    },
+    "library.overwrite.valid": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thư viện đã có “%@”. Bạn có muốn ghi đè bằng tệp EPUB mới không?"
+          }
+        }
+      }
+    },
+    "library.row.chapterCount": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld chương"
+          }
+        }
+      }
+    },
+    "library.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thư viện"
+          }
+        }
+      }
+    },
+    "reader.appearance": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt phông chữ"
+          }
+        }
+      }
+    },
+    "reader.scrollToBottom": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuộn xuống cuối"
+          }
+        }
+      }
+    },
+    "reader.sheet.alignment": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Căn lề"
+          }
+        }
+      }
+    },
+    "reader.sheet.font": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phông chữ"
+          }
+        }
+      }
+    },
+    "reader.sheet.fontSize": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cỡ chữ"
+          }
+        }
+      }
+    },
+    "reader.sheet.lineHeight": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giãn dòng"
+          }
+        }
+      }
+    },
+    "reader.sheet.theme": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Màu nền"
+          }
+        }
+      }
+    },
+    "reader.sheet.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt đọc"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
