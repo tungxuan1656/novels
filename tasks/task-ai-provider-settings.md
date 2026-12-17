@@ -30,15 +30,15 @@ No model-version rules, capability catalog, native Gemini transport, new depende
 
 ## Sources
 
-- [AI wire contract](../docs/contracts/ai-service.md)
-- [Settings schema](../docs/contracts/settings-schema.md)
-- [Settings behavior](../docs/product/functional-specs/settings-management.md)
+- [AI wire contract](../docs/novels/contracts/ai-service.md)
+- [Settings schema](../docs/novels/contracts/settings-schema.md)
+- [Settings behavior](../docs/novels/product/functional-specs/settings-management.md)
 - [Security](../SECURITY.md)
-- [Verification policy](../docs/decisions/verification.md)
+- [Verification policy](../docs/novels/decisions/verification.md)
 
 ## Plan
 
-[Detailed execution plan](../docs/plans/task-ai-provider-settings.md).
+[Detailed execution plan](../docs/novels/plans/task-ai-provider-settings.md).
 Codex owns all edits; any delegated review is read-only.
 
 ## Verification and Handoff

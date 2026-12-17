@@ -3,13 +3,17 @@
 This index owns navigation and roadmap scope only. Each linked task owns status, ownership, dependencies, evidence and handoff.
 Use descriptive task slugs for new approved work; do not continue the legacy numeric counter.
 
-## Platforms and Sync
+## ABook (`apps/abook` + `engines/pi-mobile`)
+
+Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split ADR](../docs/abook/decisions/monorepo-app-split.md).
+- PR 1 (Phase 1): [Monorepo split — ZIP-only Novels & EPUB-only ABook](task-monorepo-split-abook.md).
+- PR 2 (Phase 2): Native `PDFKit` import, original-page reader, outline, and unified EPUB+PDF offline search (layout limited to PDF/EPUB navigation needs).
+- PR 3 (Phase 3a): Tested `engines/pi-mobile` bridge proof (no production debug UI; streaming, Stop, and non-replay proof on kill/reopen).
+- PR 4 (Phase 3b): AI Study UI, 4 tools with Spoiler Guard, replay-idempotent MCQ quiz cards, and 3 editable `UserDefaults` prompt presets.
+
+## Novels — Platforms and Sync
 
 - [Native macOS and iCloud reading progress](task-macos-reading-sync.md).
-
-## EPUB Reader
-
-- [Dedicated local EPUB reader](task-epub-reader.md).
 
 ## Reader Navigation
 

@@ -18,8 +18,8 @@ Bind continued processing to one prefetch generation, complete expired system ta
 
 ## Sources
 
-- [Background AI processing decision](../docs/decisions/background-ai-processing.md)
-- [Chapter prefetch contract](../docs/product/functional-specs/chapter-prefetch.md)
+- [Background AI processing decision](../docs/novels/decisions/background-ai-processing.md)
+- [Chapter prefetch contract](../docs/novels/product/functional-specs/chapter-prefetch.md)
 
 ## Plan
 

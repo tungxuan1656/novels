@@ -12,7 +12,7 @@ Remove automatic client retries in favor of manual re-processing and resolve stu
 - Update `AIClient.complete` to a single request attempt without loop or backoff; fail immediately on HTTP or network errors. Note: retry and prefetch handling was later consolidated and superseded by [task-rewrite-prefetch-correctness](task-rewrite-prefetch-correctness.md).
 - Keep parallel task groups and fail-fast processing in `AIReadingService`.
 - Fix loading flag lifecycle in `ReaderViewModel.loadAIContent`: handle `CancellationError` explicitly without setting error text or toast; reset `isAIProcessing = false` synchronously in `onDisappear`; ensure prefetch polling finishes its final state sync.
-- Update contract documentation in `docs/contracts/ai-service.md` reflecting single-attempt execution and manual re-processing.
+- Update contract documentation in `docs/novels/contracts/ai-service.md` reflecting single-attempt execution and manual re-processing.
 
 Non-goals: No timeout adjustments, no chunk size changes, and no changes to log presentation screens.
 
@@ -26,9 +26,9 @@ Non-goals: No timeout adjustments, no chunk size changes, and no changes to log 
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/product/functional-specs/chapter-prefetch.md](../docs/product/functional-specs/chapter-prefetch.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/product/functional-specs/chapter-prefetch.md](../docs/novels/product/functional-specs/chapter-prefetch.md)
 - [apps/novels/Services/AIClient.swift](../apps/novels/Services/AIClient.swift)
 - [apps/novels/Services/AIReadingService.swift](../apps/novels/Services/AIReadingService.swift)
 - [apps/novels/Features/Reading/ReaderViewModel.swift](../apps/novels/Features/Reading/ReaderViewModel.swift)

@@ -9,7 +9,7 @@
 ## Scope and non-goals
 
 Complete documentation alignment that drifted after [task-ai-prompt-rewrite](task-ai-prompt-rewrite.md) and finalize the reading sheet inline rewrite layout:
-- Documentation synchronization: Purge legacy references to multi-mode actions (`AI_PROCESS_ACTIONS`, `translate`, `summary`) across `docs/product/overview.md`, `docs/product/glossary.md`, `docs/product/integrations.md`, `docs/product/domain-model.md`, and `docs/design/screens.md`.
+- Documentation synchronization: Purge legacy references to multi-mode actions (`AI_PROCESS_ACTIONS`, `translate`, `summary`) across `docs/novels/product/overview.md`, `docs/novels/product/glossary.md`, `docs/novels/product/integrations.md`, `docs/novels/product/domain-model.md`, and `docs/novels/design/screens.md`.
 - Settings verification: Confirm setting key `AI_PROMPT` with label “Prompt” and default fallback behavior (BR-12).
 - Reader bottom sheet UI: Ensure label “AI Rewrite” with an inline segmented picker (“Không” / “Rewrite”) and button “Xử lý lại” sit beside each other in a single `HStack`, disabled when mode is `none` or processing is active.
 
@@ -26,19 +26,19 @@ Non-goals: No SQLite schema alterations, no additional provider endpoints, and n
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/product/overview.md](../docs/product/overview.md)
-- [docs/product/glossary.md](../docs/product/glossary.md)
-- [docs/product/domain-model.md](../docs/product/domain-model.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/product/functional-specs/settings-management.md](../docs/product/functional-specs/settings-management.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/product/overview.md](../docs/novels/product/overview.md)
+- [docs/novels/product/glossary.md](../docs/novels/product/glossary.md)
+- [docs/novels/product/domain-model.md](../docs/novels/product/domain-model.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/product/functional-specs/settings-management.md](../docs/novels/product/functional-specs/settings-management.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Features/Reading/ReaderBottomSheet.swift](../apps/novels/Features/Reading/ReaderBottomSheet.swift)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed documentation grep audits verifying zero legacy "AI Action" references in target documentation. Executed `./init.sh` full verification (format 0/89, lint 0/89, build PASS, test PASS ~130 tests, drift PASS). Historical test coverage recorded per `docs/decisions/verification.md`.
+- Evidence: Historical verification passed at feature completion. Executed documentation grep audits verifying zero legacy "AI Action" references in target documentation. Executed `./init.sh` full verification (format 0/89, lint 0/89, build PASS, test PASS ~130 tests, drift PASS). Historical test coverage recorded per `docs/novels/decisions/verification.md`.
 - Blockers: None.
 - Next: HISTORICAL: Documentation and inline picker synchronization complete.

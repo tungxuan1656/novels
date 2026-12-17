@@ -2,7 +2,6 @@ import Foundation
 
 nonisolated enum BookSearchTarget: Equatable, Sendable {
     case zip(chapterNumber: Int, paragraphIndex: Int?)
-    case epub(spineIndex: Int, utf16Start: Int, utf16Length: Int, witness: String)
 }
 
 nonisolated struct BookSearchMatch: Identifiable, Equatable, Sendable {
@@ -32,7 +31,6 @@ nonisolated struct BookSearchSnippet: Equatable, Sendable {
 
 nonisolated enum BookSearchMatcher {
     static let defaultSnippetRadius = 55
-    static let maxWitnessUTF16Length = 64
 
     static func normalizeQuery(_ raw: String) -> String {
         collapseWhitespace(raw)
@@ -152,20 +150,6 @@ nonisolated enum BookSearchMatcher {
             matchUTF16Location: prefix.utf16.count,
             matchUTF16Length: matched.utf16.count
         )
-    }
-
-    /// Exact literal projected substring starting at the match UTF-16 offset
-    /// (extended forward to at least 24 UTF-16 units when available to detect in-bounds drift).
-    static func literalWitness(in text: String, matchRange: Range<String.Index>) -> String {
-        let nsRange = NSRange(matchRange, in: text)
-        let nsText = text as NSString
-        let available = nsText.length - nsRange.location
-        guard available > 0 else { return "" }
-        var length = min(available, max(nsRange.length, 24), maxWitnessUTF16Length)
-        if length > 1, (0xD800 ... 0xDBFF).contains(nsText.character(at: nsRange.location + length - 1)) {
-            length -= 1
-        }
-        return nsText.substring(with: NSRange(location: nsRange.location, length: length))
     }
 
     private static func snippetStartIndex(

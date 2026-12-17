@@ -18,7 +18,7 @@ No word dictionary/tooltips, language-detection migration, second cache, MP3 API
 
 ## Sources and Plan
 
-- [Approved feature](../docs/product/functional-specs/bilingual-learning.md).
+- [Approved feature](../docs/novels/product/functional-specs/bilingual-learning.md).
 - [Detailed implementation plan](plans/bilingual-reading.md).
 
 ## Verification and Handoff

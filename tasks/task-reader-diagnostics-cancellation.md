@@ -21,10 +21,10 @@ Do not change provider payloads, streaming, timeout values, cache persistence, l
 
 ## Sources
 
-- [Diagnostics decision](../docs/decisions/diagnostic-log-viewer.md)
-- [AI contract](../docs/contracts/ai-service.md)
-- [Prefetch behavior](../docs/product/functional-specs/chapter-prefetch.md)
-- [Navigation](../docs/design/navigation.md)
+- [Diagnostics decision](../docs/novels/decisions/diagnostic-log-viewer.md)
+- [AI contract](../docs/novels/contracts/ai-service.md)
+- [Prefetch behavior](../docs/novels/product/functional-specs/chapter-prefetch.md)
+- [Navigation](../docs/novels/design/navigation.md)
 - [Security](../SECURITY.md)
 
 ## Plan

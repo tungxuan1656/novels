@@ -1,0 +1,256 @@
+import Foundation
+import SwiftSoup
+
+nonisolated enum BookSearchSource: Sendable {
+    case epub(book: EPUBBook, archiveURL: URL, archive: EPUBArchive? = nil)
+}
+
+/// Shared EPUB body text projection used identically by Swift search and the WebKit bridge.
+nonisolated enum EPUBTextProjection {
+    static let skipTags: [String] = ["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]
+
+    // swiftlint:disable trailing_comma
+    static let blockTags: [String] = [
+        "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BR", "CAPTION", "DD", "DETAILS",
+        "DIALOG", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER",
+        "FORM", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HR", "LI", "MAIN",
+        "NAV", "OL", "P", "PRE", "SECTION", "SUMMARY", "TABLE", "TBODY", "TD",
+        "TFOOT", "TH", "THEAD", "TR", "UL",
+    ]
+    // swiftlint:enable trailing_comma
+
+    private static let skipTagSet = Set(skipTags)
+    private static let blockTagSet = Set(blockTags)
+
+    /// Exact ECMAScript whitespace code units so Swift and JS collapse spaces identically
+    /// (including NBSP and BOM, excluding NEL).
+    static func isWhitespace(_ unit: UInt16) -> Bool {
+        switch unit {
+            // swiftlint:disable switch_case_alignment
+            case 0x0009 ... 0x000D, 0x0020, 0x00A0, 0x1680, 0x2000 ... 0x200A,
+                 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
+                return true
+            default:
+                return false
+                // swiftlint:enable switch_case_alignment
+        }
+    }
+
+    static func projectPreparedHTML(_ rawData: Data) -> String {
+        let preparedData = EPUBHTMLPreparer.prepareChapterHTML(rawData, css: "")
+        guard let html = String(data: preparedData, encoding: .utf8), !html.isEmpty else { return "" }
+        return projectHTMLString(html)
+    }
+
+    static func projectHTMLString(_ html: String) -> String {
+        guard !html.isEmpty, let doc = try? SwiftSoup.parse(html) else { return "" }
+        let root: Node = doc.body() ?? doc
+        var units: [UInt16] = []
+        var pendingSpace = false
+
+        func walk(_ node: Node) {
+            if let textNode = node as? TextNode {
+                for unit in textNode.getWholeText().utf16 {
+                    if isWhitespace(unit) {
+                        if !units.isEmpty {
+                            pendingSpace = true
+                        }
+                    } else {
+                        if pendingSpace {
+                            units.append(0x0020)
+                            pendingSpace = false
+                        }
+                        units.append(unit)
+                    }
+                }
+                return
+            }
+            guard let element = node as? Element else { return }
+            let tag = element.tagName().uppercased()
+            if skipTagSet.contains(tag) {
+                return
+            }
+            let isBlock = blockTagSet.contains(tag)
+            if isBlock, !units.isEmpty {
+                pendingSpace = true
+            }
+            for child in element.getChildNodes() {
+                walk(child)
+            }
+            if isBlock, !units.isEmpty {
+                pendingSpace = true
+            }
+        }
+
+        walk(root)
+        return String(utf16CodeUnits: units, count: units.count)
+    }
+}
+
+nonisolated enum BookSearchService {
+    static let defaultMaxResults = 500
+
+    static func search(
+        source: BookSearchSource,
+        query: String,
+        ignoreDiacritics: Bool,
+        maxResults: Int = defaultMaxResults
+    ) -> AsyncStream<BookSearchEvent> {
+        let normalizedQuery = BookSearchMatcher.normalizeQuery(query)
+        let cap = max(1, maxResults)
+        return AsyncStream { continuation in
+            let worker = Task.detached(priority: .userInitiated) {
+                guard !normalizedQuery.isEmpty else {
+                    continuation.yield(.completed(scanned: 0, total: 0, reachedLimit: false))
+                    continuation.finish()
+                    return
+                }
+                // swiftlint:disable switch_case_alignment
+                switch source {
+                    case let .epub(book, archiveURL, pinnedArchive):
+                        scanEPUB(
+                            book: book,
+                            archiveURL: archiveURL,
+                            pinnedArchive: pinnedArchive,
+                            query: normalizedQuery,
+                            ignoreDiacritics: ignoreDiacritics,
+                            maxResults: cap,
+                            continuation: continuation
+                        )
+                }
+                // swiftlint:enable switch_case_alignment
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in
+                worker.cancel()
+            }
+        }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private static func scanEPUB(
+        book: EPUBBook,
+        archiveURL: URL,
+        pinnedArchive: EPUBArchive?,
+        query: String,
+        ignoreDiacritics: Bool,
+        maxResults: Int,
+        continuation: AsyncStream<BookSearchEvent>.Continuation
+    ) {
+        let readableIndices = book.spine.indices.filter {
+            EPUBSchemeHandler.isHTMLResource(path: book.spine[$0].href, mediaType: book.spine[$0].mediaType)
+        }
+        let total = readableIndices.count
+        guard total > 0 else {
+            continuation.yield(.completed(scanned: 0, total: 0, reachedLimit: false))
+            return
+        }
+        guard let archive = pinnedArchive ?? (try? EPUBArchive(url: archiveURL)) else {
+            continuation.yield(.completed(scanned: 0, total: total, reachedLimit: false))
+            return
+        }
+
+        let linearOrder = Dictionary(uniqueKeysWithValues: book.linearSpineIndices.enumerated().map { ($1, $0) })
+        let linearCount = book.linearSpineIndices.count
+        var totalFound = 0
+        var lastScanned = 0
+
+        for (scanOffset, spineIndex) in readableIndices.enumerated() {
+            if Task.isCancelled {
+                return
+            }
+            lastScanned = scanOffset + 1
+            let remaining = maxResults - totalFound
+            guard remaining > 0 else { break }
+
+            let matches = searchEPUBSpineItem(
+                book: book,
+                archive: archive,
+                spineIndex: spineIndex,
+                linearPosition: linearOrder[spineIndex],
+                linearCount: linearCount,
+                query: query,
+                ignoreDiacritics: ignoreDiacritics,
+                remainingLimit: remaining
+            )
+            if Task.isCancelled {
+                return
+            }
+
+            totalFound += matches.count
+            continuation.yield(.batch(scanned: lastScanned, total: total, matches: matches))
+            if totalFound >= maxResults {
+                break
+            }
+        }
+
+        if !Task.isCancelled {
+            continuation.yield(.completed(scanned: lastScanned, total: total, reachedLimit: totalFound >= maxResults))
+        }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private static func searchEPUBSpineItem(
+        book: EPUBBook,
+        archive: EPUBArchive,
+        spineIndex: Int,
+        linearPosition: Int?,
+        linearCount: Int,
+        query: String,
+        ignoreDiacritics: Bool,
+        remainingLimit: Int
+    ) -> [BookSearchMatch] {
+        guard remainingLimit > 0, book.spine.indices.contains(spineIndex) else { return [] }
+        let spineItem = book.spine[spineIndex]
+        guard case let .found(entry, _) = archive.lookup(spineItem.href),
+              let rawData = try? archive.extractData(forEntry: entry)
+        else { return [] }
+
+        let projected = EPUBTextProjection.projectPreparedHTML(rawData)
+        guard !projected.isEmpty else { return [] }
+
+        let ranges = BookSearchMatcher.matchRanges(
+            in: projected, query: query, ignoreDiacritics: ignoreDiacritics, limit: remainingLimit
+        )
+        guard !ranges.isEmpty else { return [] }
+
+        let sectionTitle = epubSectionTitle(
+            spineItem: spineItem, spineIndex: spineIndex, linearPosition: linearPosition, linearCount: linearCount
+        )
+
+        return ranges.enumerated().map { occurrenceIndex, range in
+            let snippet = BookSearchMatcher.makeSnippet(in: projected, matchRange: range)
+            let nsRange = NSRange(range, in: projected)
+            let witness = BookSearchMatcher.literalWitness(in: projected, matchRange: range)
+            return BookSearchMatch(
+                id: "epub-\(spineIndex)-\(occurrenceIndex)",
+                sectionTitle: sectionTitle,
+                snippet: snippet.text,
+                matchUTF16Location: snippet.matchUTF16Location,
+                matchUTF16Length: snippet.matchUTF16Length,
+                target: .epub(
+                    spineIndex: spineIndex,
+                    utf16Start: nsRange.location,
+                    utf16Length: nsRange.length,
+                    witness: witness
+                )
+            )
+        }
+    }
+
+    private static func epubSectionTitle(
+        spineItem: EPUBSpineItem,
+        spineIndex: Int,
+        linearPosition: Int?,
+        linearCount: Int
+    ) -> String {
+        let trimmed = spineItem.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let customTitle = trimmed?.isEmpty == false ? trimmed : nil
+        if let linearPosition {
+            let title = customTitle ?? "Chương \(linearPosition + 1)"
+            return "【\(linearPosition + 1)/\(linearCount)】 \(title)"
+        }
+        let title = customTitle ?? "Mục \(spineIndex + 1)"
+        return "【Phụ lục】 \(title)"
+    }
+}

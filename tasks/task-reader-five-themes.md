@@ -28,10 +28,10 @@ Non-goals: No changes to non-reader screens; no changes to font sizes, line heig
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/design/design-system.md](../docs/design/design-system.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/design/design-system.md](../docs/novels/design/design-system.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Domain/ReadingTheme.swift](../apps/novels/Domain/ReadingTheme.swift)
 - [apps/novels/Resources/DesignTokens.swift](../apps/novels/Resources/DesignTokens.swift)
 - [apps/novels/Features/Reading/ReaderBottomSheet.swift](../apps/novels/Features/Reading/ReaderBottomSheet.swift)

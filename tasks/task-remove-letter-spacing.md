@@ -28,12 +28,12 @@ Non-goals: No changes to font family, font size, line height ("Giãn dòng"), re
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/settings-schema.md](../docs/contracts/settings-schema.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/design/design-system.md](../docs/design/design-system.md)
-- [docs/design/screens.md](../docs/design/screens.md)
-- [docs/product/domain-model.md](../docs/product/domain-model.md)
-- [docs/product/glossary.md](../docs/product/glossary.md)
+- [docs/novels/contracts/settings-schema.md](../docs/novels/contracts/settings-schema.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/design/design-system.md](../docs/novels/design/design-system.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
+- [docs/novels/product/domain-model.md](../docs/novels/product/domain-model.md)
+- [docs/novels/product/glossary.md](../docs/novels/product/glossary.md)
 - [apps/novels/Domain/TypographySetting.swift](../apps/novels/Domain/TypographySetting.swift)
 - [apps/novels/Persistence/SettingsStore.swift](../apps/novels/Persistence/SettingsStore.swift)
 - [apps/novels/Features/Reading/ReaderBottomSheet.swift](../apps/novels/Features/Reading/ReaderBottomSheet.swift)

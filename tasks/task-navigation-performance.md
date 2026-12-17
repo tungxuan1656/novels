@@ -22,11 +22,11 @@ Fix reported hitches entering the AI Log and Cache Manager and returning from Se
 ## Sources
 
 - [Architecture](../ARCHITECTURE.md)
-- [Book library](../docs/product/functional-specs/book-library.md)
-- [Settings and cache](../docs/product/functional-specs/settings-management.md)
-- [Diagnostic viewer decision](../docs/decisions/diagnostic-log-viewer.md)
-- [Local data](../docs/contracts/local-data.md)
-- [Focused verification](../docs/decisions/verification.md)
+- [Book library](../docs/novels/product/functional-specs/book-library.md)
+- [Settings and cache](../docs/novels/product/functional-specs/settings-management.md)
+- [Diagnostic viewer decision](../docs/novels/decisions/diagnostic-log-viewer.md)
+- [Local data](../docs/novels/contracts/local-data.md)
+- [Focused verification](../docs/novels/decisions/verification.md)
 
 ## Plan
 

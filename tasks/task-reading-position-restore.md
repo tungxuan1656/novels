@@ -26,8 +26,8 @@ Non-goals: No zero-flash or animation-free mandate (a brief jump to top before s
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/product/flows.md](../docs/product/flows.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
+- [docs/novels/product/flows.md](../docs/novels/product/flows.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
 - [apps/novels/Features/Reading/ReaderView.swift](../apps/novels/Features/Reading/ReaderView.swift)
 - [apps/novels/Features/Reading/ScrollOffsetPreference.swift](../apps/novels/Features/Reading/ScrollOffsetPreference.swift)
 - [apps/novels/Persistence/SettingsStore.swift](../apps/novels/Persistence/SettingsStore.swift)

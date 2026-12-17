@@ -3,7 +3,7 @@ import SwiftUI
 // swiftlint:disable:next type_body_length
 struct ReaderBottomSheet: View {
     @Bindable var settingsStore: SettingsStore
-    var viewModel: ReaderViewModel?
+    var viewModel: ReaderViewModel
     var onClose: () -> Void
     @Environment(Router.self) private var router: Router?
     @State private var diagnosticsStore: DiagnosticsStore = .shared
@@ -45,10 +45,8 @@ struct ReaderBottomSheet: View {
                     themeSection
                     themeDivider
 
-                    if let viewModel {
-                        aiModeSection(viewModel: viewModel)
-                        themeDivider
-                    }
+                    aiModeSection(viewModel: viewModel)
+                    themeDivider
 
                     HStack {
                         Text("Phông chữ")
@@ -93,10 +91,6 @@ struct ReaderBottomSheet: View {
                         step: 0.5,
                         format: "%.1f"
                     )
-
-                    if viewModel == nil {
-                        epubAlignmentSection
-                    }
                 }
                 .padding(.horizontal, DesignTokens.spacing12)
                 .padding(.bottom, DesignTokens.spacing16)
@@ -108,7 +102,6 @@ struct ReaderBottomSheet: View {
         #endif
         .preferredColorScheme(theme.preferredColorScheme)
         .task {
-            guard viewModel != nil else { return }
             await diagnosticsStore.observe()
         }
     }
@@ -378,34 +371,6 @@ struct ReaderBottomSheet: View {
         }
         .frame(minHeight: 36)
         .contentShape(Rectangle())
-    }
-
-    private var epubAlignmentSection: some View {
-        HStack {
-            Text("Căn lề")
-                .font(.subheadline)
-                .foregroundStyle(theme.textPrimary)
-            Spacer()
-            Picker(
-                "Căn lề",
-                selection: Binding(
-                    get: { settingsStore.epubTextAlignment },
-                    set: {
-                        settingsStore.epubTextAlignment = $0
-                        settingsStore.save()
-                    }
-                )
-            ) {
-                ForEach(EPUBTextAlignment.allCases) { option in
-                    Text(option.title).tag(option)
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .tint(theme.textPrimary)
-            .accessibilityIdentifier("epubTextAlignmentPicker")
-        }
-        .frame(minHeight: 36)
     }
 
     private func clampAndSaveFontSize(_ value: Double) {

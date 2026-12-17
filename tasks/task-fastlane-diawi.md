@@ -15,7 +15,7 @@ Configure Fastlane for automated iOS IPA builds and distribution via Diawi:
 - Integrate Diawi upload and polling using `curl`, reading credentials exclusively from `ENV["DIAWI_TOKEN"]` in compliance with `SECURITY.md`.
 - Append Fastlane build and report output paths to `.gitignore`.
 
-Non-goals: No Android lanes (repository is strictly iPhone-only per `docs/decisions/ios-scope.md`); no hardcoded tokens; no CI/CD pipeline automation; no App Store Connect or TestFlight publishing.
+Non-goals: No Android lanes (repository is strictly iPhone-only per `docs/novels/decisions/ios-scope.md`); no hardcoded tokens; no CI/CD pipeline automation; no App Store Connect or TestFlight publishing.
 
 ## Acceptance
 
@@ -29,7 +29,7 @@ Non-goals: No Android lanes (repository is strictly iPhone-only per `docs/decisi
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
 - [SECURITY.md](../SECURITY.md)
-- [docs/decisions/ios-scope.md](../docs/decisions/ios-scope.md)
+- [docs/novels/decisions/ios-scope.md](../docs/novels/decisions/ios-scope.md)
 - [fastlane/Fastfile](../fastlane/Fastfile)
 - [fastlane/Appfile](../fastlane/Appfile)
 - [Gemfile](../Gemfile)

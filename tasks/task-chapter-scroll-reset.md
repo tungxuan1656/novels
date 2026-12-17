@@ -24,12 +24,12 @@ Non-goals: No alterations to gestures, swipe thresholds, `EdgeSwipeDecision`, or
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/product/functional-specs/book-reader.md](../docs/product/functional-specs/book-reader.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/product/functional-specs/book-reader.md](../docs/novels/product/functional-specs/book-reader.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [apps/novels/Features/Reading/ReaderView.swift](../apps/novels/Features/Reading/ReaderView.swift)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed full `./init.sh` build-only verification PASS (format 0/57, lint 0 violations, build PASS on iPhone 17 Pro iOS 26.5, test skipped by repository decision per `docs/decisions/verification.md`, drift check PASS 21/22). Code change isolated to adding `.id(viewModel.chapterNumber)` on `ScrollView`. Real-device gesture QA was deferred to manual device testing.
+- Evidence: Historical verification passed at feature completion. Executed full `./init.sh` build-only verification PASS (format 0/57, lint 0 violations, build PASS on iPhone 17 Pro iOS 26.5, test skipped by repository decision per `docs/novels/decisions/verification.md`, drift check PASS 21/22). Code change isolated to adding `.id(viewModel.chapterNumber)` on `ScrollView`. Real-device gesture QA was deferred to manual device testing.
 - Blockers: None.
 - Next: HISTORICAL: Manual gesture QA on physical device to verify swipe transitions during active scroll inertia.

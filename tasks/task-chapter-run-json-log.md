@@ -29,9 +29,9 @@ Non-goals: No persisted logging to SQLite or filesystem; no JSON copy/share expo
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/decisions/diagnostic-log-viewer.md](../docs/decisions/diagnostic-log-viewer.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/decisions/diagnostic-log-viewer.md](../docs/novels/decisions/diagnostic-log-viewer.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [SECURITY.md](../SECURITY.md)
 - [apps/novels/Domain/DiagnosticsEntry.swift](../apps/novels/Domain/DiagnosticsEntry.swift)
 - [apps/novels/Services/DiagnosticsLog.swift](../apps/novels/Services/DiagnosticsLog.swift)
@@ -39,6 +39,6 @@ Non-goals: No persisted logging to SQLite or filesystem; no JSON copy/share expo
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed `./init.sh` full PASS across format, lint, build, unit tests (including `LogScreenGroupingTests` 11/11 and `AIClientTests` payload tests), and drift checks. Superseded flat-timeline behavior is documented in `docs/decisions/diagnostic-log-viewer.md`. Further UI refinements occurred in [task-log-viewer-correctness](task-log-viewer-correctness.md).
+- Evidence: Historical verification passed at feature completion. Executed `./init.sh` full PASS across format, lint, build, unit tests (including `LogScreenGroupingTests` 11/11 and `AIClientTests` payload tests), and drift checks. Superseded flat-timeline behavior is documented in `docs/novels/decisions/diagnostic-log-viewer.md`. Further UI refinements occurred in [task-log-viewer-correctness](task-log-viewer-correctness.md).
 - Blockers: None.
 - Next: HISTORICAL: Manual verification of chapter-run rows, error expansion, and raw JSON presentation.

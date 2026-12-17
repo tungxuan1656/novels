@@ -29,9 +29,9 @@ Non-goals: No expansion of the 500-entry in-memory ring buffer; no disk or datab
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/decisions/diagnostic-log-viewer.md](../docs/decisions/diagnostic-log-viewer.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/design/screens.md](../docs/design/screens.md)
+- [docs/novels/decisions/diagnostic-log-viewer.md](../docs/novels/decisions/diagnostic-log-viewer.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/design/screens.md](../docs/novels/design/screens.md)
 - [SECURITY.md](../SECURITY.md)
 - [apps/novels/Features/Diagnostics/LogScreen.swift](../apps/novels/Features/Diagnostics/LogScreen.swift)
 - [apps/novels/Services/DiagnosticsLog.swift](../apps/novels/Services/DiagnosticsLog.swift)

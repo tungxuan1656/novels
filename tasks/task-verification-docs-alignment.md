@@ -22,7 +22,7 @@ Align the deployment floor, documentation and the preceding task handoff. No UI 
 
 ## Sources
 
-- [Verification policy](../docs/decisions/verification.md); [iOS scope](../docs/decisions/ios-scope.md).
+- [Verification policy](../docs/novels/decisions/verification.md); [iOS scope](../docs/novels/decisions/ios-scope.md).
 - [Architecture](../ARCHITECTURE.md); [agent rules](../AGENTS.md).
 - `apps/novelsTests/`, `apps/novels.xcodeproj`, `init.sh`, `.githooks/pre-commit`.
 

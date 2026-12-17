@@ -1,24 +1,37 @@
-# SECURITY.md — Novels
+# SECURITY.md — Monorepo (`novels` & `abook`)
 
-> No invented credential store, encryption, or log-retention mechanism here.
+> Shared security posture and per-app trust boundaries. Do not invent unapproved encryption, telemetry, or log-retention mechanisms here.
 
-## Confirmed Boundaries
+## Shared Rules
 
-- **Single user.** No app account, multi-user features, or server-side session. Private iCloud shares only reading checkpoints between the user’s Apple devices; it never receives book files, chapter text, settings, caches, or credentials. Library and Reader work offline after import (BR-01). See [reading progress sync](docs/decisions/reading-progress-sync.md).
-- **Catalog auth:** none. Listing is read-only; download link is public `exportUrl`. See `docs/contracts/catalog-api.md`.
-- **AI auth:** the masked `AI_API_KEY` setting generates `Authorization: Bearer ...`. Custom `AI_CUSTOM_HEADERS` authentication wins case-insensitively. Native Anthropic authentication still uses custom `x-api-key`; the app does not convert Bearer. No secret is hard-coded in docs or business rules. See `docs/contracts/ai-service.md` and `docs/contracts/settings-schema.md`.
-- **Storage for `AI_API_KEY`, `AUDIO_API_KEY` and `AI_CUSTOM_HEADERS`:** `UserDefaults` via `@Observable`. No `Keychain`. See `docs/contracts/local-data.md` and `docs/contracts/settings-schema.md`.
-- **No persisted Network Logger:** removed from product and design (see `docs/decisions/network-logger-removed.md`). In-session diagnostic timeline only, with redaction per `docs/decisions/diagnostic-log-viewer.md`. No credential at-rest, no retention.
-- **Network scope:** catalog (`BOOKS_API_URL`), AI (`OPENAI_API_URL`), optional sentence audio (`docs/contracts/audio-service.md`), and explicit Google sentence lookup need network. Google lookup opens the system browser (an in-app sheet on iPhone) and sends only the selected sentence in a search query, never a chapter automatically. No scraping or Google account/API integration. Apple speech uses the system synthesizer; voices may need an initial system download. API speech sends only the selected sentence and model on an explicit tap, using a separate Bearer key over fixed HTTPS. No API sentence, credential or response-body logging; no persisted audio or automatic retries. Session audio and its sentence/model/credential cache keys stay in RAM and are not serialized. Reading, local EPUB import/reading, library, settings sanitize, offset, and typography restore need no network. ATS permits HTTP for all domains via `NSAllowsArbitraryLoads`. HTTP sends content and credentials without transport encryption; prefer HTTPS. Port `8317` belongs to the default endpoint.
-- **Offline EPUB WebView isolation:** `EPUBReaderView` loads only local archive entries and whitelisted bundled fonts over `novels-epub://` with `preferences.allowsContentJavaScript = false`, strict CSP (`default-src 'none'; script-src 'none'`), a fail-closed `WKContentRuleList` blocking outbound subresources and child frames, an isolated `WKContentWorld` bridge, and a single-use app-initiated navigation allowlist. Explicit user-tapped `http`/`https` links inside an EPUB open in the system browser instead of navigating the reader WebView. Archive ingestion enforces a 100 MB source/uncompressed cap, 5,000-entry cap, path-traversal checks, CRC32 verification on all entries yielded by `ZIPFoundation`, and fail-closed `META-INF/encryption.xml` parsing (`shouldResolveExternalEntities = false`, allowing font-only OCF obfuscation skipped via 404 fallback in v1). See `docs/decisions/epub-reader.md`.
-- **No secrets in repo:** docs and examples contain no real API keys, tokens, or credentials. Use redacted placeholders (`Bearer ...`). Do not add them.
+- **Single user, local-first:** Neither app has user accounts, multi-user auth, or a hosted app backend.
+- **No secrets in repo:** Docs, fixtures, and examples MUST NOT contain real API keys, tokens, or credentials. Use redacted placeholders (`{"Authorization":"Bearer ..."}`).
+- **Transport:** Prefer HTTPS for remote LLM/API endpoints. Local self-hosted endpoints (e.g., `localhost`, LAN Ollama/vLLM/proxy) over plain HTTP transmit prompts and keys unencrypted on that network.
+- **No secret logging:** Never log raw API keys, `Authorization`, `x-api-key`, or credential headers to OSLog, crash logs, or disk.
 
-## Sensitive Inputs
+---
 
-- `AI_API_KEY`, `AUDIO_API_KEY` and custom JSON settings can contain credentials. Mask the key in Settings and redact authentication headers in diagnostics. Treat their values as sensitive and keep them out of docs and examples. The app ignores invalid JSON (see `docs/contracts/settings-schema.md`).
+## `novels` Boundaries
 
-## Guidance for Contributors
+- **Data & sync:** Private iCloud shares only reading checkpoints between the user's Apple devices; it never uploads books, chapter text, settings, caches, or credentials.
+- **Catalog auth:** None (read-only public listing and `exportUrl`). See [catalog-api.md](docs/novels/contracts/catalog-api.md).
+- **AI & audio credentials:** `AI_API_KEY`, `AUDIO_API_KEY`, and `AI_CUSTOM_HEADERS` are stored in `UserDefaults` via `@Observable` (no Keychain per [local-persistence.md](docs/novels/decisions/local-persistence.md)). Masked in Settings UI; auth headers redacted in in-session diagnostics.
+- **Diagnostics:** In-session RAM ring buffer (500 entries) only; no persisted Network Logger ([diagnostic-log-viewer.md](docs/novels/decisions/diagnostic-log-viewer.md)).
+- **Network scope:** Catalog, uncached AI, optional sentence audio, and explicit user-tapped Google lookup need network; local reading and Apple speech do not. ATS allows arbitrary HTTP loads for user-configured endpoints (default `http://localhost:8317`).
 
-- Use redacted placeholders in docs (for example `{"Authorization":"Bearer ..."}`).
-- Link settings handling to `docs/contracts/settings-schema.md` and local boundaries to `docs/contracts/local-data.md` rather than duplicating.
-- Do not add `Keychain` or persisted log-retention/network-logging mechanisms. In-session diagnostics only per `docs/decisions/diagnostic-log-viewer.md`. See `docs/decisions/local-persistence.md`.
+---
+
+## `abook` Boundaries
+
+- **Offline EPUB WebView isolation (`abook-epub://`, live):**
+  - Loads only local archive entries and bundled fonts with `preferences.allowsContentJavaScript = false`, strict CSP (`default-src 'none'; script-src 'none'`), fail-closed `WKContentRuleList` blocking outbound subresources and child frames, isolated `WKContentWorld` bridge, and single-use app-initiated navigation allowlist.
+  - Explicit user-tapped `http`/`https` links open in the system browser.
+  - Archive ingestion enforces 100 MB cap, 5,000-entry cap, path-traversal checks, CRC32 verification on all yielded entries, and fail-closed `META-INF/encryption.xml` parsing (font-only OCF obfuscation skipped via 404; DRM rejected). See [epub-reader.md](docs/abook/decisions/epub-reader.md).
+- **Local PDF validation *(Target: Phase 2)*:** `PDFKit` validates archive openability locally, rejects password-locked PDFs, and enforces a provisional 200 MiB pre-copy import/disk cap (not a PDF memory-safety guarantee). External user files are copied read-only and never modified or deleted.
+- **Outbound AI data disclosure *(Target: Phase 3)*:** When the user explicitly sends an AI request, book excerpts returned by tools, selected passages, user questions, and prior session context are transmitted to the user-configured LLM provider or self-hosted endpoint. ABook MUST disclose this outbound transmission clearly before first send (and obtain any required consent for third-party processing). Offline reading, search, and viewing past transcripts never transmit data.
+- **Embedded `pi-mobile` WebView isolation (`abook-pi://`, *Target: Phase 3*):**
+  - Runs only the static build-time `dist/engine.js` bundle shipped inside `ABook.app`.
+  - **No dynamic code execution:** MUST NOT include `esbuild-wasm`, remote JS extension downloading, shell (`a-Shell`/`dash`), or CPython runtimes. User-customizable prompt presets are plain text stored in `UserDefaults`; Spoiler Guard and tool rules remain enforced outside editable prompt text.
+  - **Scoped native tools:** `BookToolService` exposes only the active book's read-only outline, bounded text, and offline search (enforcing Spoiler Guard in Swift across outline, read, search, and passage selection). `SQLiteService` enforces one fixed database path (`Application Support/abook/sessions/pi_sessions.sqlite`) with no caller-selected paths. `pi-mobile` has no arbitrary filesystem access, and EPUB content never has access to the engine bridge.
+  - **Networking, ATS & LAN policy (separate from `novels`):** Outbound LLM calls flow through Swift streaming `NetProxy` (`URLSession`), scoped strictly to the active configured provider endpoint/host (including redirects — never a general-purpose HTTP proxy). `URLSession` bypasses WebKit CORS, not ATS or iOS Local Network permissions: ABook defines its own ATS policy (preferring HTTPS by default, with explicit opt-in or local-networking exception for user-configured self-hosted HTTP servers) and declares `NSLocalNetworkUsageDescription` for LAN self-hosted endpoints (e.g., Ollama on Mac).
+  - **Credentials:** Provider API keys live in Apple Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, scoped to `com.tungxuan.abook`); non-secret provider metadata lives in `UserDefaults`. Prefer injecting credentials at the native `NetProxy` transport boundary where pinned `pi-ai` adapters support it; if real keys must cross into trusted `engine.js` RAM for an upstream adapter, treat `engine.js` RAM as inside the credential boundary and verify by test that keys never enter persisted config, SQLite transcripts, or logs.

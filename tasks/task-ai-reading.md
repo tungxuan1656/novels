@@ -22,22 +22,22 @@ Non-goals: No prefetch batch runner, no reader navigation changes beyond mode co
 - [x] Cache hit returns without network; miss chunks, retries, merges, and caches under slug identity.
 - [x] De-duplication prevents parallel duplicate requests for same `(bookId, chapter, mode)`.
 - [x] Reprocess overwrites cache; mode switch shows cached content or triggers processing.
-- [x] `AI_CUSTOM_HEADERS`/`AI_EXTRA_BODY` invalid JSON headers/body ignored at merge per `docs/contracts/ai-service.md:17`, localhost ATS `http://localhost:8317` only.
+- [x] `AI_CUSTOM_HEADERS`/`AI_EXTRA_BODY` invalid JSON headers/body ignored at merge per `docs/novels/contracts/ai-service.md:17`, localhost ATS `http://localhost:8317` only.
 - [x] `mode == "none"` never cached.
 - [x] Unit test asserts prompts contain BR-03/04 constraints (keep honorifics ta/ngươi/huynh..., natural Vietnamese 100%) and BR-05/06 (summary 50-60% keep plot/dialogue, no hallucination).
 
 ## Sources
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [docs/contracts/ai-service.md](../docs/contracts/ai-service.md)
-- [docs/contracts/local-data.md](../docs/contracts/local-data.md)
-- [docs/product/functional-specs/ai-reading.md](../docs/product/functional-specs/ai-reading.md)
-- [docs/product/business-rules.md](../docs/product/business-rules.md)
+- [docs/novels/contracts/ai-service.md](../docs/novels/contracts/ai-service.md)
+- [docs/novels/contracts/local-data.md](../docs/novels/contracts/local-data.md)
+- [docs/novels/product/functional-specs/ai-reading.md](../docs/novels/product/functional-specs/ai-reading.md)
+- [docs/novels/product/business-rules.md](../docs/novels/product/business-rules.md)
 - [apps/novels/Services/](../apps/novels/Services/)
 - [apps/novels/Features/Reading/](../apps/novels/Features/Reading/)
 
 ## Verification and handoff
 
-- Evidence: Historical verification passed at feature completion. Executed `swiftformat --lint` 0/82, `swiftlint` 0 violations, `xcodebuild test` passed 80+ tests (AIChunkerTests 4, AIPromptTests 5, AIClientTests 4, AIReadingServiceTests 6, AIReadingViewModelTests 4, AIIntegrationTests 3). `./init.sh` passed. Superseded behavior note: Multi-mode translation/summary was replaced by `.rewrite` in [task-ai-prompt-rewrite](task-ai-prompt-rewrite.md); 3 retries were replaced by bounded retry in [task-rewrite-prefetch-correctness](task-rewrite-prefetch-correctness.md). Canonical contracts route to `docs/contracts/ai-service.md` and `docs/product/functional-specs/ai-reading.md`.
+- Evidence: Historical verification passed at feature completion. Executed `swiftformat --lint` 0/82, `swiftlint` 0 violations, `xcodebuild test` passed 80+ tests (AIChunkerTests 4, AIPromptTests 5, AIClientTests 4, AIReadingServiceTests 6, AIReadingViewModelTests 4, AIIntegrationTests 3). `./init.sh` passed. Superseded behavior note: Multi-mode translation/summary was replaced by `.rewrite` in [task-ai-prompt-rewrite](task-ai-prompt-rewrite.md); 3 retries were replaced by bounded retry in [task-rewrite-prefetch-correctness](task-rewrite-prefetch-correctness.md). Canonical contracts route to `docs/novels/contracts/ai-service.md` and `docs/novels/product/functional-specs/ai-reading.md`.
 - Blockers: None.
 - Next: HISTORICAL: feat-007 Chapter Prefetch ready to activate.

@@ -29,7 +29,7 @@ xcuserdata/
 # SwiftPM
 .swiftpm/
 Package.resolved
-!apps/novels.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+!apps/abook.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 # CodeGraph cache (generated)
 .codegraph/
