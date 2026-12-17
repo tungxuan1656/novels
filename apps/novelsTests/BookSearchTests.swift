@@ -67,10 +67,18 @@ final class BookSearchTests: XCTestCase {
 
     func testZIPSearchMapsTitleParagraphAndHardCap() async throws {
         let repo = try makeTestZIPRepository(chapters: [
-            "<h1>Khởi đầu kiếm đạo</h1><p>Đoạn mở đầu.</p><p>Hắn rút thanh kiếm ra.</p>",
+            "<h1>Khởi đầu kiếm đạo</h1><p>Đoạn mở đầu.</p><p>Hắn rút thanh <b> kiếm</b> ra.</p>",
             "<h1>Chương hai</h1><p>Một thanh kiếm khác xuất hiện.</p><p>Kiếm khí ngập trời.</p>",
         ])
         let book = try XCTUnwrap(try repo.book(slug: "kiem-dao"))
+
+        let phrase = await collectEvents(BookSearchService.search(
+            source: .zip(book: book, repository: repo), query: "thanh kiếm", ignoreDiacritics: false
+        ))
+        XCTAssertEqual(phrase.matches.map(\.target), [
+            .zip(chapterNumber: 1, paragraphIndex: 1),
+            .zip(chapterNumber: 2, paragraphIndex: 0),
+        ])
 
         let all = await collectEvents(BookSearchService.search(
             source: .zip(book: book, repository: repo), query: "kiếm", ignoreDiacritics: false
@@ -88,6 +96,53 @@ final class BookSearchTests: XCTestCase {
         ))
         XCTAssertTrue(capped.reachedLimit)
         XCTAssertEqual(capped.matches.count, 2)
+    }
+
+    func testZIPSearchValidatesBookOnceInsteadOfPerChapter() async throws {
+        let chapterCount = 25
+        let chapters = (1 ... chapterCount).map { "<h1>Chương \($0)</h1><p>Nội dung chương \($0).</p>" }
+        let baseRepo = try makeTestZIPRepository(chapters: chapters)
+        let book = try XCTUnwrap(try baseRepo.book(slug: "kiem-dao"))
+        let countingFM = CountingFileManager()
+        let countingRepo = FileBookRepository(root: baseRepo.root, fileManager: countingFM)
+
+        let result = await collectEvents(BookSearchService.search(
+            source: .zip(book: book, repository: countingRepo), query: "không-có-từ-này", ignoreDiacritics: false
+        ))
+        XCTAssertTrue(result.matches.isEmpty)
+        // One upfront validation (~chapterCount + 2) plus one existence check per chapter (~chapterCount);
+        // an O(N^2) per-chapter revalidation would exceed chapterCount * chapterCount (625).
+        XCTAssertLessThan(countingFM.fileExistsCount, chapterCount * 4)
+    }
+
+    func testZIPStayAtTitleOnlyMatchUpdatesReadingProgressForReopen() async throws {
+        let repo = try makeTestZIPRepository(chapters: [
+            "<h1>Chương 1</h1><p>Đoạn đang đọc ban đầu.</p>",
+            "<h1>Hồi kết đặc biệt</h1>",
+        ])
+        let settings = SettingsStore(userDefaults: defaults)
+        settings.session = ReadingSession(bookId: "kiem-dao", onScreen: true, offset: 0, chapterNumber: 1)
+        settings.save()
+
+        let progressStore = ReadingProgressStore(defaults: defaults, cloud: nil, chapterCount: { _ in 2 })
+        progressStore.save(bookId: "kiem-dao", chapter: 1, anchor: nil)
+
+        let vm = try ReaderViewModel(
+            bookId: "kiem-dao", repository: repo, settingsStore: settings,
+            cache: SQLiteProcessedChapterCache.inMemory(), prefetchManager: PrefetchManager()
+        )
+        await vm.load(source: .chapterChange)
+
+        let origin = ZIPSearchOrigin(chapterNumber: 1, offset: 0, aiMode: .none)
+        await vm.jumpToSearchResult(chapterNumber: 2, origin: origin)
+        XCTAssertTrue(vm.chapterBody.isEmpty)
+        XCTAssertNil(vm.currentReadingLayout())
+
+        vm.confirmStayAtSearchLocation(offset: 0, visibleParagraph: nil, progressStore: progressStore)
+        XCTAssertFalse(vm.isSearchPeeking)
+        let reopened = await progressStore.progressOnOpen(bookId: "kiem-dao")
+        XCTAssertEqual(reopened?.progress.chapter, 2)
+        XCTAssertNil(reopened?.progress.anchor)
     }
 
     func testZIPReaderPeekPreservesOriginModeZeroOffsetAndSession() async throws {
@@ -194,38 +249,42 @@ final class BookSearchTests: XCTestCase {
             target: .epub(spineIndex: 1, utf16Start: 5, utf16Length: 7, witness: "Kết quả ở chương hai.")
         )
 
-        // Same-spine TOC anchor while a search locator is still loading must supersede the locator
-        // and not save the superseded ready progress before the TOC scroll settles.
+        // Same-spine TOC anchor while a search locator is still loading must bump loadGeneration,
+        // ignore stale ready messages from the superseded locator, and commit the new anchor on ready.
         await vm.jumpToSearchMatch(match)
         XCTAssertTrue(vm.isRestoring)
+        let supersededGeneration = vm.loadGeneration
         vm.navigateFromTOC(spineIndex: 1, fragment: "sec-2")
         XCTAssertNil(vm.pendingRestoreSearchLocator)
-        XCTAssertEqual(vm.scrollToFragmentRequest?.fragment, "sec-2")
-        vm.handleBridgeReady(generation: vm.loadGeneration, progress: 0.77)
+        XCTAssertEqual(vm.pendingRestoreFragment, "sec-2")
+        XCTAssertGreaterThan(vm.loadGeneration, supersededGeneration)
+        vm.handleBridgeReady(generation: supersededGeneration, progress: 0.77)
         let afterSupersededReady = try XCTUnwrap(progressStore.position(for: book))
         XCTAssertEqual(afterSupersededReady.spineIndex, 0)
         XCTAssertEqual(afterSupersededReady.scrollProgress, 0.45, accuracy: 0.001)
+        vm.handleBridgeReady(generation: vm.loadGeneration, progress: 0.62)
+        let afterReplacementTOCReady = try XCTUnwrap(progressStore.position(for: book))
+        XCTAssertEqual(afterReplacementTOCReady.spineIndex, 1)
+        XCTAssertEqual(afterReplacementTOCReady.scrollProgress, 0.62, accuracy: 0.001)
 
-        // Cross-document TOC selection while peeking must NOT flush an unconfirmed preview.
+        // Reset saved checkpoint back to chapter 0 before testing cross-spine peek behavior.
+        progressStore.savePosition(book: book, spineIndex: 0, scrollProgress: 0.45)
+        vm.navigateFromTOC(spineIndex: 0, fragment: nil)
+        vm.handleBridgeReady(generation: vm.loadGeneration, progress: 0.45)
+
+        // Cross-document TOC selection while peeking must NOT flush an unconfirmed preview,
+        // and settled same-spine fragmentless TOC selection must land at chapter start (0.0).
         await vm.jumpToSearchMatch(match)
         vm.handleBridgeScroll(generation: vm.loadGeneration, progress: 0.9)
         vm.navigateFromTOC(spineIndex: 2, fragment: nil)
         XCTAssertFalse(vm.isSearchPeeking)
         XCTAssertEqual(vm.spineIndex, 2)
-        let beforeTOCReady = try XCTUnwrap(progressStore.position(for: book))
-        XCTAssertEqual(beforeTOCReady.spineIndex, 0)
-        XCTAssertEqual(beforeTOCReady.scrollProgress, 0.45, accuracy: 0.001)
-
-        // Once the explicit TOC chapter finishes loading, it commits normally.
+        XCTAssertEqual(try XCTUnwrap(progressStore.position(for: book)).spineIndex, 0)
         vm.handleBridgeReady(generation: vm.loadGeneration, progress: 0.0)
-        let afterTOCReady = try XCTUnwrap(progressStore.position(for: book))
-        XCTAssertEqual(afterTOCReady.spineIndex, 2)
+        XCTAssertEqual(try XCTUnwrap(progressStore.position(for: book)).spineIndex, 2)
 
-        // Settled same-spine fragmentless TOC selection while peeking must land at chapter start (0.0),
-        // never persisting the unconfirmed search preview offset.
         await vm.jumpToSearchMatch(match)
         vm.handleBridgeReady(generation: vm.loadGeneration, progress: 0.73)
-        XCTAssertTrue(vm.isSearchPeeking)
         vm.navigateFromTOC(spineIndex: 1, fragment: nil)
         XCTAssertFalse(vm.isSearchPeeking)
         XCTAssertEqual(vm.liveLandingRequest?.action, .progress(0))
@@ -345,6 +404,25 @@ private extension BookSearchTests {
             entries.append(.init(name: "OEBPS/Images/plate.png", data: binarySpinePayload))
         }
         try EPUBTestZIPBuilder.writeZIP(entries: entries, to: url)
+    }
+}
+
+private final nonisolated class CountingFileManager: FileManager, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _fileExistsCount = 0
+
+    var fileExistsCount: Int {
+        lock.withLock { _fileExistsCount }
+    }
+
+    override func fileExists(atPath path: String) -> Bool {
+        lock.withLock { _fileExistsCount += 1 }
+        return super.fileExists(atPath: path)
+    }
+
+    override func fileExists(atPath path: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool {
+        lock.withLock { _fileExistsCount += 1 }
+        return super.fileExists(atPath: path, isDirectory: isDirectory)
     }
 }
 

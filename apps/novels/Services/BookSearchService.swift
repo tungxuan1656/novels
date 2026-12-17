@@ -147,8 +147,8 @@ nonisolated enum BookSearchService {
         continuation: AsyncStream<BookSearchEvent>.Continuation
     ) {
         let total = book.count
-        guard total > 0 else {
-            continuation.yield(.completed(scanned: 0, total: 0, reachedLimit: false))
+        guard total > 0, let readChapter = try? repository.makeChapterReader(slug: book.id) else {
+            continuation.yield(.completed(scanned: 0, total: total, reachedLimit: false))
             return
         }
 
@@ -165,7 +165,7 @@ nonisolated enum BookSearchService {
 
             let matches = searchZIPChapter(
                 book: book,
-                repository: repository,
+                readChapter: readChapter,
                 chapterNumber: chapterNumber,
                 query: query,
                 ignoreDiacritics: ignoreDiacritics,
@@ -195,34 +195,37 @@ nonisolated enum BookSearchService {
     // swiftlint:disable:next function_parameter_count
     private static func searchZIPChapter(
         book: Book,
-        repository: any BookRepository,
+        readChapter: (Int) throws -> String,
         chapterNumber: Int,
         query: String,
         ignoreDiacritics: Bool,
         remainingLimit: Int
     ) -> [BookSearchMatch] {
         guard remainingLimit > 0,
-              let html = try? repository.chapterHTML(slug: book.id, number: chapterNumber)
+              let html = try? readChapter(chapterNumber)
         else { return [] }
 
         let parsed = HtmlParser.parseChapter(html: html)
         let sectionTitle = zipSectionTitle(book: book, chapterNumber: chapterNumber, parsedTitle: parsed.title)
         var matches: [BookSearchMatch] = []
 
-        if let title = parsed.title, !title.isEmpty {
-            let ranges = BookSearchMatcher.matchRanges(
-                in: title, query: query, ignoreDiacritics: ignoreDiacritics, limit: remainingLimit
-            )
-            for (index, range) in ranges.enumerated() {
-                let snippet = BookSearchMatcher.makeSnippet(in: title, matchRange: range)
-                matches.append(BookSearchMatch(
-                    id: "zip-\(chapterNumber)-title-\(index)",
-                    sectionTitle: sectionTitle,
-                    snippet: snippet.text,
-                    matchUTF16Location: snippet.matchUTF16Location,
-                    matchUTF16Length: snippet.matchUTF16Length,
-                    target: .zip(chapterNumber: chapterNumber, paragraphIndex: nil)
-                ))
+        if let title = parsed.title {
+            let searchableTitle = BookSearchMatcher.collapseWhitespace(title)
+            if !searchableTitle.isEmpty {
+                let ranges = BookSearchMatcher.matchRanges(
+                    in: searchableTitle, query: query, ignoreDiacritics: ignoreDiacritics, limit: remainingLimit
+                )
+                for (index, range) in ranges.enumerated() {
+                    let snippet = BookSearchMatcher.makeSnippet(in: searchableTitle, matchRange: range)
+                    matches.append(BookSearchMatch(
+                        id: "zip-\(chapterNumber)-title-\(index)",
+                        sectionTitle: sectionTitle,
+                        snippet: snippet.text,
+                        matchUTF16Location: snippet.matchUTF16Location,
+                        matchUTF16Length: snippet.matchUTF16Length,
+                        target: .zip(chapterNumber: chapterNumber, paragraphIndex: nil)
+                    ))
+                }
             }
         }
 
@@ -232,7 +235,8 @@ nonisolated enum BookSearchService {
         for (paragraphIndex, chunk) in chunks.enumerated() {
             let left = remainingLimit - matches.count
             guard left > 0 else { break }
-            let searchableChunk = sanitizeChunkLineBreaks(chunk)
+            let searchableChunk = BookSearchMatcher.collapseWhitespace(chunk)
+            guard !searchableChunk.isEmpty else { continue }
             let ranges = BookSearchMatcher.matchRanges(
                 in: searchableChunk, query: query, ignoreDiacritics: ignoreDiacritics, limit: left
             )
@@ -388,12 +392,5 @@ nonisolated enum BookSearchService {
             }
         }
         return "【\(chapterNumber)】 Chương \(chapterNumber)"
-    }
-
-    private static func sanitizeChunkLineBreaks(_ chunk: String) -> String {
-        guard chunk.contains("\n") || chunk.contains("\r") else { return chunk }
-        return chunk
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
     }
 }

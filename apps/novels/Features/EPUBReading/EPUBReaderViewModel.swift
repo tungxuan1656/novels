@@ -35,7 +35,6 @@ final class EPUBReaderViewModel {
     var latestScrollProgress: Double = 0
     var lastSavedProgress: Double?
     var hasUnsavedScrollProgress = false
-    var suppressNextReadySave = false
     private var debounceTask: Task<Void, Never>?
 
     init(
@@ -178,9 +177,7 @@ final class EPUBReaderViewModel {
         if let progress {
             latestScrollProgress = min(max(0, progress), 1)
         }
-        let skipSave = suppressNextReadySave
-        suppressNextReadySave = false
-        if let book, !isSearchPeeking, !skipSave {
+        if let book, !isSearchPeeking {
             progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
             lastSavedProgress = latestScrollProgress
             hasUnsavedScrollProgress = false
@@ -276,7 +273,6 @@ final class EPUBReaderViewModel {
         pendingRestoreProgress = min(max(0, restoreProgress), 1)
         pendingRestoreFragment = restoreFragment
         pendingRestoreSearchLocator = restoreSearchLocator
-        suppressNextReadySave = false
         latestScrollProgress = pendingRestoreProgress
         lastSavedProgress = nil
         hasUnsavedScrollProgress = false

@@ -318,25 +318,25 @@ extension EPUBReaderViewModel {
     /// Commits an explicit TOC jump without flushing an unconfirmed search preview first.
     func navigateFromTOC(spineIndex target: Int, fragment: String?) {
         guard let book, book.spine.indices.contains(target) else { return }
+        let normalizedFragment = fragment.flatMap { $0.isEmpty ? nil : $0 }
         if target == spineIndex {
             let wasPeeking = isSearchPeeking
-            let hadInFlightLocator = isRestoring && (pendingRestoreSearchLocator != nil || liveLandingRequest != nil)
             searchOrigin = nil
             pendingRestoreSearchLocator = nil
             liveLandingRequest = nil
             if wasPeeking {
                 cancelPendingScrollSave()
             }
-            if let fragment, !fragment.isEmpty {
-                if hadInFlightLocator {
-                    suppressNextReadySave = true
-                }
-                pendingRestoreFragment = fragment
-                scrollToFragmentRequest = (UUID(), fragment)
+            if isRestoring, wasPeeking || normalizedFragment != nil {
+                // Give the replacement TOC landing its own generation so any superseded
+                // search locator ready message is ignored and the new landing commits on ready.
+                beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: normalizedFragment)
+                return
+            }
+            if let normalizedFragment {
+                pendingRestoreFragment = normalizedFragment
+                scrollToFragmentRequest = (UUID(), normalizedFragment)
             } else if wasPeeking {
-                if isRestoring {
-                    suppressNextReadySave = true
-                }
                 latestScrollProgress = 0
                 liveLandingRequest = EPUBLandingRequest(id: UUID(), action: .progress(0))
                 progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: 0)
@@ -348,8 +348,7 @@ extension EPUBReaderViewModel {
         // Flush while `isSearchPeeking` still protects the pre-search origin.
         flushProgress()
         searchOrigin = nil
-        suppressNextReadySave = false
-        beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: fragment)
+        beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: normalizedFragment)
     }
 
     private func originReturnLabel(for book: EPUBBook, spineIndex index: Int) -> String {

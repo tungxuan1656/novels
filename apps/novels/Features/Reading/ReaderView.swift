@@ -393,17 +393,12 @@ struct ReaderView: View {
     }
 
     private func saveReadingPosition(_ offset: Double) {
-        guard !viewModel.isSearchPeeking,
-              readyChapter == viewModel.chapterNumber,
-              let layout = viewModel.currentReadingLayout()
-        else { return }
-        viewModel.saveOffset(offset)
-        if offset <= 1 {
-            ReadingProgressStore.shared.save(bookId: bookId, chapter: viewModel.chapterNumber, anchor: nil)
-        } else if let index = visibleParagraph, (0 ..< layout.count).contains(index) {
-            let anchor = ReadingProgress.Anchor(rendition: layout.rendition, paragraph: index)
-            ReadingProgressStore.shared.save(bookId: bookId, chapter: viewModel.chapterNumber, anchor: anchor)
-        }
+        guard readyChapter == viewModel.chapterNumber else { return }
+        viewModel.saveReadingPosition(
+            offset: offset,
+            visibleParagraph: visibleParagraph,
+            progressStore: ReadingProgressStore.shared
+        )
     }
 
     private func saveChapterStart() {
@@ -449,8 +444,11 @@ struct ReaderView: View {
     }
 
     private func stayAtCurrentLocation() {
-        viewModel.confirmStayAtSearchLocation(offset: currentScrollOffset)
-        saveReadingPosition(currentScrollOffset)
+        viewModel.confirmStayAtSearchLocation(
+            offset: currentScrollOffset,
+            visibleParagraph: visibleParagraph,
+            progressStore: ReadingProgressStore.shared
+        )
     }
 
     private func debouncedSave(_ offset: Double) {

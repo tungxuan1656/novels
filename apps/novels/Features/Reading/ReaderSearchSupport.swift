@@ -30,10 +30,45 @@ extension ReaderViewModel {
         return origin
     }
 
-    func confirmStayAtSearchLocation(offset: Double) {
+    func confirmStayAtSearchLocation(
+        offset: Double,
+        visibleParagraph: Int? = nil,
+        progressStore: ReadingProgressStore? = nil
+    ) {
         guard searchOrigin != nil else { return }
         searchOrigin = nil
         commitSearchPreferences(offset: offset)
+        guard let progressStore, !isLoading, !isAIProcessing, errorMessage == nil else { return }
+        let anchor = readingAnchor(offset: offset, visibleParagraph: visibleParagraph)
+        progressStore.save(bookId: bookId, chapter: chapterNumber, anchor: anchor)
+    }
+
+    func saveReadingPosition(
+        offset: Double,
+        visibleParagraph: Int?,
+        progressStore: ReadingProgressStore
+    ) {
+        guard !isSearchPeeking, !isLoading, !isAIProcessing, errorMessage == nil else { return }
+        saveOffset(offset)
+        guard let layout = currentReadingLayout() else {
+            progressStore.save(bookId: bookId, chapter: chapterNumber, anchor: nil)
+            return
+        }
+        if offset <= 1 {
+            progressStore.save(bookId: bookId, chapter: chapterNumber, anchor: nil)
+        } else if let index = visibleParagraph, (0 ..< layout.count).contains(index) {
+            let anchor = ReadingProgress.Anchor(rendition: layout.rendition, paragraph: index)
+            progressStore.save(bookId: bookId, chapter: chapterNumber, anchor: anchor)
+        }
+    }
+
+    private func readingAnchor(offset: Double, visibleParagraph: Int?) -> ReadingProgress.Anchor? {
+        guard offset > 1,
+              let layout = currentReadingLayout(),
+              let index = visibleParagraph,
+              (0 ..< layout.count).contains(index)
+        else { return nil }
+        return ReadingProgress.Anchor(rendition: layout.rendition, paragraph: index)
     }
 
     func clearSearchOriginOnTOCSelection() {
