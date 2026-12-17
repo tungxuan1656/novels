@@ -27,6 +27,7 @@ final class ReaderViewModel {
     private var bilingualParagraphs: [BilingualParagraph]?
     var isAIProcessing = false
     var aiError: String?
+    var searchOrigin: ZIPSearchOrigin?
     private var aiService: AIReadingService?
     private var aiTask: Task<Void, Never>?
     /// Generation guard prevents stale AI writes after navigation or mode changes.
@@ -177,6 +178,7 @@ final class ReaderViewModel {
     }
 
     func saveOffset(_ offset: Double) {
+        guard !isSearchPeeking else { return }
         if settingsStore.session == nil {
             settingsStore.session = ReadingSession(
                 bookId: bookId,
@@ -234,8 +236,10 @@ final class ReaderViewModel {
         aiGeneration += 1
         let generation = aiGeneration
         aiMode = mode
-        settingsStore.aiMode = mode
-        settingsStore.save()
+        if !isSearchPeeking {
+            settingsStore.aiMode = mode
+            settingsStore.save()
+        }
         aiError = nil
         clearProcessedContent()
         isAIProcessing = mode != .none
@@ -272,6 +276,35 @@ final class ReaderViewModel {
         if errorMessage == nil {
             await triggerPrefetchIfEligible()
         }
+    }
+
+    func applySearchPeek(chapter target: Int, mode: AIMode) async {
+        let clamped = if let count = book?.count, count > 0 {
+            min(max(1, target), count)
+        } else {
+            max(1, target)
+        }
+        if clamped == chapterNumber, aiMode == mode, errorMessage == nil, mode == .none ? !chapterBody.isEmpty : true {
+            return
+        }
+        aiTask?.cancel()
+        aiGeneration += 1
+        aiMode = mode
+        aiError = nil
+        clearProcessedContent()
+        isAIProcessing = mode != .none
+        chapterNumber = clamped
+        await load(source: .chapterChange)
+    }
+
+    func commitSearchPreferences(offset: Double?) {
+        settingsStore.aiMode = aiMode
+        if let offset {
+            settingsStore.session = ReadingSession(
+                bookId: bookId, onScreen: true, offset: max(0, offset), chapterNumber: chapterNumber
+            )
+        }
+        settingsStore.save()
     }
 
     private func clearProcessedContent() {
@@ -367,19 +400,7 @@ final class ReaderViewModel {
     }
 
     private func persistChapter() {
-        if settingsStore.session == nil {
-            settingsStore.session = ReadingSession(
-                bookId: bookId,
-                onScreen: true,
-                offset: 0,
-                chapterNumber: chapterNumber
-            )
-        } else {
-            settingsStore.session?.chapterNumber = chapterNumber
-            settingsStore.session?.offset = 0
-            settingsStore.session?.bookId = bookId
-        }
-        settingsStore.save()
+        saveOffset(0)
     }
 
     #if os(iOS)
@@ -423,27 +444,17 @@ final class ReaderViewModel {
         guard errorMessage == nil else { return }
         guard let total = book?.count, total > 0 else { return }
         guard let service = aiService else { return }
-        let mode = aiMode
-        let current = chapterNumber
-        let slug = bookId
-        let manager = prefetchManager
-        let cache = processedCache
-        let repo = repository
-        let store = settingsStore
-        await manager.start(
-            bookId: slug,
-            currentChapter: current,
+        await prefetchManager.start(
+            bookId: bookId,
+            currentChapter: chapterNumber,
             totalChapters: total,
-            mode: mode,
-            settings: store,
-            cache: cache,
+            mode: aiMode,
+            settings: settingsStore,
+            cache: processedCache,
             aiService: service,
-            repository: repo
+            repository: repository
         )
-        // One-shot mirror so steady reading shows running synchronously;
-        // terminal states arrive via cancelPrefetch or the next
-        // returnFromLog resync (no poll task).
-        prefetchStatus = await manager.currentStatus()
+        prefetchStatus = await prefetchManager.currentStatus()
     }
 
     /// Log-return resume on remaining window misses. Cache reads only — zero
@@ -455,8 +466,6 @@ final class ReaderViewModel {
         let end = min(chapterNumber + settingsStore.effectivePrefetchCount(), total)
         guard end > chapterNumber else { return }
         let range = Array((chapterNumber + 1) ... end)
-        // Query failure keeps prior state (never miss-all): no resume and no
-        // VM-side log (prefetch logging belongs to the manager; no new events).
         guard let cached = try? processedCache.batchStatus(bookId: bookId, mode: aiMode, numbers: range) else { return }
         guard cached.count < range.count else { return }
         await triggerPrefetchIfEligible()

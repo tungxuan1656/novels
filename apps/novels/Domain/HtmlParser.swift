@@ -4,7 +4,7 @@ import Foundation
 /// The first h1-h6 block wins the title (trimmed, nil when empty);
 /// every text run — including mid-chapter headings and b/i content as
 /// plain text — appends to the body (no text loss per BR-04).
-enum HtmlParser {
+nonisolated enum HtmlParser {
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     static func parseChapter(html: String) -> (title: String?, body: String) {
         var blocks: [String] = []

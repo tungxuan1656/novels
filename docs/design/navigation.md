@@ -13,7 +13,9 @@ Home Library --> Reading (bookId)
 Home Library --> EPUB Reading (bookId)
 Home Library --> Settings
 Reading --> References
+Reading --search--> Book Search (modal)
 EPUB Reading --> EPUB Contents (bookId)
+EPUB Reading --search--> Book Search (modal)
 Reading --> Log (AI-processing timeline, in-session only)
 Log --> Cache Manager
 Reading --> Settings (via sheet shortcut)
@@ -43,6 +45,7 @@ Abstract stack:
 - Reading and EPUB Reading disable swipe-back to avoid loss of position. Others allow it.
 - The Reading settings sheet is not a route. On Mac, close it with “Đóng” or Escape. The gear closes it before pushing Settings; Back from Settings returns to its caller.
 - English learning is an item-driven Reader sheet, not a stack route. Google opens a nested browser sheet on iPhone or the default browser on Mac. Reader exit, backgrounding and content/mode/chapter changes dismiss learning and stop speech.
+- Book Search is a dedicated `.sheet` (`.large` detent on iPhone, resizable modal on Mac) rather than a stack route or full-screen cover so Reading AI/prefetch and EPUB `WKWebView` stay mounted without firing reader `onDisappear`. Selecting a match updates the reader in place and reveals a Kindle-style return bar (`↩`, `Kết quả`, `Ở lại đây`) until the user returns to their origin, confirms staying, picks a TOC chapter, or exits the reader.
 
 ## 4. Route Params
 

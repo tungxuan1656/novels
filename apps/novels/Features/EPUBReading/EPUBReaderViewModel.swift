@@ -6,7 +6,7 @@ import Observation
 final class EPUBReaderViewModel {
     let bookId: String
     private let repository: any EPUBBookRepository
-    private let progressStore: EPUBProgressStore
+    let progressStore: EPUBProgressStore
     private let settingsStore: SettingsStore
     private let isMac: Bool
 
@@ -17,17 +17,25 @@ final class EPUBReaderViewModel {
     var isRestoring = true
     var pendingRestoreProgress: Double = 0
     var pendingRestoreFragment: String?
+    var pendingRestoreSearchLocator: EPUBSearchLocator?
     var scrollToBottomTrigger = 0
     var scrollToFragmentRequest: (id: UUID, fragment: String)?
+    var liveLandingRequest: EPUBLandingRequest?
+    var searchOrigin: EPUBSearchOrigin?
     var isLoading = true
     var errorMessage: String?
     var chapterLoadError: String?
     @ObservationIgnored private(set) var isHorizontalSwipeBlocked = false
     @ObservationIgnored var liveProgressSampler: EPUBProgressSampler?
 
-    private var latestScrollProgress: Double = 0
-    private var lastSavedProgress: Double?
-    private var hasUnsavedScrollProgress = false
+    var isSearchPeeking: Bool {
+        searchOrigin != nil
+    }
+
+    var latestScrollProgress: Double = 0
+    var lastSavedProgress: Double?
+    var hasUnsavedScrollProgress = false
+    var suppressNextReadySave = false
     private var debounceTask: Task<Void, Never>?
 
     init(
@@ -166,10 +174,13 @@ final class EPUBReaderViewModel {
         chapterLoadError = nil
         isRestoring = false
         pendingRestoreFragment = nil
+        pendingRestoreSearchLocator = nil
         if let progress {
             latestScrollProgress = min(max(0, progress), 1)
         }
-        if let book {
+        let skipSave = suppressNextReadySave
+        suppressNextReadySave = false
+        if let book, !isSearchPeeking, !skipSave {
             progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
             lastSavedProgress = latestScrollProgress
             hasUnsavedScrollProgress = false
@@ -186,7 +197,8 @@ final class EPUBReaderViewModel {
         beginDocumentLoad(
             spineIndex: spineIndex,
             restoreProgress: latestScrollProgress,
-            restoreFragment: pendingRestoreFragment
+            restoreFragment: pendingRestoreFragment,
+            restoreSearchLocator: pendingRestoreSearchLocator
         )
     }
 
@@ -217,7 +229,7 @@ final class EPUBReaderViewModel {
     func flushProgress() {
         debounceTask?.cancel()
         debounceTask = nil
-        guard let book, !isRestoring, hasUnsavedScrollProgress else { return }
+        guard let book, !isRestoring, !isSearchPeeking, hasUnsavedScrollProgress else { return }
         progressStore.savePosition(book: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
         lastSavedProgress = latestScrollProgress
         hasUnsavedScrollProgress = false
@@ -243,10 +255,17 @@ final class EPUBReaderViewModel {
 
     // MARK: - Private
 
-    private func beginDocumentLoad(
+    func cancelPendingScrollSave() {
+        debounceTask?.cancel()
+        debounceTask = nil
+        hasUnsavedScrollProgress = false
+    }
+
+    func beginDocumentLoad(
         spineIndex target: Int,
         restoreProgress: Double,
-        restoreFragment: String?
+        restoreFragment: String?,
+        restoreSearchLocator: EPUBSearchLocator? = nil
     ) {
         debounceTask?.cancel()
         debounceTask = nil
@@ -256,6 +275,8 @@ final class EPUBReaderViewModel {
         isRestoring = true
         pendingRestoreProgress = min(max(0, restoreProgress), 1)
         pendingRestoreFragment = restoreFragment
+        pendingRestoreSearchLocator = restoreSearchLocator
+        suppressNextReadySave = false
         latestScrollProgress = pendingRestoreProgress
         lastSavedProgress = nil
         hasUnsavedScrollProgress = false
@@ -263,6 +284,7 @@ final class EPUBReaderViewModel {
     }
 
     private func scheduleDebouncedSave() {
+        guard !isSearchPeeking else { return }
         debounceTask?.cancel()
         let capturedGeneration = loadGeneration
         let capturedIndex = spineIndex
@@ -270,7 +292,8 @@ final class EPUBReaderViewModel {
         debounceTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let self else { return }
-            guard self.loadGeneration == capturedGeneration,
+            guard !self.isSearchPeeking,
+                  self.loadGeneration == capturedGeneration,
                   self.spineIndex == capturedIndex,
                   let book = self.book
             else { return }
@@ -308,8 +331,10 @@ final class EPUBReaderViewModel {
             }
         }
     }
+}
 
-    private func previousLinearSpineIndex() -> Int? {
+private extension EPUBReaderViewModel {
+    func previousLinearSpineIndex() -> Int? {
         guard let book else { return nil }
         let linear = book.linearSpineIndices
         if let pos = linear.firstIndex(of: spineIndex) {
@@ -318,7 +343,7 @@ final class EPUBReaderViewModel {
         return linear.last(where: { $0 < spineIndex })
     }
 
-    private func nextLinearSpineIndex() -> Int? {
+    func nextLinearSpineIndex() -> Int? {
         guard let book else { return nil }
         let linear = book.linearSpineIndices
         if let pos = linear.firstIndex(of: spineIndex) {
@@ -327,7 +352,7 @@ final class EPUBReaderViewModel {
         return linear.first(where: { $0 > spineIndex })
     }
 
-    private func pageInfo(forSpineIndex target: Int) -> ChapterTransitionPageInfo? {
+    func pageInfo(forSpineIndex target: Int) -> ChapterTransitionPageInfo? {
         guard let book, book.spine.indices.contains(target) else { return nil }
         let linear = book.linearSpineIndices
         let counter = linear.firstIndex(of: target).map { "【\($0 + 1)/\(linear.count)】" }

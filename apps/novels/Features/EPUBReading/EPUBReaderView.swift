@@ -18,6 +18,8 @@ struct EPUBReaderView: View {
     @State private var viewModel: EPUBReaderViewModel
     @State private var settingsStore: SettingsStore
     @State private var showSheet = false
+    @State private var showSearch = false
+    @State private var searchSession = BookSearchSession()
     @State private var isExiting = false
     #if os(iOS)
     @State private var lastEdgeSwitch = Date.distantPast
@@ -89,9 +91,25 @@ struct EPUBReaderView: View {
                 headerBar
 
                 if viewModel.book != nil {
-                    VStack {
+                    VStack(spacing: DesignTokens.spacing8) {
                         Spacer()
-                        bottomFloatingBar
+                        if let origin = viewModel.searchOrigin {
+                            SearchReturnBar(
+                                originLabel: origin.label,
+                                theme: theme,
+                                onReturn: { viewModel.returnToSearchOrigin() },
+                                onResults: { showSearch = true },
+                                onStay: { Task { await viewModel.confirmStayAtCurrentLocation() } }
+                            )
+                            .padding(.horizontal, DesignTokens.spacing16)
+                        }
+                        ReaderBottomFloatingBar(
+                            theme: theme,
+                            toBottomIdentifier: "epubToBottomButton",
+                            typographyIdentifier: "epubTypographyButton",
+                            onScrollToBottom: { viewModel.requestScrollToBottom() },
+                            onTypography: { showSheet = true }
+                        )
                     }
                 }
             }
@@ -115,6 +133,19 @@ struct EPUBReaderView: View {
                 .presentationDetents([.height(460), .large])
                 .preferredColorScheme(theme.preferredColorScheme)
             }
+            .sheet(isPresented: $showSearch, onDismiss: { searchSession.cancelActiveSearch() }, content: {
+                BookSearchScreen(
+                    session: searchSession,
+                    source: epubSearchSource,
+                    bookTitle: viewModel.book?.title ?? "",
+                    theme: theme,
+                    onSelect: { match in
+                        showSearch = false
+                        Task { await viewModel.jumpToSearchMatch(match) }
+                    },
+                    onDismiss: { showSearch = false }
+                )
+            })
             .onAppear {
                 viewModel.loadBookIfNeeded()
                 applyPendingContentsSelection()
@@ -130,12 +161,15 @@ struct EPUBReaderView: View {
             }
             .onDisappear {
                 isExiting = false
+                searchSession.cancelActiveSearch()
                 viewModel.flushProgress()
             }
     }
+}
 
+private extension EPUBReaderView {
     @ViewBuilder
-    private func contentBody(pagerDriver: VerticalPagerGestureDriver) -> some View {
+    func contentBody(pagerDriver: VerticalPagerGestureDriver) -> some View {
         if viewModel.isLoading {
             VStack {
                 Spacer()
@@ -163,25 +197,20 @@ struct EPUBReaderView: View {
                     css: viewModel.currentCSS,
                     restoreProgress: viewModel.pendingRestoreProgress,
                     restoreFragment: viewModel.pendingRestoreFragment,
+                    restoreSearchLocator: viewModel.pendingRestoreSearchLocator,
                     scrollToBottomTrigger: viewModel.scrollToBottomTrigger,
                     fragmentRequest: viewModel.scrollToFragmentRequest,
-                    onReady: { generation, progress in
-                        viewModel.handleBridgeReady(generation: generation, progress: progress)
-                    },
-                    onScroll: { generation, progress in
-                        viewModel.handleBridgeScroll(generation: generation, progress: progress)
-                    },
-                    onSwipeBlockedChange: { generation, isBlocked in
-                        viewModel.handleBridgeSwipeBlocked(generation: generation, isBlocked: isBlocked)
-                    },
-                    onNavigateInternal: { targetIndex, fragment in
-                        viewModel.navigateTo(spineIndex: targetIndex, fragment: fragment)
-                    },
-                    onLoadFailed: { generation, message in
-                        viewModel.handleChapterLoadFailure(generation: generation, message: message)
-                    },
-                    onSamplerChange: { sampler in
-                        viewModel.liveProgressSampler = sampler
+                    liveLandingRequest: viewModel.liveLandingRequest,
+                    onReady: { viewModel.handleBridgeReady(generation: $0, progress: $1) },
+                    onScroll: { viewModel.handleBridgeScroll(generation: $0, progress: $1) },
+                    onSwipeBlockedChange: { viewModel.handleBridgeSwipeBlocked(generation: $0, isBlocked: $1) },
+                    onNavigateInternal: { viewModel.navigateTo(spineIndex: $0, fragment: $1) },
+                    onLoadFailed: { viewModel.handleChapterLoadFailure(generation: $0, message: $1) },
+                    onSamplerChange: { viewModel.liveProgressSampler = $0 },
+                    onSearchLocatorFailed: { generation in
+                        if generation == viewModel.loadGeneration {
+                            toast?.show("Không thể định vị chính xác đoạn này", type: .info)
+                        }
                     },
                     pagerDriver: pagerDriver
                 )
@@ -192,7 +221,7 @@ struct EPUBReaderView: View {
         }
     }
 
-    private func chapterErrorOverlay(_ message: String) -> some View {
+    func chapterErrorOverlay(_ message: String) -> some View {
         VStack(spacing: DesignTokens.spacing12) {
             Text(message)
                 .font(.subheadline)
@@ -209,7 +238,7 @@ struct EPUBReaderView: View {
         .background(theme.background)
     }
 
-    private var headerBar: some View {
+    var headerBar: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("【\(viewModel.displayChapterCounter)】 \(viewModel.currentChapterTitle)")
@@ -274,6 +303,14 @@ struct EPUBReaderView: View {
                     .background(theme.chipBackground)
                     .clipShape(Capsule())
 
+                    ReaderIconButton(symbol: "magnifyingglass", theme: theme) {
+                        showSearch = true
+                    }
+                    .disabled(viewModel.book == nil)
+                    .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                    .accessibilityIdentifier("epubSearchButton")
+                    .accessibilityLabel("Tìm kiếm")
+
                     ReaderIconButton(symbol: "list.bullet", theme: theme) {
                         openContents()
                     }
@@ -286,36 +323,11 @@ struct EPUBReaderView: View {
         }
     }
 
-    private var bottomFloatingBar: some View {
-        HStack {
-            Spacer()
-            ReaderIconButton(symbol: "arrow.down", theme: theme, size: 24) {
-                viewModel.requestScrollToBottom()
-            }
-            .accessibilityIdentifier("epubToBottomButton")
-            .accessibilityLabel("Cuộn xuống cuối")
-            #if os(iOS)
-                .offset(y: 12)
-            #endif
-            Spacer()
-        }
-        .overlay(alignment: .trailing) {
-            ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 13) {
-                showSheet = true
-            }
-            .accessibilityIdentifier("epubTypographyButton")
-            .accessibilityLabel("Cài đặt phông chữ")
-        }
-        .padding(.horizontal, 16)
-        #if os(macOS)
-            .padding(.bottom, 12)
-        #else
-            .padding(.bottom, -6)
-        #endif
+    var epubSearchSource: BookSearchSource? {
+        guard let book = viewModel.book, let archive = viewModel.archive else { return nil }
+        return .epub(book: book, archiveURL: archive.url)
     }
-}
 
-private extension EPUBReaderView {
     func exitReader() {
         guard !isExiting else { return }
         isExiting = true
@@ -337,7 +349,7 @@ private extension EPUBReaderView {
     func applyPendingContentsSelection() {
         guard let selection = selectedTarget, viewModel.book != nil else { return }
         selectedTarget = nil
-        viewModel.navigateTo(spineIndex: selection.spineIndex, fragment: selection.fragment)
+        viewModel.navigateFromTOC(spineIndex: selection.spineIndex, fragment: selection.fragment)
     }
 
     #if os(iOS)

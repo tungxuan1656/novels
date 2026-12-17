@@ -37,18 +37,21 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     var lastAppliedCSS = ""
     var lastScrollToBottomTrigger = 0
     var lastFragmentRequestID: UUID?
+    var lastLandingRequestID: UUID?
     var currentSpineIndex = 0
     var currentGeneration = 0
     var pendingRestoreProgress: Double = 0
     var pendingRestoreFragment: String?
+    var pendingRestoreSearchLocator: EPUBSearchLocator?
 
     private var ruleListState: RuleListState = .loading
     private var latestState: EPUBWebRenderState?
     private weak var attachedWebView: WKWebView?
     private var ruleLoadTask: Task<Void, Never>?
-    private var readyGeneration = -1
-    private var pendingScrollToBottomGeneration: Int?
-    private var pendingFragmentRequest: (generation: Int, fragment: String)?
+    var readyGeneration = -1
+    var pendingScrollToBottomGeneration: Int?
+    var pendingFragmentRequest: (generation: Int, fragment: String)?
+    var pendingLandingRequest: (generation: Int, request: EPUBLandingRequest)?
 
     let callbacks: EPUBWebCallbacks
     weak var pagerDriver: VerticalPagerGestureDriver?
@@ -121,12 +124,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         currentGeneration = state.generation
         pendingRestoreProgress = state.restoreProgress
         pendingRestoreFragment = state.restoreFragment
-
-        if state.spineIndex != previousSpineIndex {
-            pendingFragmentRequest = nil
-        } else if state.generation != previousGeneration, let pending = pendingFragmentRequest {
-            pendingFragmentRequest = (state.generation, pending.fragment)
-        }
+        pendingRestoreSearchLocator = state.restoreSearchLocator
 
         if state.css != lastAppliedCSS {
             lastAppliedCSS = state.css
@@ -150,23 +148,12 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             performPendingLoadIfReady(webView: webView)
         }
 
-        if state.scrollToBottomTrigger != lastScrollToBottomTrigger {
-            lastScrollToBottomTrigger = state.scrollToBottomTrigger
-            if readyGeneration == state.generation {
-                dispatchScrollToBottom(in: webView)
-            } else {
-                pendingScrollToBottomGeneration = state.generation
-            }
-        }
-
-        if let fragmentRequest = state.fragmentRequest, fragmentRequest.id != lastFragmentRequestID {
-            lastFragmentRequestID = fragmentRequest.id
-            if readyGeneration == state.generation {
-                dispatchScrollToFragment(fragmentRequest.fragment, in: webView)
-            } else {
-                pendingFragmentRequest = (state.generation, fragmentRequest.fragment)
-            }
-        }
+        syncDeferredRequests(
+            previousSpineIndex: previousSpineIndex,
+            previousGeneration: previousGeneration,
+            state: state,
+            webView: webView
+        )
     }
 
     func dismantle(webView: WKWebView) {
@@ -267,7 +254,8 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             applyStylePrefix = ""
         }
         let fragLiteral = pendingRestoreFragment.flatMap(jsonStringLiteral) ?? "null"
-        let script = "\(applyStylePrefix) window.__novelsBridge && window.__novelsBridge.init(\(currentGeneration), \(pendingRestoreProgress), \(fragLiteral));"
+        let searchLiteral = pendingRestoreSearchLocator.flatMap(jsonEncodedLiteral) ?? "null"
+        let script = "\(applyStylePrefix) window.__novelsBridge && window.__novelsBridge.init(\(currentGeneration), \(pendingRestoreProgress), \(fragLiteral), \(searchLiteral));"
         webView.evaluateJavaScript(script, in: nil, in: epubBridgeWorld) { _ in }
     }
 
@@ -310,15 +298,11 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             let progress = body["progress"] as? Double ?? 0
             readyGeneration = generation
             callbacks.onReady(generation, progress)
+            if generation == currentGeneration, body["searchMapped"] as? Bool == false {
+                callbacks.onSearchLocatorFailed?(generation)
+            }
             if generation == currentGeneration, let webView = attachedWebView {
-                if pendingScrollToBottomGeneration == generation {
-                    pendingScrollToBottomGeneration = nil
-                    dispatchScrollToBottom(in: webView)
-                }
-                if let pending = pendingFragmentRequest, pending.generation == generation {
-                    pendingFragmentRequest = nil
-                    dispatchScrollToFragment(pending.fragment, in: webView)
-                }
+                flushDeferredRequestsOnReady(generation: generation, webView: webView)
             }
         } else if type == "scroll", let progress = body["progress"] as? Double {
             callbacks.onScroll(generation, progress)
@@ -364,14 +348,6 @@ extension EPUBWebViewCoordinator {
             }
         }
     }
-}
-
-private extension EPUBWebViewCoordinator {
-    func registerSampler() {
-        callbacks.onSamplerChange? { [weak self] in
-            await self?.sampleCurrentProgress()
-        }
-    }
 
     func dispatchScrollToBottom(in webView: WKWebView) {
         webView.evaluateJavaScript(
@@ -388,6 +364,14 @@ private extension EPUBWebViewCoordinator {
                 in: nil,
                 in: epubBridgeWorld
             ) { _ in }
+        }
+    }
+}
+
+private extension EPUBWebViewCoordinator {
+    func registerSampler() {
+        callbacks.onSamplerChange? { [weak self] in
+            await self?.sampleCurrentProgress()
         }
     }
 
@@ -413,14 +397,17 @@ struct EPUBWebView {
     let css: String
     let restoreProgress: Double
     let restoreFragment: String?
+    var restoreSearchLocator: EPUBSearchLocator?
     let scrollToBottomTrigger: Int
     let fragmentRequest: (id: UUID, fragment: String)?
+    var liveLandingRequest: EPUBLandingRequest?
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
     let onSwipeBlockedChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
+    var onSearchLocatorFailed: ((Int) -> Void)?
     let pagerDriver: VerticalPagerGestureDriver?
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
@@ -434,7 +421,8 @@ struct EPUBWebView {
                 onSwipeBlockedChange: onSwipeBlockedChange,
                 onNavigateInternal: onNavigateInternal,
                 onLoadFailed: onLoadFailed,
-                onSamplerChange: onSamplerChange
+                onSamplerChange: onSamplerChange,
+                onSearchLocatorFailed: onSearchLocatorFailed
             ),
             pagerDriver: pagerDriver
         )
@@ -448,8 +436,10 @@ struct EPUBWebView {
             css: css,
             restoreProgress: restoreProgress,
             restoreFragment: restoreFragment,
+            restoreSearchLocator: restoreSearchLocator,
             scrollToBottomTrigger: scrollToBottomTrigger,
-            fragmentRequest: fragmentRequest
+            fragmentRequest: fragmentRequest,
+            liveLandingRequest: liveLandingRequest
         )
     }
 }

@@ -8,6 +8,7 @@ struct ReaderHeader: View {
     let onBack: () -> Void
     let onPrevious: () -> Void
     let onNext: () -> Void
+    let onSearch: () -> Void
     let onContents: () -> Void
 
     private var topChapterTitleText: String {
@@ -93,6 +94,12 @@ struct ReaderHeader: View {
                     .frame(height: 28)
                     .background(theme.chipBackground)
                     .clipShape(Capsule())
+
+                    ReaderIconButton(symbol: "magnifyingglass", theme: theme, action: onSearch)
+                        .disabled(!isReaderReady)
+                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                        .accessibilityIdentifier("searchButton")
+                        .accessibilityLabel("Tìm kiếm")
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme, action: onContents)
                         .disabled(!isReaderReady)
