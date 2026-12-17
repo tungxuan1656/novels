@@ -136,10 +136,12 @@ final class PDFReaderAndSearchTests: XCTestCase {
         vm.liveAnchorSampler = { coordinator.sampleCurrentAnchor() }
         coordinator.applyInitialRestoreIfReady()
 
-        // Narrowing viewport clamps bottom of last page, but exiting without scrolling keeps (2, 0.35)
+        // Narrowing viewport clamps bottom of last page, and horizontal-only layout/scrollbar shifts
+        // must not unlock the vertical anchor or overwrite saved progress on exit.
         pdfView.frame = CGRect(x: 0, y: 0, width: 250, height: 600)
         coordinator.handleViewSizeChangeIfNeeded()
         await drainMainQueue()
+        scrollPDFViewBy(pdfView, deltaX: 4, deltaY: 0)
         vm.flushProgress()
 
         let savedAfterNarrowExit = try XCTUnwrap(progressStore.pdfPosition(for: staged.book))
@@ -192,6 +194,15 @@ final class PDFReaderAndSearchTests: XCTestCase {
             ).count,
             2
         )
+        XCTAssertEqual(
+            BookSearchService.matchPDFPageRanges(
+                in: "\u{00D0}ộcNhấtV1",
+                query: "ḋocnhatv1",
+                ignoreDiacritics: true,
+                limit: 10
+            ).count,
+            1
+        )
     }
 
     private func drainMainQueue() async {
@@ -200,16 +211,18 @@ final class PDFReaderAndSearchTests: XCTestCase {
         }
     }
 
-    private func scrollPDFViewBy(_ pdfView: PDFView, deltaY: CGFloat) {
+    private func scrollPDFViewBy(_ pdfView: PDFView, deltaX: CGFloat = 0, deltaY: CGFloat) {
         #if os(iOS)
         if let scrollView = findScrollView(in: pdfView) {
             var next = scrollView.contentOffset
+            next.x += deltaX
             next.y += deltaY
             scrollView.setContentOffset(next, animated: false)
         }
         #else
         if let scrollView = findScrollView(in: pdfView) {
             var next = scrollView.contentView.bounds.origin
+            next.x += deltaX
             next.y += deltaY
             scrollView.contentView.scroll(to: next)
             scrollView.reflectScrolledClipView(scrollView.contentView)

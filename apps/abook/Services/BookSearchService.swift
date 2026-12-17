@@ -366,10 +366,7 @@ nonisolated extension BookSearchService {
             ignoreDiacritics: ignoreDiacritics,
             limit: limit
         )
-        guard ignoreDiacritics,
-              rawText.contains("\u{00D0}"),
-              query.contains(where: { $0 == "d" || $0 == "D" || $0 == "đ" || $0 == "Đ" })
-        else {
+        guard ignoreDiacritics, rawText.contains("\u{00D0}") else {
             return nativeRanges
         }
 

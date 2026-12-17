@@ -30,7 +30,7 @@ final class PDFKitViewCoordinator: NSObject {
     private(set) var preservedAnchor: (pageIndex: Int, verticalOffset: Double)?
     private var isPreservingResize = false
     private var anchorLockedUntilUserScroll = false
-    private var settledScrollOrigin: CGPoint?
+    private var settledScrollY: CGFloat?
     private var resizeGeneration = 0
     private var suppressNotifications = false
     private var observers: [NSObjectProtocol] = []
@@ -115,7 +115,7 @@ final class PDFKitViewCoordinator: NSObject {
         anchorLockedUntilUserScroll = true
         forceLayout(in: pdfView)
         jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
-        settledScrollOrigin = currentScrollOrigin(in: pdfView)
+        settledScrollY = currentScrollOrigin(in: pdfView)?.y
         onRestoreCompleted()
     }
 
@@ -136,7 +136,7 @@ final class PDFKitViewCoordinator: NSObject {
         anchorLockedUntilUserScroll = true
         forceLayout(in: pdfView)
         jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
-        settledScrollOrigin = currentScrollOrigin(in: pdfView)
+        settledScrollY = currentScrollOrigin(in: pdfView)?.y
         DispatchQueue.main.async { [weak self] in
             guard let self,
                   self.resizeGeneration == expectedGeneration,
@@ -144,7 +144,7 @@ final class PDFKitViewCoordinator: NSObject {
             else { return }
             self.forceLayout(in: pdfView)
             self.jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
-            self.settledScrollOrigin = self.currentScrollOrigin(in: pdfView)
+            self.settledScrollY = self.currentScrollOrigin(in: pdfView)?.y
             self.isPreservingResize = false
         }
     }
@@ -170,7 +170,7 @@ final class PDFKitViewCoordinator: NSObject {
                 }
         }
         // swiftlint:enable switch_case_alignment
-        settledScrollOrigin = currentScrollOrigin(in: pdfView)
+        settledScrollY = currentScrollOrigin(in: pdfView)?.y
     }
 
     func sampleCurrentAnchor() -> (pageIndex: Int, verticalOffset: Double)? {
@@ -294,12 +294,11 @@ private extension PDFKitViewCoordinator {
             return
         }
         if anchorLockedUntilUserScroll {
-            if let settled = settledScrollOrigin, let current = currentScrollOrigin(in: pdfView) {
-                let moved = abs(current.x - settled.x) > 1.0 || abs(current.y - settled.y) > 1.0
-                guard moved else { return }
+            if let settledScrollY, let current = currentScrollOrigin(in: pdfView) {
+                guard abs(current.y - settledScrollY) > 1.0 else { return }
             }
             anchorLockedUntilUserScroll = false
-            settledScrollOrigin = nil
+            settledScrollY = nil
         }
         guard let anchor = sampleRawAnchor(in: pdfView) else { return }
         preservedAnchor = anchor
