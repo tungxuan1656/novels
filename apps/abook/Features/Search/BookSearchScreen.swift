@@ -19,7 +19,7 @@ struct BookSearchScreen: View {
                 resultsBody
             }
             .background(DesignTokens.backgroundWhite)
-            .navigationTitle("Tìm kiếm")
+            .navigationTitle(String(localized: "search.title", defaultValue: "Tìm kiếm"))
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -58,8 +58,10 @@ struct BookSearchScreen: View {
                 }
             }
     }
+}
 
-    private var searchControls: some View {
+private extension BookSearchScreen {
+    var searchControls: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
             HStack(spacing: DesignTokens.spacing8) {
                 HStack(spacing: DesignTokens.spacing8) {
@@ -68,15 +70,18 @@ struct BookSearchScreen: View {
                         .foregroundStyle(DesignTokens.muted)
                         .accessibilityHidden(true)
 
-                    TextField("Tìm trong sách...", text: $session.query)
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(DesignTokens.text)
-                        .submitLabel(.search)
-                        .focused($isSearchFocused)
-                        .onSubmit {
-                            session.submitImmediately(source: source)
-                        }
-                        .accessibilityIdentifier("bookSearchField")
+                    TextField(
+                        String(localized: "search.placeholder", defaultValue: "Tìm trong sách..."),
+                        text: $session.query
+                    )
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(DesignTokens.text)
+                    .submitLabel(.search)
+                    .focused($isSearchFocused)
+                    .onSubmit {
+                        session.submitImmediately(source: source)
+                    }
+                    .accessibilityIdentifier("bookSearchField")
 
                     if !session.query.isEmpty {
                         Button {
@@ -88,7 +93,7 @@ struct BookSearchScreen: View {
                                 .foregroundStyle(DesignTokens.muted)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Xóa từ khóa")
+                        .accessibilityLabel(String(localized: "search.clearQuery", defaultValue: "Xóa từ khóa"))
                         .accessibilityIdentifier("bookSearchClearButton")
                     }
                 }
@@ -110,13 +115,18 @@ struct BookSearchScreen: View {
             if case let .scanning(scanned, total) = session.phase, total > 0 {
                 ProgressView(value: Double(min(scanned, total)), total: Double(total))
                     .tint(theme.accentColor)
-                    .accessibilityLabel("Tiến trình tìm kiếm")
+                    .accessibilityLabel(String(localized: "search.progress", defaultValue: "Tiến trình tìm kiếm"))
             }
 
             if showsRawSourceNote {
-                Text("Tìm trên bản gốc. Chọn kết quả sẽ tạm chuyển sang Bản gốc.")
-                    .font(.caption)
-                    .foregroundStyle(DesignTokens.muted)
+                Text(
+                    String(
+                        localized: "search.rawSourceNote",
+                        defaultValue: "Tìm trên bản gốc. Chọn kết quả sẽ tạm chuyển sang Bản gốc."
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(DesignTokens.muted)
             }
         }
         .padding(.horizontal, DesignTokens.spacing16)
@@ -124,7 +134,7 @@ struct BookSearchScreen: View {
         .background(DesignTokens.backgroundWhite)
     }
 
-    private var diacriticsButton: some View {
+    var diacriticsButton: some View {
         let matchDiacritics = !session.ignoreDiacritics
         return Button {
             session.ignoreDiacritics.toggle()
@@ -149,16 +159,26 @@ struct BookSearchScreen: View {
         .buttonStyle(.plain)
         .help(
             matchDiacritics
-                ? "Đang tìm có dấu — nhấn để tìm không dấu"
-                : "Đang tìm không dấu — nhấn để tìm có dấu"
+                ? String(
+                    localized: "search.diacritics.helpOn",
+                    defaultValue: "Đang tìm có dấu — nhấn để tìm không dấu"
+                )
+                : String(
+                    localized: "search.diacritics.helpOff",
+                    defaultValue: "Đang tìm không dấu — nhấn để tìm có dấu"
+                )
         )
-        .accessibilityLabel("Tìm có dấu")
-        .accessibilityValue(matchDiacritics ? "Đang bật" : "Đang tắt")
+        .accessibilityLabel(String(localized: "search.diacritics.label", defaultValue: "Tìm có dấu"))
+        .accessibilityValue(
+            matchDiacritics
+                ? String(localized: "common.enabled", defaultValue: "Đang bật")
+                : String(localized: "common.disabled", defaultValue: "Đang tắt")
+        )
         .accessibilityIdentifier("bookSearchIgnoreDiacriticsToggle")
     }
 
     @ViewBuilder
-    private var statusSummary: some View {
+    var statusSummary: some View {
         // swiftlint:disable switch_case_alignment
         switch session.phase {
             case .idle:
@@ -170,13 +190,19 @@ struct BookSearchScreen: View {
                     if total > 0 {
                         Text(
                             session.matches.isEmpty
-                                ? "Đang tìm \(scanned)/\(total)"
-                                : "\(session.matches.count) kết quả · \(scanned)/\(total)"
+                                ? String(
+                                    localized: "search.scanningProgress",
+                                    defaultValue: "Đang tìm \(scanned)/\(total)"
+                                )
+                                : String(
+                                    localized: "search.scanningMatches",
+                                    defaultValue: "\(session.matches.count) kết quả · \(scanned)/\(total)"
+                                )
                         )
                         .font(.caption)
                         .foregroundStyle(DesignTokens.muted)
                     } else {
-                        Text("Đang tìm...")
+                        Text(String(localized: "search.scanning", defaultValue: "Đang tìm..."))
                             .font(.caption)
                             .foregroundStyle(DesignTokens.muted)
                     }
@@ -189,11 +215,16 @@ struct BookSearchScreen: View {
                     .accessibilityIdentifier("bookSearchCountLabel")
             case let .interrupted(scanned, total):
                 HStack(spacing: DesignTokens.spacing8) {
-                    Text("\(session.matches.count) kết quả (tạm dừng \(scanned)/\(total))")
-                        .font(.caption)
-                        .foregroundStyle(DesignTokens.muted)
-                        .accessibilityIdentifier("bookSearchCountLabel")
-                    Button("Tìm đầy đủ") {
+                    Text(
+                        String(
+                            localized: "search.interruptedSummary",
+                            defaultValue: "\(session.matches.count) kết quả (tạm dừng \(scanned)/\(total))"
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(DesignTokens.muted)
+                    .accessibilityIdentifier("bookSearchCountLabel")
+                    Button(String(localized: "search.resumeFull", defaultValue: "Tìm đầy đủ")) {
                         session.submitImmediately(source: source)
                     }
                     .font(.caption.weight(.semibold))
@@ -204,15 +235,22 @@ struct BookSearchScreen: View {
         // swiftlint:enable switch_case_alignment
     }
 
-    private func finishedSummaryText(reachedLimit: Bool) -> String {
+    func finishedSummaryText(reachedLimit: Bool) -> String {
         let base = reachedLimit
-            ? "Đã đạt giới hạn \(BookSearchService.defaultMaxResults) kết quả"
-            : "\(session.matches.count) kết quả"
-        return session.ignoreDiacritics ? "\(base) · Không dấu" : base
+            ? String(
+                localized: "search.limitReached",
+                defaultValue: "Đã đạt giới hạn \(BookSearchService.defaultMaxResults) kết quả"
+            )
+            : String(
+                localized: "search.resultCount",
+                defaultValue: "\(session.matches.count) kết quả"
+            )
+        guard session.ignoreDiacritics else { return base }
+        return String(localized: "search.resultCountNoDiacritics", defaultValue: "\(base) · Không dấu")
     }
 
     @ViewBuilder
-    private var resultsBody: some View {
+    var resultsBody: some View {
         // swiftlint:disable switch_case_alignment
         switch session.phase {
             case .idle:
@@ -221,10 +259,15 @@ struct BookSearchScreen: View {
                 VStack(spacing: DesignTokens.spacing12) {
                     Spacer()
                     ProgressView()
-                    Text("Đang quét “\(bookTitle)”...")
-                        .font(.subheadline)
-                        .foregroundStyle(DesignTokens.muted)
-                        .multilineTextAlignment(.center)
+                    Text(
+                        String(
+                            localized: "search.scanningBook",
+                            defaultValue: "Đang quét “\(bookTitle)”..."
+                        )
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(DesignTokens.muted)
+                    .multilineTextAlignment(.center)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -237,7 +280,7 @@ struct BookSearchScreen: View {
         // swiftlint:enable switch_case_alignment
     }
 
-    private var emptyPromptView: some View {
+    var emptyPromptView: some View {
         VStack(spacing: DesignTokens.spacing8) {
             Spacer()
             Image(systemName: "magnifyingglass")
@@ -246,8 +289,14 @@ struct BookSearchScreen: View {
                 .accessibilityHidden(true)
             Text(
                 session.trimmedQuery.count == 1
-                    ? "Nhấn Tìm trên bàn phím hoặc nhập thêm ký tự"
-                    : "Nhập từ khóa để tìm trong toàn bộ sách"
+                    ? String(
+                        localized: "search.prompt.short",
+                        defaultValue: "Nhấn Tìm trên bàn phím hoặc nhập thêm ký tự"
+                    )
+                    : String(
+                        localized: "search.prompt.empty",
+                        defaultValue: "Nhập từ khóa để tìm trong toàn bộ sách"
+                    )
             )
             .font(.subheadline)
             .foregroundStyle(DesignTokens.muted)
@@ -258,18 +307,28 @@ struct BookSearchScreen: View {
         .padding(.horizontal, DesignTokens.spacing24)
     }
 
-    private var noMatchesView: some View {
+    var noMatchesView: some View {
         VStack(spacing: DesignTokens.spacing8) {
             Spacer()
-            Text("Không tìm thấy “\(session.trimmedQuery)”")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(DesignTokens.text)
-                .multilineTextAlignment(.center)
+            Text(
+                String(
+                    localized: "search.noMatches",
+                    defaultValue: "Không tìm thấy “\(session.trimmedQuery)”"
+                )
+            )
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(DesignTokens.text)
+            .multilineTextAlignment(.center)
             if !session.ignoreDiacritics {
-                Text("Thử tắt “ăá” để tìm không dấu hoặc kiểm tra lại từ khóa.")
-                    .font(.caption)
-                    .foregroundStyle(DesignTokens.muted)
-                    .multilineTextAlignment(.center)
+                Text(
+                    String(
+                        localized: "search.noMatchesHint",
+                        defaultValue: "Thử tắt “ăá” để tìm không dấu hoặc kiểm tra lại từ khóa."
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(DesignTokens.muted)
+                .multilineTextAlignment(.center)
             }
             Spacer()
         }
@@ -277,7 +336,7 @@ struct BookSearchScreen: View {
         .padding(.horizontal, DesignTokens.spacing24)
     }
 
-    private var matchesList: some View {
+    var matchesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -297,7 +356,10 @@ struct BookSearchScreen: View {
                     }
                     if session.reachedResultLimit {
                         Text(
-                            "Đã đạt giới hạn \(BookSearchService.defaultMaxResults) kết quả. Hãy nhập từ khóa cụ thể hơn."
+                            String(
+                                localized: "search.limitReachedFooter",
+                                defaultValue: "Đã đạt giới hạn \(BookSearchService.defaultMaxResults) kết quả. Hãy nhập từ khóa cụ thể hơn."
+                            )
                         )
                         .font(.caption)
                         .foregroundStyle(DesignTokens.muted)

@@ -163,6 +163,12 @@ struct LibraryView: View {
                     Button(String(localized: "library.import.action", defaultValue: "Nhập tệp EPUB")) {
                         viewModel.presentEPUBImporter()
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.accent)
+                    Button(String(localized: "common.refresh", defaultValue: "Tải lại")) {
+                        Task { await viewModel.load(force: true) }
+                    }
+                    .buttonStyle(.bordered)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("library.empty")

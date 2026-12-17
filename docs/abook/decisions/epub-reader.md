@@ -43,6 +43,7 @@ Automated simulator tests and unsigned macOS builds do not cover signed sandboxi
 - **Live-network isolation (Wi-Fi ON):** Load an EPUB containing `<script>`, external `<img>`/`<link>` (including `dns-prefetch`/`preconnect`), local CSS/image/font, and external `<a href="https://...">` — confirm zero scripts run, zero outbound subresource requests fire, local assets render, and tapping the external link opens the system browser.
 - **Real EPUB corpus:** Open EPUB 2, EPUB 3 (bold/italic/tables/images/footnotes), messy web EPUB, and DRM EPUB (rejected cleanly).
 - **Overwrite & "Open With":** Verify cold and warm "Open With" (including signed sandboxed Mac Finder handoff) plus cancel vs confirm overwrite behavior.
+- **Two-window iPad:** Open two scenes side by side, import/overwrite/delete in Window B while Window A is at Library or reading, and verify Window A refreshes cleanly without mixing EPUB revisions or clearing Window B's resume session.
 - **Reading UX:** Check all 5 themes and bundled fonts, horizontal table scrolling on iPhone, rapid chapter switches, background/TOC return without reload, and real-device scroll-to-background position delta.
 
 ## Links

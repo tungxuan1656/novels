@@ -14,7 +14,10 @@ struct SearchReturnBar: View {
                 title: originLabel,
                 tint: theme.accentColor,
                 identifier: "searchReturnBackButton",
-                accessibilityLabel: "Quay lại \(originLabel)",
+                accessibilityLabel: String(
+                    localized: "search.return.backLabel",
+                    defaultValue: "Quay lại \(originLabel)"
+                ),
                 action: onReturn
             )
 
@@ -22,10 +25,13 @@ struct SearchReturnBar: View {
 
             barButton(
                 symbol: "magnifyingglass",
-                title: "Kết quả",
+                title: String(localized: "search.return.results", defaultValue: "Kết quả"),
                 tint: theme.textPrimary,
                 identifier: "searchReturnResultsButton",
-                accessibilityLabel: "Mở lại kết quả tìm kiếm",
+                accessibilityLabel: String(
+                    localized: "search.return.resultsLabel",
+                    defaultValue: "Mở lại kết quả tìm kiếm"
+                ),
                 action: onResults
             )
 
@@ -33,10 +39,13 @@ struct SearchReturnBar: View {
 
             barButton(
                 symbol: "checkmark",
-                title: "Ở lại đây",
+                title: String(localized: "search.return.stay", defaultValue: "Ở lại đây"),
                 tint: theme.textPrimary,
                 identifier: "searchReturnStayButton",
-                accessibilityLabel: "Ở lại vị trí hiện tại",
+                accessibilityLabel: String(
+                    localized: "search.return.stayLabel",
+                    defaultValue: "Ở lại vị trí hiện tại"
+                ),
                 action: onStay
             )
         }

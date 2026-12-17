@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct LoadingView: View {
-    var message: String = "Đang tải..."
+    var message: String = .init(localized: "common.loading", defaultValue: "Đang tải...")
     var isBlocking: Bool = false
 
     var body: some View {
@@ -28,7 +28,10 @@ struct LoadingView: View {
 }
 
 extension View {
-    func loadingOverlay(isLoading: Bool, message: String = "Đang tải...") -> some View {
+    func loadingOverlay(
+        isLoading: Bool,
+        message: String = String(localized: "common.loading", defaultValue: "Đang tải...")
+    ) -> some View {
         overlay {
             if isLoading {
                 LoadingView(message: message, isBlocking: true)

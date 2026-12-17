@@ -2,7 +2,7 @@ import Foundation
 import SwiftSoup
 
 nonisolated enum BookSearchSource: Sendable {
-    case epub(book: EPUBBook, archiveURL: URL)
+    case epub(book: EPUBBook, archiveURL: URL, archive: EPUBArchive? = nil)
 }
 
 /// Shared EPUB body text projection used identically by Swift search and the WebKit bridge.
@@ -107,10 +107,11 @@ nonisolated enum BookSearchService {
                 }
                 // swiftlint:disable switch_case_alignment
                 switch source {
-                    case let .epub(book, archiveURL):
+                    case let .epub(book, archiveURL, pinnedArchive):
                         scanEPUB(
                             book: book,
                             archiveURL: archiveURL,
+                            pinnedArchive: pinnedArchive,
                             query: normalizedQuery,
                             ignoreDiacritics: ignoreDiacritics,
                             maxResults: cap,
@@ -130,6 +131,7 @@ nonisolated enum BookSearchService {
     private static func scanEPUB(
         book: EPUBBook,
         archiveURL: URL,
+        pinnedArchive: EPUBArchive?,
         query: String,
         ignoreDiacritics: Bool,
         maxResults: Int,
@@ -143,7 +145,7 @@ nonisolated enum BookSearchService {
             continuation.yield(.completed(scanned: 0, total: 0, reachedLimit: false))
             return
         }
-        guard let archive = try? EPUBArchive(url: archiveURL) else {
+        guard let archive = pinnedArchive ?? (try? EPUBArchive(url: archiveURL)) else {
             continuation.yield(.completed(scanned: 0, total: total, reachedLimit: false))
             return
         }

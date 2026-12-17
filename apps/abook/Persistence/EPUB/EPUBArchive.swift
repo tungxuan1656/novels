@@ -19,6 +19,7 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
     let orderedPaths: [String]
 
     private let archive: Archive
+    private let readLock = NSLock()
     private let exactEntries: [String: Entry]
     private let lowercasedEntries: [String: [(Entry, String)]]
     private let allFileEntries: [Entry]
@@ -117,6 +118,8 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
             var actualEntry: UInt64 = 0
             let computedCRC: CRC32
             do {
+                readLock.lock()
+                defer { readLock.unlock() }
                 computedCRC = try archive.extract(entry, bufferSize: 64 * 1024, skipCRC32: false) { chunk in
                     try Task.checkCancellation()
                     let chunkBytes = UInt64(chunk.count)
@@ -148,6 +151,8 @@ final nonisolated class EPUBArchive: @unchecked Sendable {
         buffer.reserveCapacity(Int(min(entry.uncompressedSize, 4 * 1024 * 1024)))
         let computedCRC: CRC32
         do {
+            readLock.lock()
+            defer { readLock.unlock() }
             computedCRC = try archive.extract(entry, bufferSize: 64 * 1024, skipCRC32: false) { chunk in
                 let nextCount = UInt64(buffer.count) + UInt64(chunk.count)
                 if nextCount > limit {

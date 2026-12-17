@@ -1,5 +1,30 @@
 import Foundation
 
+/// Tracks in-flight `.staging-*` directories owned by live imports in this process so
+/// startup cleanup and scene teardown never remove another window's active staging directory.
+nonisolated enum EPUBStagingRegistry {
+    private static let lock = NSLock()
+    private static var activePaths = Set<String>()
+
+    static func register(_ url: URL) {
+        lock.lock()
+        activePaths.insert(url.standardizedFileURL.path)
+        lock.unlock()
+    }
+
+    static func unregister(_ url: URL) {
+        lock.lock()
+        activePaths.remove(url.standardizedFileURL.path)
+        lock.unlock()
+    }
+
+    static func isActive(_ url: URL) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return activePaths.contains(url.standardizedFileURL.path)
+    }
+}
+
 nonisolated enum ExistingEPUBDestination: Equatable, Sendable {
     case none
     case valid(EPUBBook)
@@ -21,12 +46,15 @@ nonisolated protocol EPUBBookRepository: Sendable {
     func commitImport(_ staged: StagedEPUBImport) throws
     func discardImport(_ staged: StagedEPUBImport)
     func deleteBook(slug: String, expectedImportId: UUID?) throws
+    func cleanupAbandonedStagingDirectories()
 }
 
 nonisolated extension EPUBBookRepository {
     func deleteBook(slug: String) throws {
         try deleteBook(slug: slug, expectedImportId: nil)
     }
+
+    func cleanupAbandonedStagingDirectories() {}
 
     @concurrent
     func listBooksInBackground() async throws -> [EPUBBook] {
@@ -104,9 +132,9 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
     func stageImport(from sourceURL: URL) throws -> StagedEPUBImport {
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         let stagingDir = root.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-
+        EPUBStagingRegistry.register(stagingDir)
         do {
+            try fileManager.createDirectory(at: stagingDir, withIntermediateDirectories: true)
             let stagedEPUBURL = stagingDir.appendingPathComponent("book.epub", isDirectory: false)
             try copySourceFile(from: sourceURL, to: stagedEPUBURL)
 
@@ -147,6 +175,7 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
             )
         } catch {
             try? fileManager.removeItem(at: stagingDir)
+            EPUBStagingRegistry.unregister(stagingDir)
             throw error
         }
     }
@@ -166,6 +195,7 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
             case .none:
                 do {
                     try fileManager.moveItem(at: staged.stagingDirectory, to: destination)
+                    EPUBStagingRegistry.unregister(staged.stagingDirectory)
                 } catch {
                     discardImport(staged)
                     if fileManager.fileExists(atPath: destination.path) {
@@ -203,6 +233,7 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
             if fileManager.fileExists(atPath: staged.stagingDirectory.path) {
                 try? fileManager.removeItem(at: staged.stagingDirectory)
             }
+            EPUBStagingRegistry.unregister(staged.stagingDirectory)
         } catch {
             discardImport(staged)
             throw EPUBError.saveFailed
@@ -212,6 +243,21 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
     func discardImport(_ staged: StagedEPUBImport) {
         if fileManager.fileExists(atPath: staged.stagingDirectory.path) {
             try? fileManager.removeItem(at: staged.stagingDirectory)
+        }
+        EPUBStagingRegistry.unregister(staged.stagingDirectory)
+    }
+
+    func cleanupAbandonedStagingDirectories() {
+        guard fileManager.fileExists(atPath: root.path),
+              let contents = try? fileManager.contentsOfDirectory(
+                  at: root,
+                  includingPropertiesForKeys: [.isDirectoryKey],
+                  options: []
+              )
+        else { return }
+        for url in contents where url.lastPathComponent.hasPrefix(".staging-") {
+            guard !EPUBStagingRegistry.isActive(url) else { continue }
+            try? fileManager.removeItem(at: url)
         }
     }
 
@@ -230,10 +276,10 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
         }
         try fileManager.removeItem(at: destination)
     }
+}
 
-    // MARK: - Private
-
-    private func copySourceFile(from sourceURL: URL, to destinationURL: URL) throws {
+private extension FileEPUBRepository {
+    func copySourceFile(from sourceURL: URL, to destinationURL: URL) throws {
         let accessed = sourceURL.startAccessingSecurityScopedResource()
         defer {
             if accessed {
@@ -257,7 +303,7 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
         }
     }
 
-    private func copyCoordinatedFile(from sourceURL: URL, to destinationURL: URL) throws {
+    func copyCoordinatedFile(from sourceURL: URL, to destinationURL: URL) throws {
         if let attrs = try? fileManager.attributesOfItem(atPath: sourceURL.path),
            let size = attrs[.size] as? NSNumber,
            size.uint64Value > maxSourceBytes
@@ -302,7 +348,7 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
         }
     }
 
-    private func extractCoverIfPresent(
+    func extractCoverIfPresent(
         coverPath: String?,
         from archive: EPUBArchive,
         into stagingDir: URL
@@ -320,7 +366,7 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
         return fileName
     }
 
-    private func inspectDestination(slug: String) -> ExistingEPUBDestination {
+    func inspectDestination(slug: String) -> ExistingEPUBDestination {
         let folder = root.appendingPathComponent(slug, isDirectory: true)
         guard fileManager.fileExists(atPath: folder.path) else {
             return .none
@@ -331,7 +377,7 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
         return .corrupt(slug: slug)
     }
 
-    private func validatedBook(at folderURL: URL) -> EPUBBook? {
+    func validatedBook(at folderURL: URL) -> EPUBBook? {
         let metadataURL = folderURL.appendingPathComponent("metadata.json", isDirectory: false)
         let epubURL = folderURL.appendingPathComponent("book.epub", isDirectory: false)
         guard fileManager.fileExists(atPath: metadataURL.path),
@@ -343,13 +389,13 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
         return book
     }
 
-    private func makeEncoder() -> JSONEncoder {
+    func makeEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return encoder
     }
 
-    private func makeDecoder() -> JSONDecoder {
+    func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder

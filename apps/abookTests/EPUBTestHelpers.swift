@@ -197,6 +197,64 @@ enum EPUBTestZIPBuilder {
         try writeZIP(entries: entries, to: url)
     }
 
+    struct ChapterSpec {
+        let fileName: String
+        let title: String
+        let body: String
+    }
+
+    static func writeCustomEPUB3(
+        to url: URL,
+        title: String,
+        chapters: [ChapterSpec]
+    ) throws {
+        let containerXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """
+        let manifestItems = chapters.enumerated().map { idx, ch in
+            "<item id=\"c\(idx)\" href=\"Text/\(ch.fileName)\" media-type=\"application/xhtml+xml\"/>"
+        }.joined(separator: "\n")
+        let spineItems = chapters.indices.map { "<itemref idref=\"c\($0)\"/>" }.joined(separator: "\n")
+        let navItems = chapters.map { "<li><a href=\"Text/\($0.fileName)\">\($0.title)</a></li>" }
+            .joined(separator: "\n")
+        let opfXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title>\(title)</dc:title>
+            <dc:language>vi</dc:language>
+          </metadata>
+          <manifest>
+            <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+            \(manifestItems)
+          </manifest>
+          <spine>
+            \(spineItems)
+          </spine>
+        </package>
+        """
+        let navHTML = """
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+        <body><nav epub:type="toc"><ol>\(navItems)</ol></nav></body></html>
+        """
+        var entries: [EntrySpec] = [
+            EntrySpec(name: "mimetype", data: Data("application/epub+zip".utf8)),
+            EntrySpec(name: "META-INF/container.xml", data: Data(containerXML.utf8)),
+            EntrySpec(name: "OEBPS/content.opf", data: Data(opfXML.utf8)),
+            EntrySpec(name: "OEBPS/nav.xhtml", data: Data(navHTML.utf8)),
+        ]
+        for chapter in chapters {
+            let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>\(chapter.body)</body></html>"
+            entries.append(EntrySpec(name: "OEBPS/Text/\(chapter.fileName)", data: Data(html.utf8)))
+        }
+        try writeZIP(entries: entries, to: url)
+    }
+
     private static let crcTable: [UInt32] = (0 ..< 256).map { index in
         var crc = UInt32(index)
         for _ in 0 ..< 8 {

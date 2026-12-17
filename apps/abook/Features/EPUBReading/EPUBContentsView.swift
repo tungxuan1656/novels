@@ -35,7 +35,7 @@ struct EPUBContentsView: View {
             }
         }
         .background(DesignTokens.backgroundWhite)
-        .navigationTitle("Mục lục")
+        .navigationTitle(String(localized: "reader.contents", defaultValue: "Mục lục"))
         .toolbarTitleDisplayMode(.inline)
     }
 
@@ -115,7 +115,10 @@ struct EPUBContentsView: View {
             let spineItem = book.spine[spineIndex]
             return EPUBFlatTOCEntry(
                 id: "spine-\(spineIndex)",
-                title: spineItem.title ?? "Chương \(offset + 1)",
+                title: spineItem.title ?? String(
+                    localized: "reader.chapterNumber",
+                    defaultValue: "Chương \(offset + 1)"
+                ),
                 depth: 0,
                 spineIndex: spineIndex,
                 fragment: nil

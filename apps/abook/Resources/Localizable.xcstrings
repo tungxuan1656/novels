@@ -11,6 +11,26 @@
         }
       }
     },
+    "bookInfo.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông tin sách"
+          }
+        }
+      }
+    },
+    "common.back": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quay lại"
+          }
+        }
+      }
+    },
     "common.bookNotFound": {
       "localizations": {
         "vi": {
@@ -51,6 +71,26 @@
         }
       }
     },
+    "common.disabled": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tắt"
+          }
+        }
+      }
+    },
+    "common.enabled": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang bật"
+          }
+        }
+      }
+    },
     "common.info": {
       "localizations": {
         "vi": {
@@ -61,12 +101,32 @@
         }
       }
     },
+    "common.loading": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tải..."
+          }
+        }
+      }
+    },
     "common.pleaseWait": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Vui lòng chờ"
+          }
+        }
+      }
+    },
+    "common.refresh": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải lại"
           }
         }
       }
@@ -391,6 +451,36 @@
         }
       }
     },
+    "reader.alignment.justified": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đều 2 bên"
+          }
+        }
+      }
+    },
+    "reader.alignment.left": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trái"
+          }
+        }
+      }
+    },
+    "reader.alignment.original": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mặc định"
+          }
+        }
+      }
+    },
     "reader.appearance": {
       "localizations": {
         "vi": {
@@ -401,12 +491,132 @@
         }
       }
     },
+    "reader.backToLibrary": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quay lại Thư viện"
+          }
+        }
+      }
+    },
+    "reader.chapterNumber": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chương %lld"
+          }
+        }
+      }
+    },
+    "reader.contents": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mục lục"
+          }
+        }
+      }
+    },
+    "reader.edge.firstChapter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã là chương đầu"
+          }
+        }
+      }
+    },
+    "reader.edge.lastChapter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã là chương cuối"
+          }
+        }
+      }
+    },
+    "reader.epub.loadFailed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể hiển thị chương này"
+          }
+        }
+      }
+    },
+    "reader.epub.offlineInitFailed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể khởi tạo chế độ đọc ngoại tuyến"
+          }
+        }
+      }
+    },
+    "reader.epub.processTerminated": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trình đọc cần tải lại chương này"
+          }
+        }
+      }
+    },
+    "reader.nextChapter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chương sau"
+          }
+        }
+      }
+    },
+    "reader.previousChapter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chương trước"
+          }
+        }
+      }
+    },
     "reader.scrollToBottom": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Cuộn xuống cuối"
+          }
+        }
+      }
+    },
+    "reader.search": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm kiếm"
+          }
+        }
+      }
+    },
+    "reader.search.locatorFailed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể định vị chính xác đoạn này"
           }
         }
       }
@@ -467,6 +677,326 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cài đặt đọc"
+          }
+        }
+      }
+    },
+    "search.clearQuery": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa từ khóa"
+          }
+        }
+      }
+    },
+    "search.diacritics.helpOff": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tìm không dấu — nhấn để tìm có dấu"
+          }
+        }
+      }
+    },
+    "search.diacritics.helpOn": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tìm có dấu — nhấn để tìm không dấu"
+          }
+        }
+      }
+    },
+    "search.diacritics.label": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm có dấu"
+          }
+        }
+      }
+    },
+    "search.interruptedSummary": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld kết quả (tạm dừng %lld/%lld)"
+          }
+        }
+      }
+    },
+    "search.limitReached": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đạt giới hạn %lld kết quả"
+          }
+        }
+      }
+    },
+    "search.limitReachedFooter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đạt giới hạn %lld kết quả. Hãy nhập từ khóa cụ thể hơn."
+          }
+        }
+      }
+    },
+    "search.noMatches": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy “%@”"
+          }
+        }
+      }
+    },
+    "search.noMatchesHint": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử tắt “ăá” để tìm không dấu hoặc kiểm tra lại từ khóa."
+          }
+        }
+      }
+    },
+    "search.placeholder": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm trong sách..."
+          }
+        }
+      }
+    },
+    "search.progress": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiến trình tìm kiếm"
+          }
+        }
+      }
+    },
+    "search.prompt.empty": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập từ khóa để tìm trong toàn bộ sách"
+          }
+        }
+      }
+    },
+    "search.prompt.short": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn Tìm trên bàn phím hoặc nhập thêm ký tự"
+          }
+        }
+      }
+    },
+    "search.rawSourceNote": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm trên bản gốc. Chọn kết quả sẽ tạm chuyển sang Bản gốc."
+          }
+        }
+      }
+    },
+    "search.resultCount": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld kết quả"
+          }
+        }
+      }
+    },
+    "search.resultCountNoDiacritics": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Không dấu"
+          }
+        }
+      }
+    },
+    "search.resumeFull": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm đầy đủ"
+          }
+        }
+      }
+    },
+    "search.return.backLabel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quay lại %@"
+          }
+        }
+      }
+    },
+    "search.return.results": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết quả"
+          }
+        }
+      }
+    },
+    "search.return.resultsLabel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở lại kết quả tìm kiếm"
+          }
+        }
+      }
+    },
+    "search.return.stay": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ở lại đây"
+          }
+        }
+      }
+    },
+    "search.return.stayLabel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ở lại vị trí hiện tại"
+          }
+        }
+      }
+    },
+    "search.scanning": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tìm..."
+          }
+        }
+      }
+    },
+    "search.scanningBook": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang quét “%@”..."
+          }
+        }
+      }
+    },
+    "search.scanningMatches": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld kết quả · %lld/%lld"
+          }
+        }
+      }
+    },
+    "search.scanningProgress": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tìm %lld/%lld"
+          }
+        }
+      }
+    },
+    "search.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm kiếm"
+          }
+        }
+      }
+    },
+    "theme.amoled": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AMOLED"
+          }
+        }
+      }
+    },
+    "theme.dem": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đêm"
+          }
+        }
+      }
+    },
+    "theme.sach": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sách"
+          }
+        }
+      }
+    },
+    "theme.xanhDiu": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xanh dịu"
+          }
+        }
+      }
+    },
+    "theme.xanhLam": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xanh lam"
           }
         }
       }

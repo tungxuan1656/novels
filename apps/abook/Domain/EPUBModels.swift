@@ -62,6 +62,7 @@ nonisolated struct EPUBReadingPosition: Codable, Equatable, Sendable {
 nonisolated struct EPUBReadingSession: Codable, Equatable, Sendable {
     var bookId: String
     var onScreen: Bool
+    var ownerId: UUID?
 }
 
 nonisolated enum EPUBTextAlignment: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -76,9 +77,12 @@ nonisolated enum EPUBTextAlignment: String, Codable, CaseIterable, Identifiable,
     var title: String {
         // swiftlint:disable switch_case_alignment
         switch self {
-            case .original: "Mặc định"
-            case .left: "Trái"
-            case .justified: "Đều 2 bên"
+            case .original:
+                String(localized: "reader.alignment.original", defaultValue: "Mặc định")
+            case .left:
+                String(localized: "reader.alignment.left", defaultValue: "Trái")
+            case .justified:
+                String(localized: "reader.alignment.justified", defaultValue: "Đều 2 bên")
         }
         // swiftlint:enable switch_case_alignment
     }

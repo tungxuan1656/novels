@@ -203,7 +203,7 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
 
         // Normal relaunch restores active EPUB reading session
         routerB.push(.epubReading(bookId: staged.book.id))
-        routerB.push(.epubContents(bookId: staged.book.id, currentSpineIndex: 0))
+        routerB.pushEPUBContents(book: staged.book, currentSpineIndex: 0)
         XCTAssertEqual(epubProgress.activeSession()?.onScreen, true)
 
         let relaunchRouter = Router(epubRepository: epubRepo, epubProgressStore: epubProgress)

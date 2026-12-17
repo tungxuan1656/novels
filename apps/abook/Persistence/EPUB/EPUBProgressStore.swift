@@ -6,6 +6,7 @@ final class EPUBProgressStore {
 
     private let defaults: UserDefaults
     private let repository: (any EPUBBookRepository)?
+    private var inProcessActiveOwnerId: UUID?
     private let positionsDecoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -96,13 +97,24 @@ final class EPUBProgressStore {
     func setActiveSession(_ session: EPUBReadingSession?) {
         if let session, let data = try? JSONEncoder().encode(session) {
             defaults.set(data, forKey: DefaultsKeys.epubReadingSession)
+            inProcessActiveOwnerId = session.onScreen ? session.ownerId : nil
         } else {
             defaults.removeObject(forKey: DefaultsKeys.epubReadingSession)
+            inProcessActiveOwnerId = nil
         }
     }
 
-    func clearOnScreen() {
+    func clearOnScreen(ownerId: UUID? = nil, allowColdTakeover: Bool = false) {
         guard var session = activeSession() else { return }
+        if let ownerId {
+            let ownedByAnotherLiveScene = inProcessActiveOwnerId != nil && inProcessActiveOwnerId != ownerId
+            if ownedByAnotherLiveScene {
+                return
+            }
+            if !allowColdTakeover, let sessionOwner = session.ownerId, sessionOwner != ownerId {
+                return
+            }
+        }
         session.onScreen = false
         setActiveSession(session)
     }

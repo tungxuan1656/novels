@@ -183,7 +183,13 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
                 guard !Task.isCancelled, let self else { return }
                 self.ruleListState = .failed
                 self.lastLoadedGeneration = self.currentGeneration
-                self.callbacks.onLoadFailed(self.currentGeneration, "Không thể khởi tạo chế độ đọc ngoại tuyến")
+                self.callbacks.onLoadFailed(
+                    self.currentGeneration,
+                    String(
+                        localized: "reader.epub.offlineInitFailed",
+                        defaultValue: "Không thể khởi tạo chế độ đọc ngoại tuyến"
+                    )
+                )
             }
         }
     }
@@ -269,7 +275,10 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         readyGeneration = -1
-        callbacks.onLoadFailed(currentGeneration, "Trình đọc cần tải lại chương này")
+        callbacks.onLoadFailed(
+            currentGeneration,
+            String(localized: "reader.epub.processTerminated", defaultValue: "Trình đọc cần tải lại chương này")
+        )
     }
 
     private func handleNavigationFailure(navigation: WKNavigation?, error: Error) {
@@ -281,7 +290,10 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
         guard policy.isActiveNavigation(navID, currentGeneration: currentGeneration) else {
             return
         }
-        callbacks.onLoadFailed(currentGeneration, "Không thể hiển thị chương này")
+        callbacks.onLoadFailed(
+            currentGeneration,
+            String(localized: "reader.epub.loadFailed", defaultValue: "Không thể hiển thị chương này")
+        )
     }
 
     // MARK: - WKScriptMessageHandler

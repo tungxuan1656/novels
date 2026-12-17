@@ -23,11 +23,15 @@ struct MacBackToolbarItem: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button("Quay lại", systemImage: "chevron.left", action: action)
-                .keyboardShortcut("[")
-                .labelStyle(.iconOnly)
-                .help("Quay lại")
-                .disabled(!isEnabled)
+            Button(
+                String(localized: "common.back", defaultValue: "Quay lại"),
+                systemImage: "chevron.left",
+                action: action
+            )
+            .keyboardShortcut("[")
+            .labelStyle(.iconOnly)
+            .help(String(localized: "common.back", defaultValue: "Quay lại"))
+            .disabled(!isEnabled)
         }
     }
 }

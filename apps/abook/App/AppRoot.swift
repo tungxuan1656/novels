@@ -46,9 +46,15 @@ struct AppRoot: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background || newPhase == .inactive {
                 settingsStore.save()
+            } else if newPhase == .active, router.path.isEmpty {
+                Task { await libraryViewModel.load(force: true) }
             }
         }
         .task {
+            let repo = router.epubRepository
+            Task.detached(priority: .utility) {
+                repo.cleanupAbandonedStagingDirectories()
+            }
             router.restoreInitialRoute()
         }
     }
@@ -63,28 +69,38 @@ struct AppRoot: View {
                     isActive: router.path.last == .epubReading(bookId: bookId),
                     selectedTarget: $router.epubContentsSelection,
                     onBack: { router.popEPUBReading(bookId: bookId) },
-                    onContents: { currentIndex in
-                        router.push(.epubContents(bookId: bookId, currentSpineIndex: currentIndex))
+                    onContents: { pinnedBook, currentIndex in
+                        router.pushEPUBContents(book: pinnedBook, currentSpineIndex: currentIndex)
                     },
                     repository: router.epubRepository,
                     progressStore: router.epubProgressStore,
                     settingsStore: settingsStore
                 )
-            case let .epubContents(bookId, currentSpineIndex):
-                epubContentsDestination(bookId: bookId, currentSpineIndex: currentSpineIndex)
+            case let .epubContents(bookId, importId, currentSpineIndex):
+                epubContentsDestination(bookId: bookId, importId: importId, currentSpineIndex: currentSpineIndex)
         }
         // swiftlint:enable switch_case_alignment
     }
 
     @ViewBuilder
-    private func epubContentsDestination(bookId: String, currentSpineIndex: Int) -> some View {
-        let route = Router.Route.epubContents(bookId: bookId, currentSpineIndex: currentSpineIndex)
-        if let book = try? router.epubRepository.book(slug: bookId) {
+    private func epubContentsDestination(bookId: String, importId: UUID, currentSpineIndex: Int) -> some View {
+        let route = Router.Route.epubContents(bookId: bookId, importId: importId, currentSpineIndex: currentSpineIndex)
+        let resolvedBook: EPUBBook? = {
+            if let pinned = router.pinnedEPUBBook(importId: importId) {
+                return pinned
+            }
+            if let diskBook = try? router.epubRepository.book(slug: bookId), diskBook.importId == importId {
+                return diskBook
+            }
+            return nil
+        }()
+        if let book = resolvedBook {
             EPUBContentsView(
                 book: book,
                 currentSpineIndex: currentSpineIndex,
                 onSelect: { targetIndex, fragment in
                     router.epubContentsSelection = EPUBContentsSelection(
+                        importId: book.importId,
                         spineIndex: targetIndex,
                         fragment: fragment
                     )

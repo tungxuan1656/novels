@@ -26,7 +26,7 @@ struct EPUBInfoSheet: View {
                 .padding(DesignTokens.spacing16)
             }
             .background(DesignTokens.backgroundGrouped)
-            .navigationTitle("Thông tin sách")
+            .navigationTitle(String(localized: "bookInfo.title", defaultValue: "Thông tin sách"))
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -37,7 +37,7 @@ struct EPUBInfoSheet: View {
                             .font(.subheadline)
                             .foregroundStyle(DesignTokens.muted)
                     }
-                    .accessibilityLabel("Đóng")
+                    .accessibilityLabel(String(localized: "common.close", defaultValue: "Đóng"))
                 }
             }
         }
@@ -79,9 +79,12 @@ struct EPUBInfoSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(DesignTokens.muted)
                 }
-                Label("\(book.chapterCount) chương", systemImage: "list.number")
-                    .font(.subheadline)
-                    .foregroundStyle(DesignTokens.muted)
+                Label(
+                    String(localized: "library.row.chapterCount", defaultValue: "\(book.chapterCount) chương"),
+                    systemImage: "list.number"
+                )
+                .font(.subheadline)
+                .foregroundStyle(DesignTokens.muted)
                 if let language = book.language, !language.isEmpty {
                     Label(language.uppercased(), systemImage: "globe")
                         .font(.footnote)
@@ -101,7 +104,7 @@ struct EPUBInfoSheet: View {
 
     private var tocCard: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
-            Text("Mục lục")
+            Text(String(localized: "reader.contents", defaultValue: "Mục lục"))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(DesignTokens.text)
             LazyVStack(alignment: .leading, spacing: 0) {

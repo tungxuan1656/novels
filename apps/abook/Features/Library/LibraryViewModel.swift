@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import OSLog
 
+extension Notification.Name {
+    static let abookLibraryDidChange = Notification.Name("com.tungxuan.abook.libraryDidChange")
+}
+
 enum EPUBImportPhase: Equatable {
     case idle
     case staging
@@ -26,6 +30,9 @@ final class LibraryViewModel {
     private var loadGeneration = 0
     private let epubRepository: any EPUBBookRepository
     private let epubProgressStore: EPUBProgressStore
+    private let notificationCenter: NotificationCenter
+    @ObservationIgnored private var libraryChangeObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var pendingStagingDirectory: URL?
     let toast: ToastCenter
     private let logger = Logger(
         subsystem: "com.tungxuan.abook.library",
@@ -35,11 +42,36 @@ final class LibraryViewModel {
     init(
         epubRepository: (any EPUBBookRepository)? = nil,
         epubProgressStore: EPUBProgressStore? = nil,
-        toastCenter: ToastCenter? = nil
+        toastCenter: ToastCenter? = nil,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.epubRepository = epubRepository ?? FileEPUBRepository()
         self.epubProgressStore = epubProgressStore ?? .shared
         toast = toastCenter ?? ToastCenter()
+        self.notificationCenter = notificationCenter
+        libraryChangeObserver = notificationCenter.addObserver(
+            forName: .abookLibraryDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated {
+                guard let self, notification.object as AnyObject? !== self else { return }
+                self.invalidate()
+                Task { await self.load(force: true) }
+            }
+        }
+    }
+
+    deinit {
+        if let observer = libraryChangeObserver {
+            notificationCenter.removeObserver(observer)
+        }
+        if let dir = pendingStagingDirectory {
+            if FileManager.default.fileExists(atPath: dir.path) {
+                try? FileManager.default.removeItem(at: dir)
+            }
+            EPUBStagingRegistry.unregister(dir)
+        }
     }
 
     var isImportBusy: Bool {
@@ -149,6 +181,7 @@ final class LibraryViewModel {
             )
             showDeleteEPUBConfirm = nil
             invalidate()
+            notifyLibraryChanged()
             Task { await load() }
         } catch let error as EPUBError {
             logger.error(
@@ -156,6 +189,7 @@ final class LibraryViewModel {
             )
             showDeleteEPUBConfirm = nil
             invalidate()
+            notifyLibraryChanged()
             Task { await load() }
             toast.show(error.userMessage, type: .error)
         } catch {
@@ -164,6 +198,7 @@ final class LibraryViewModel {
             )
             showDeleteEPUBConfirm = nil
             invalidate()
+            notifyLibraryChanged()
             Task { await load() }
             toast.show(
                 String(localized: "library.delete.failed", defaultValue: "Không thể xóa sách"),
@@ -206,6 +241,7 @@ extension LibraryViewModel {
                 stageTask.cancel()
             }
             if staged.existingDestination != .none {
+                pendingStagingDirectory = staged.stagingDirectory
                 epubImportPhase = .awaitingOverwrite(staged)
                 isOverwriteAlertPresented = true
                 return
@@ -218,6 +254,7 @@ extension LibraryViewModel {
                 type: .success
             )
             invalidate()
+            notifyLibraryChanged()
             await load()
         } catch is CancellationError {
             epubImportPhase = .idle
@@ -237,6 +274,7 @@ extension LibraryViewModel {
     func confirmOverwriteEPUB() {
         isOverwriteAlertPresented = false
         guard case let .awaitingOverwrite(staged) = epubImportPhase else { return }
+        pendingStagingDirectory = nil
         epubImportPhase = .committing
         do {
             try epubRepository.commitImport(staged)
@@ -251,6 +289,7 @@ extension LibraryViewModel {
                 type: .success
             )
             invalidate()
+            notifyLibraryChanged()
             Task { await load() }
         } catch let error as EPUBError {
             epubImportPhase = .idle
@@ -268,7 +307,12 @@ extension LibraryViewModel {
     func cancelOverwriteEPUB() {
         isOverwriteAlertPresented = false
         guard case let .awaitingOverwrite(staged) = epubImportPhase else { return }
+        pendingStagingDirectory = nil
         epubImportPhase = .idle
         epubRepository.discardImport(staged)
+    }
+
+    private func notifyLibraryChanged() {
+        notificationCenter.post(name: .abookLibraryDidChange, object: self)
     }
 }

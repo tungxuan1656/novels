@@ -15,15 +15,15 @@ enum ReadingTheme: String, Codable, CaseIterable, Equatable, Identifiable {
         // swiftlint:disable switch_case_alignment
         switch self {
             case .sach:
-                return "Sách"
+                return String(localized: "theme.sach", defaultValue: "Sách")
             case .xanhDiu:
-                return "Xanh dịu"
+                return String(localized: "theme.xanhDiu", defaultValue: "Xanh dịu")
             case .xanhLam:
-                return "Xanh lam"
+                return String(localized: "theme.xanhLam", defaultValue: "Xanh lam")
             case .dem:
-                return "Đêm"
+                return String(localized: "theme.dem", defaultValue: "Đêm")
             case .amoled:
-                return "AMOLED"
+                return String(localized: "theme.amoled", defaultValue: "AMOLED")
         }
         // swiftlint:enable switch_case_alignment
     }

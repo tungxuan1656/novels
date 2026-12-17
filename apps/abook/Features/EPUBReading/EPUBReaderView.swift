@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EPUBContentsSelection: Equatable, Sendable {
     let id = UUID()
+    let importId: UUID
     let spineIndex: Int
     let fragment: String?
 }
@@ -11,7 +12,7 @@ struct EPUBReaderView: View {
     let isActive: Bool
     @Binding var selectedTarget: EPUBContentsSelection?
     let onBack: () -> Void
-    let onContents: (Int) -> Void
+    let onContents: (EPUBBook, Int) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(ToastCenter.self) private var toast: ToastCenter?
@@ -31,7 +32,7 @@ struct EPUBReaderView: View {
         isActive: Bool,
         selectedTarget: Binding<EPUBContentsSelection?>,
         onBack: @escaping () -> Void,
-        onContents: @escaping (Int) -> Void,
+        onContents: @escaping (EPUBBook, Int) -> Void,
         repository: (any EPUBBookRepository)? = nil,
         progressStore: EPUBProgressStore? = nil,
         settingsStore: SettingsStore? = nil
@@ -208,7 +209,13 @@ private extension EPUBReaderView {
                     onSamplerChange: { viewModel.liveProgressSampler = $0 },
                     onSearchLocatorFailed: { generation in
                         if generation == viewModel.loadGeneration {
-                            toast?.show("Không thể định vị chính xác đoạn này", type: .info)
+                            toast?.show(
+                                String(
+                                    localized: "reader.search.locatorFailed",
+                                    defaultValue: "Không thể định vị chính xác đoạn này"
+                                ),
+                                type: .info
+                            )
                         }
                     },
                     pagerDriver: pagerDriver
@@ -227,7 +234,7 @@ private extension EPUBReaderView {
                 .foregroundStyle(theme.textMuted)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, DesignTokens.sidePadding)
-            Button("Thử lại") {
+            Button(String(localized: "common.retry", defaultValue: "Thử lại")) {
                 viewModel.retryCurrentChapter()
             }
             .buttonStyle(.borderedProminent)
@@ -257,7 +264,7 @@ private extension EPUBReaderView {
                 }
                 .keyboardShortcut(isActive ? KeyboardShortcut("[") : nil)
                 .accessibilityIdentifier("epubBackButton")
-                .accessibilityLabel("Quay lại Thư viện")
+                .accessibilityLabel(String(localized: "reader.backToLibrary", defaultValue: "Quay lại Thư viện"))
 
                 Spacer()
 
@@ -268,7 +275,7 @@ private extension EPUBReaderView {
                     .disabled(viewModel.book == nil)
                     .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
                     .accessibilityIdentifier("epubSearchButton")
-                    .accessibilityLabel("Tìm kiếm")
+                    .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
 
                     HStack(spacing: 2) {
                         Button {
@@ -286,7 +293,7 @@ private extension EPUBReaderView {
                         }
                         .disabled(!viewModel.canGoPrev)
                         .accessibilityIdentifier("epubPrevButton")
-                        .accessibilityLabel("Chương trước")
+                        .accessibilityLabel(String(localized: "reader.previousChapter", defaultValue: "Chương trước"))
 
                         Button {
                             viewModel.goNext()
@@ -303,7 +310,7 @@ private extension EPUBReaderView {
                         }
                         .disabled(!viewModel.canGoNext)
                         .accessibilityIdentifier("epubNextButton")
-                        .accessibilityLabel("Chương sau")
+                        .accessibilityLabel(String(localized: "reader.nextChapter", defaultValue: "Chương sau"))
                     }
                     .padding(.horizontal, 2)
                     .frame(height: 28)
@@ -315,7 +322,7 @@ private extension EPUBReaderView {
                     }
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("epubTocButton")
-                    .accessibilityLabel("Mục lục")
+                    .accessibilityLabel(String(localized: "reader.contents", defaultValue: "Mục lục"))
                 }
             }
             .padding(.horizontal, 8)
@@ -324,7 +331,7 @@ private extension EPUBReaderView {
 
     var epubSearchSource: BookSearchSource? {
         guard let book = viewModel.book, let archive = viewModel.archive else { return nil }
-        return .epub(book: book, archiveURL: archive.url)
+        return .epub(book: book, archiveURL: archive.url, archive: archive)
     }
 
     func exitReader() {
@@ -337,17 +344,18 @@ private extension EPUBReaderView {
     }
 
     func openContents() {
-        guard !isExiting else { return }
+        guard !isExiting, let pinnedBook = viewModel.book else { return }
         Task {
             await viewModel.flushLiveProgress()
             guard !isExiting else { return }
-            onContents(viewModel.spineIndex)
+            onContents(pinnedBook, viewModel.spineIndex)
         }
     }
 
     func applyPendingContentsSelection() {
-        guard let selection = selectedTarget, viewModel.book != nil else { return }
+        guard let selection = selectedTarget, let book = viewModel.book else { return }
         selectedTarget = nil
+        guard selection.importId == book.importId else { return }
         viewModel.navigateFromTOC(spineIndex: selection.spineIndex, fragment: selection.fragment)
     }
 
@@ -370,14 +378,20 @@ private extension EPUBReaderView {
                     hapticTrigger += 1
                     viewModel.goPrev()
                 } else {
-                    toast?.show("Đã là chương đầu", type: .info)
+                    toast?.show(
+                        String(localized: "reader.edge.firstChapter", defaultValue: "Đã là chương đầu"),
+                        type: .info
+                    )
                 }
             case .next:
                 if viewModel.canGoNext {
                     hapticTrigger += 1
                     viewModel.goNext()
                 } else {
-                    toast?.show("Đã là chương cuối", type: .info)
+                    toast?.show(
+                        String(localized: "reader.edge.lastChapter", defaultValue: "Đã là chương cuối"),
+                        type: .info
+                    )
                 }
         }
         // swiftlint:enable switch_case_alignment
