@@ -56,40 +56,108 @@ final class PDFReaderAndSearchTests: XCTestCase {
         }
     }
 
-    func testPDFViewResizePreservesPreResizePageSpaceAnchor() throws {
+    func testPDFViewResizePreservesIntraPageScrollAndExplicitNavigation() async throws {
         let pdfURL = tempDir.appendingPathComponent("resize.pdf")
-        try PDFTestBuilder.writePDF(to: pdfURL, title: "Resize Test", pages: ["Trang 1", "Trang 2", "Trang 3"])
+        try PDFTestBuilder.writePDF(
+            to: pdfURL,
+            title: "Resize Test",
+            pages: ["Trang 1", "Trang 2", "Trang 3"],
+            pageSize: CGSize(width: 400, height: 1200)
+        )
         let document = try XCTUnwrap(PDFDocument(url: pdfURL))
+        let pdfView = makeTestPDFView(document: document, size: CGSize(width: 400, height: 600))
 
-        let pdfView = PDFView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
-        pdfView.displayMode = .singlePageContinuous
-        pdfView.displayDirection = .vertical
-        pdfView.autoScales = true
-        pdfView.document = document
-
-        var emittedDuringResize: [(Int, Double)] = []
+        var emitted: [(Int, Double)] = []
         let coordinator = PDFKitViewCoordinator(
             onRestoreCompleted: {},
-            onViewportChanged: { page, offset in emittedDuringResize.append((page, offset)) }
+            onViewportChanged: { page, offset in emitted.append((page, offset)) }
         )
-        coordinator.pendingRestoreAnchor = (1, 0.45)
+        coordinator.pendingRestoreAnchor = (1, 0.23)
         coordinator.attach(to: pdfView)
         coordinator.applyInitialRestoreIfReady()
         XCTAssertTrue(coordinator.didPerformInitialRestore)
 
-        // Resize frame width 400 -> 700: coordinator must preserve pre-resize anchor without clobbering
-        emittedDuringResize.removeAll()
+        // Intra-page scroll (30pt) without page change must be preserved across widening resize
+        scrollPDFViewBy(pdfView, deltaY: 30)
+        let scrolledLive = try XCTUnwrap(coordinator.sampleLiveViewportAnchor())
+        XCTAssertEqual(scrolledLive.pageIndex, 1)
+        XCTAssertGreaterThan(scrolledLive.verticalOffset, 0.24)
+
+        emitted.removeAll()
         pdfView.frame = CGRect(x: 0, y: 0, width: 700, height: 600)
         coordinator.handleViewSizeChangeIfNeeded()
+        await drainMainQueue()
 
-        let sampled = try XCTUnwrap(coordinator.sampleCurrentAnchor())
-        XCTAssertEqual(sampled.pageIndex, 1)
-        XCTAssertEqual(sampled.verticalOffset, 0.45, accuracy: 0.01)
-        XCTAssertTrue(emittedDuringResize.isEmpty)
+        let settledAfterWiden = try XCTUnwrap(coordinator.sampleLiveViewportAnchor())
+        XCTAssertEqual(settledAfterWiden.pageIndex, 1)
+        XCTAssertEqual(settledAfterWiden.verticalOffset, scrolledLive.verticalOffset, accuracy: 0.02)
+        XCTAssertTrue(emitted.isEmpty)
+
+        // Explicit navigation command arriving during resize must win over queued resize restore
+        pdfView.frame = CGRect(x: 0, y: 0, width: 500, height: 600)
+        coordinator.handleViewSizeChangeIfNeeded()
+        coordinator.applyCommandIfNeeded(
+            PDFNavigationCommand(action: .anchor(pageIndex: 0, verticalOffset: 0)),
+            in: pdfView
+        )
+        await drainMainQueue()
+
+        let settledAfterCommand = try XCTUnwrap(coordinator.sampleLiveViewportAnchor())
+        XCTAssertEqual(settledAfterCommand.pageIndex, 0)
+        XCTAssertEqual(settledAfterCommand.verticalOffset, 0, accuracy: 0.02)
     }
 
-    func testSharedMatcherPreservesIcelandicEthWhilePDFSearchNormalizesToUnicodeEth() {
-        // Shared EPUB/general matcher must keep Icelandic Eth (Ð/ð) distinct from D
+    func testPDFViewResizeClampDoesNotOverwriteSavedProgressOnExit() async throws {
+        let pdfURL = tempDir.appendingPathComponent("resize-clamp.pdf")
+        try PDFTestBuilder.writePDF(
+            to: pdfURL,
+            title: "Clamp Test",
+            pages: ["Trang 1", "Trang 2", "Trang 3"],
+            pageSize: CGSize(width: 400, height: 900)
+        )
+        let repo = FilePDFRepository(root: pdfsRoot)
+        let staged = try repo.stageImport(from: pdfURL)
+        try repo.commitImport(staged)
+
+        let progressStore = EPUBProgressStore(defaults: defaults, pdfRepository: repo)
+        progressStore.savePDFPosition(book: staged.book, pageIndex: 2, verticalOffset: 0.35)
+
+        let document = try XCTUnwrap(PDFDocument(url: pdfURL))
+        let pdfView = makeTestPDFView(document: document, size: CGSize(width: 400, height: 600))
+        let vm = PDFReaderViewModel(bookId: staged.book.id, repository: repo, progressStore: progressStore)
+        vm.loadBookIfNeeded()
+
+        let coordinator = PDFKitViewCoordinator(
+            onRestoreCompleted: { vm.markRestoreCompleted() },
+            onViewportChanged: { page, offset in vm.handleViewportChanged(pageIndex: page, verticalOffset: offset) }
+        )
+        coordinator.pendingRestoreAnchor = (2, 0.35)
+        coordinator.attach(to: pdfView)
+        vm.liveAnchorSampler = { coordinator.sampleCurrentAnchor() }
+        coordinator.applyInitialRestoreIfReady()
+
+        // Narrowing viewport clamps bottom of last page, but exiting without scrolling keeps (2, 0.35)
+        pdfView.frame = CGRect(x: 0, y: 0, width: 250, height: 600)
+        coordinator.handleViewSizeChangeIfNeeded()
+        await drainMainQueue()
+        vm.flushProgress()
+
+        let savedAfterNarrowExit = try XCTUnwrap(progressStore.pdfPosition(for: staged.book))
+        XCTAssertEqual(savedAfterNarrowExit.pageIndex, 2)
+        XCTAssertEqual(savedAfterNarrowExit.verticalOffset, 0.35, accuracy: 0.01)
+    }
+
+    private func makeTestPDFView(document: PDFDocument, size: CGSize) -> PDFView {
+        let pdfView = PDFView(frame: CGRect(origin: .zero, size: size))
+        pdfView.displayMode = .singlePageContinuous
+        pdfView.displayDirection = .vertical
+        pdfView.autoScales = true
+        pdfView.document = document
+        return pdfView
+    }
+
+    func testSharedMatcherAndPDFSearchPreserveIcelandicEthWhileSupportingVietnameseFallback() {
+        // Shared EPUB/general matcher keeps Icelandic Eth (Ð/ð) distinct from D
         XCTAssertEqual(
             BookSearchMatcher.matchRanges(in: "ÞAÐ", query: "það", ignoreDiacritics: true).count,
             1
@@ -97,18 +165,86 @@ final class PDFReaderAndSearchTests: XCTestCase {
         XCTAssertTrue(
             BookSearchMatcher.matchRanges(in: "ÐET", query: "DET", ignoreDiacritics: true).isEmpty
         )
-        // PDF-specific normalization converts PDF ToUnicode Eth U+00D0 to Vietnamese Đ U+0110
-        let pdfNormalized = BookSearchService.normalizePDFToUnicodeEth("Từ khóa \u{00D0}ộcNhấtV1")
+        // PDF exact mode preserves native Icelandic Eth matching and never conflates Ð with Đ
         XCTAssertEqual(
-            BookSearchMatcher.matchRanges(in: pdfNormalized, query: "ĐộcNhấtV1", ignoreDiacritics: false).count,
+            BookSearchService.matchPDFPageRanges(in: "ÞAÐ", query: "það", ignoreDiacritics: false, limit: 10).count,
+            1
+        )
+        XCTAssertTrue(
+            BookSearchService.matchPDFPageRanges(in: "ÞAÐ", query: "ÞAĐ", ignoreDiacritics: false, limit: 10).isEmpty
+        )
+        // PDF diacritic-insensitive fallback finds Vietnamese words where CoreText emitted U+00D0 for Đ
+        XCTAssertEqual(
+            BookSearchService.matchPDFPageRanges(
+                in: "Từ khóa \u{00D0}ộcNhấtV1 và độc lập",
+                query: "docnhatv1",
+                ignoreDiacritics: true,
+                limit: 10
+            ).count,
             1
         )
         XCTAssertEqual(
-            BookSearchMatcher.matchRanges(in: pdfNormalized, query: "docnhatv1", ignoreDiacritics: true).count,
-            1
+            BookSearchService.matchPDFPageRanges(
+                in: "Từ khóa \u{00D0}ộcNhấtV1 và độc lập",
+                query: "độc",
+                ignoreDiacritics: true,
+                limit: 10
+            ).count,
+            2
         )
     }
 
+    private func drainMainQueue() async {
+        for _ in 0 ..< 3 {
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    private func scrollPDFViewBy(_ pdfView: PDFView, deltaY: CGFloat) {
+        #if os(iOS)
+        if let scrollView = findScrollView(in: pdfView) {
+            var next = scrollView.contentOffset
+            next.y += deltaY
+            scrollView.setContentOffset(next, animated: false)
+        }
+        #else
+        if let scrollView = findScrollView(in: pdfView) {
+            var next = scrollView.contentView.bounds.origin
+            next.y += deltaY
+            scrollView.contentView.scroll(to: next)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private func findScrollView(in view: UIView) -> UIScrollView? {
+        if let scrollView = view as? UIScrollView {
+            return scrollView
+        }
+        for subview in view.subviews {
+            if let found = findScrollView(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+    #else
+    private func findScrollView(in view: NSView) -> NSScrollView? {
+        if let scrollView = view as? NSScrollView {
+            return scrollView
+        }
+        for subview in view.subviews {
+            if let found = findScrollView(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+    #endif
+}
+
+extension PDFReaderAndSearchTests {
     func testPinnedPDFSearchSurvivesOverwriteAndDeleteAndCleansPinOnRelease() async throws {
         let v1URL = tempDir.appendingPathComponent("search-v1.pdf")
         let v2URL = tempDir.appendingPathComponent("search-v2.pdf")

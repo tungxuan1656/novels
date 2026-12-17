@@ -264,7 +264,9 @@ nonisolated enum BookSearchService {
         let title = customTitle ?? "Mục \(spineIndex + 1)"
         return "【Phụ lục】 \(title)"
     }
+}
 
+nonisolated extension BookSearchService {
     // swiftlint:disable:next function_parameter_count
     private static func scanPDF(
         book: PDFBook,
@@ -333,7 +335,7 @@ nonisolated enum BookSearchService {
     }
 
     /// Maps PDF ToUnicode CMap Eth `Ð` (`U+00D0`) emitted for uppercase Vietnamese `Đ`
-    /// to `Đ` (`U+0110`) with 1:1 UTF-16 length preservation, scoped strictly to PDF search.
+    /// to `Đ` (`U+0110`) with 1:1 UTF-16 length preservation, scoped strictly to PDF diacritic-insensitive fallback.
     static func normalizePDFToUnicodeEth(_ input: String) -> String {
         guard input.contains("\u{00D0}") else { return input }
         var scalars = String.UnicodeScalarView()
@@ -348,6 +350,52 @@ nonisolated enum BookSearchService {
         return String(scalars)
     }
 
+    /// Searches extracted PDF page text preserving native Unicode matching first,
+    /// and applies the PDF ToUnicode `U+00D0 -> U+0110` fallback only in diacritic-insensitive mode
+    /// without mutating source text for snippets, witnesses, or exact Icelandic Eth matches.
+    static func matchPDFPageRanges(
+        in rawText: String,
+        query: String,
+        ignoreDiacritics: Bool,
+        limit: Int
+    ) -> [Range<String.Index>] {
+        guard limit > 0, !rawText.isEmpty else { return [] }
+        let nativeRanges = BookSearchMatcher.matchRanges(
+            in: rawText,
+            query: query,
+            ignoreDiacritics: ignoreDiacritics,
+            limit: limit
+        )
+        guard ignoreDiacritics,
+              rawText.contains("\u{00D0}"),
+              query.contains(where: { $0 == "d" || $0 == "D" || $0 == "đ" || $0 == "Đ" })
+        else {
+            return nativeRanges
+        }
+
+        let repairedText = normalizePDFToUnicodeEth(rawText)
+        let fallbackRanges = BookSearchMatcher.matchRanges(
+            in: repairedText,
+            query: query,
+            ignoreDiacritics: true,
+            limit: limit
+        )
+        guard !fallbackRanges.isEmpty else { return nativeRanges }
+
+        var merged = nativeRanges.map { NSRange($0, in: rawText) }
+        for fallbackRange in fallbackRanges {
+            let nsRange = NSRange(fallbackRange, in: repairedText)
+            let overlaps = merged.contains { existing in
+                NSIntersectionRange(existing, nsRange).length > 0
+            }
+            if !overlaps {
+                merged.append(nsRange)
+            }
+        }
+        merged.sort { $0.location < $1.location }
+        return merged.prefix(limit).compactMap { Range($0, in: rawText) }
+    }
+
     // swiftlint:disable:next function_parameter_count
     private static func searchPDFPageText(
         rawText: String,
@@ -358,11 +406,9 @@ nonisolated enum BookSearchService {
         remainingLimit: Int
     ) -> [BookSearchMatch] {
         guard remainingLimit > 0, !rawText.isEmpty else { return [] }
-        let normalizedPDFText = normalizePDFToUnicodeEth(rawText)
-        let normalizedPDFQuery = normalizePDFToUnicodeEth(query)
-        let ranges = BookSearchMatcher.matchRanges(
-            in: normalizedPDFText,
-            query: normalizedPDFQuery,
+        let ranges = matchPDFPageRanges(
+            in: rawText,
+            query: query,
             ignoreDiacritics: ignoreDiacritics,
             limit: remainingLimit
         )
@@ -371,9 +417,9 @@ nonisolated enum BookSearchService {
         let pageLabel = String(localized: "pdf.pageNumber", defaultValue: "Trang \(pageIndex + 1)")
         let sectionTitle = "【\(pageIndex + 1)/\(totalPages)】 \(pageLabel)"
         return ranges.enumerated().map { occurrenceIndex, range in
-            let snippet = BookSearchMatcher.makeSnippet(in: normalizedPDFText, matchRange: range)
-            let nsRange = NSRange(range, in: normalizedPDFText)
-            let witness = BookSearchMatcher.literalWitness(in: normalizedPDFText, matchRange: range)
+            let snippet = BookSearchMatcher.makeSnippet(in: rawText, matchRange: range)
+            let nsRange = NSRange(range, in: rawText)
+            let witness = BookSearchMatcher.literalWitness(in: rawText, matchRange: range)
             return BookSearchMatch(
                 id: "pdf-\(pageIndex)-\(occurrenceIndex)",
                 sectionTitle: sectionTitle,

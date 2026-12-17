@@ -13,11 +13,12 @@ enum PDFTestBuilder {
         title: String = "Sách Mẫu PDF",
         author: String? = "Tác Giả PDF",
         pages: [String],
+        pageSize: CGSize = CGSize(width: 612, height: 792),
         outlineTitles: [(title: String, pageIndex: Int)] = [],
         includeExternalOutlineLink: Bool = false,
         password: String? = nil
     ) throws {
-        let data = try renderPagesData(pages: pages)
+        let data = try renderPagesData(pages: pages, pageSize: pageSize)
         guard let document = PDFDocument(data: data) else {
             throw NSError(domain: "PDFTestBuilder", code: 2)
         }
@@ -43,8 +44,8 @@ enum PDFTestBuilder {
         }
     }
 
-    private static func renderPagesData(pages: [String]) throws -> Data {
-        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+    private static func renderPagesData(pages: [String], pageSize: CGSize) throws -> Data {
+        var mediaBox = CGRect(origin: .zero, size: pageSize)
         #if os(iOS)
         let renderer = UIGraphicsPDFRenderer(bounds: mediaBox)
         return renderer.pdfData { context in

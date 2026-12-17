@@ -29,8 +29,16 @@ final class PDFKitViewCoordinator: NSObject {
     private(set) var lastObservedViewSize: CGSize = .zero
     private(set) var preservedAnchor: (pageIndex: Int, verticalOffset: Double)?
     private var isPreservingResize = false
+    private var anchorLockedUntilUserScroll = false
+    private var settledScrollOrigin: CGPoint?
+    private var resizeGeneration = 0
     private var suppressNotifications = false
     private var observers: [NSObjectProtocol] = []
+    private var hasAttachedScrollObserver = false
+    #if os(iOS)
+    private var scrollOffsetObservation: NSKeyValueObservation?
+    private var boundsObservation: NSKeyValueObservation?
+    #endif
 
     init(
         onRestoreCompleted: @escaping () -> Void,
@@ -44,6 +52,10 @@ final class PDFKitViewCoordinator: NSObject {
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
+        #if os(iOS)
+        scrollOffsetObservation?.invalidate()
+        boundsObservation?.invalidate()
+        #endif
     }
 
     func attach(to pdfView: PDFView) {
@@ -75,8 +87,17 @@ final class PDFKitViewCoordinator: NSObject {
             MainActor.assumeIsolated { self?.handleViewSizeChangeIfNeeded() }
         }
         registered.append(frameObs)
+        #else
+        boundsObservation = pdfView.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.handleViewSizeChangeIfNeeded() }
+            } else {
+                Task { @MainActor [weak self] in self?.handleViewSizeChangeIfNeeded() }
+            }
+        }
         #endif
         observers = registered
+        attachScrollObserverIfNeeded(in: pdfView)
     }
 
     func applyInitialRestoreIfReady() {
@@ -86,16 +107,21 @@ final class PDFKitViewCoordinator: NSObject {
               pdfView.bounds.width > 0,
               pdfView.bounds.height > 0
         else { return }
+        attachScrollObserverIfNeeded(in: pdfView)
         didPerformInitialRestore = true
         pendingRestoreAnchor = nil
         lastObservedViewSize = pdfView.bounds.size
         preservedAnchor = anchor
+        anchorLockedUntilUserScroll = true
+        forceLayout(in: pdfView)
         jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
+        settledScrollOrigin = currentScrollOrigin(in: pdfView)
         onRestoreCompleted()
     }
 
     func handleViewSizeChangeIfNeeded() {
         guard didPerformInitialRestore, let pdfView else { return }
+        attachScrollObserverIfNeeded(in: pdfView)
         let currentSize = pdfView.bounds.size
         guard currentSize.width > 0, currentSize.height > 0 else { return }
         let widthChanged = abs(currentSize.width - lastObservedViewSize.width) > 0.5
@@ -104,11 +130,21 @@ final class PDFKitViewCoordinator: NSObject {
 
         lastObservedViewSize = currentSize
         guard let anchor = preservedAnchor else { return }
+        resizeGeneration += 1
+        let expectedGeneration = resizeGeneration
         isPreservingResize = true
+        anchorLockedUntilUserScroll = true
+        forceLayout(in: pdfView)
         jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
+        settledScrollOrigin = currentScrollOrigin(in: pdfView)
         DispatchQueue.main.async { [weak self] in
-            guard let self, let pdfView = self.pdfView else { return }
+            guard let self,
+                  self.resizeGeneration == expectedGeneration,
+                  let pdfView = self.pdfView
+            else { return }
+            self.forceLayout(in: pdfView)
             self.jumpToAnchor(pageIndex: anchor.pageIndex, verticalOffset: anchor.verticalOffset, in: pdfView)
+            self.settledScrollOrigin = self.currentScrollOrigin(in: pdfView)
             self.isPreservingResize = false
         }
     }
@@ -116,6 +152,11 @@ final class PDFKitViewCoordinator: NSObject {
     func applyCommandIfNeeded(_ command: PDFNavigationCommand?, in pdfView: PDFView) {
         guard let command, command.id != lastHandledCommandID else { return }
         lastHandledCommandID = command.id
+        // Cancel any pending deferred resize restore so newer explicit navigation wins.
+        resizeGeneration += 1
+        isPreservingResize = false
+        anchorLockedUntilUserScroll = true
+        forceLayout(in: pdfView)
         // swiftlint:disable switch_case_alignment
         switch command.action {
             case let .anchor(pageIndex, verticalOffset):
@@ -129,49 +170,143 @@ final class PDFKitViewCoordinator: NSObject {
                 }
         }
         // swiftlint:enable switch_case_alignment
+        settledScrollOrigin = currentScrollOrigin(in: pdfView)
     }
 
     func sampleCurrentAnchor() -> (pageIndex: Int, verticalOffset: Double)? {
-        if isPreservingResize, let preservedAnchor {
+        if isPreservingResize || anchorLockedUntilUserScroll, let preservedAnchor {
             return preservedAnchor
         }
         guard let pdfView else { return nil }
         return sampleRawAnchor(in: pdfView)
     }
 
-    private func sampleRawAnchor(in pdfView: PDFView) -> (pageIndex: Int, verticalOffset: Double)? {
-        guard let document = pdfView.document,
-              let destination = pdfView.currentDestination,
-              let page = destination.page
-        else {
-            guard let document = pdfView.document, let page = pdfView.currentPage else { return nil }
-            let idx = document.index(for: page)
-            return idx == NSNotFound ? nil : (idx, 0)
+    func sampleLiveViewportAnchor() -> (pageIndex: Int, verticalOffset: Double)? {
+        guard let pdfView else { return nil }
+        return sampleRawAnchor(in: pdfView)
+    }
+}
+
+private extension PDFKitViewCoordinator {
+    func attachScrollObserverIfNeeded(in pdfView: PDFView) {
+        guard !hasAttachedScrollObserver else { return }
+        #if os(macOS)
+        guard let scrollView = Self.findScrollView(in: pdfView) else { return }
+        let clipView = scrollView.contentView
+        clipView.postsBoundsChangedNotifications = true
+        let scrollObs = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: clipView,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.emitViewportIfReady() }
         }
-        let pageIndex = document.index(for: page)
-        guard pageIndex != NSNotFound else { return nil }
-        let cropBox = page.bounds(for: .cropBox)
-        let fraction = PDFPageAnchorMath.verticalFraction(
-            for: destination.point,
-            in: cropBox,
-            rotation: page.rotation
-        )
-        return (pageIndex, fraction)
+        observers.append(scrollObs)
+        hasAttachedScrollObserver = true
+        #else
+        guard let scrollView = Self.findScrollView(in: pdfView) else { return }
+        scrollOffsetObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.emitViewportIfReady() }
+            } else {
+                Task { @MainActor [weak self] in self?.emitViewportIfReady() }
+            }
+        }
+        hasAttachedScrollObserver = true
+        #endif
     }
 
-    private func emitViewportIfReady() {
+    func forceLayout(in pdfView: PDFView) {
+        #if os(macOS)
+        pdfView.layoutSubtreeIfNeeded()
+        #else
+        pdfView.layoutIfNeeded()
+        #endif
+    }
+
+    func currentScrollOrigin(in pdfView: PDFView) -> CGPoint? {
+        #if os(macOS)
+        return Self.findScrollView(in: pdfView)?.contentView.bounds.origin
+        #else
+        return Self.findScrollView(in: pdfView)?.contentOffset
+        #endif
+    }
+
+    #if os(macOS)
+    static func findScrollView(in view: NSView) -> NSScrollView? {
+        if let scrollView = view as? NSScrollView {
+            return scrollView
+        }
+        for subview in view.subviews {
+            if let found = findScrollView(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+    #else
+    static func findScrollView(in view: UIView) -> UIScrollView? {
+        if let scrollView = view as? UIScrollView {
+            return scrollView
+        }
+        for subview in view.subviews {
+            if let found = findScrollView(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+    #endif
+
+    func sampleRawAnchor(in pdfView: PDFView) -> (pageIndex: Int, verticalOffset: Double)? {
+        guard let document = pdfView.document else { return nil }
+        #if os(iOS)
+        let topPointInView = CGPoint(x: pdfView.bounds.midX, y: pdfView.bounds.minY + 1)
+        #else
+        let topY = pdfView.isFlipped ? (pdfView.bounds.minY + 1) : (pdfView.bounds.maxY - 1)
+        let topPointInView = CGPoint(x: pdfView.bounds.midX, y: topY)
+        #endif
+        if pdfView.bounds.width > 0, pdfView.bounds.height > 0 {
+            if let page = pdfView.page(for: topPointInView, nearest: true) {
+                let pageIndex = document.index(for: page)
+                if pageIndex != NSNotFound {
+                    let pointInPage = pdfView.convert(topPointInView, to: page)
+                    let cropBox = page.bounds(for: .cropBox)
+                    let fraction = PDFPageAnchorMath.verticalFraction(
+                        for: pointInPage,
+                        in: cropBox,
+                        rotation: page.rotation
+                    )
+                    return (pageIndex, fraction)
+                }
+            }
+        }
+        guard let page = pdfView.currentPage else { return nil }
+        let idx = document.index(for: page)
+        return idx == NSNotFound ? nil : (idx, 0)
+    }
+
+    func emitViewportIfReady() {
         guard !suppressNotifications, !isPreservingResize, didPerformInitialRestore, let pdfView else { return }
         let size = pdfView.bounds.size
         if abs(size.width - lastObservedViewSize.width) > 0.5 || abs(size.height - lastObservedViewSize.height) > 0.5 {
             handleViewSizeChangeIfNeeded()
             return
         }
+        if anchorLockedUntilUserScroll {
+            if let settled = settledScrollOrigin, let current = currentScrollOrigin(in: pdfView) {
+                let moved = abs(current.x - settled.x) > 1.0 || abs(current.y - settled.y) > 1.0
+                guard moved else { return }
+            }
+            anchorLockedUntilUserScroll = false
+            settledScrollOrigin = nil
+        }
         guard let anchor = sampleRawAnchor(in: pdfView) else { return }
         preservedAnchor = anchor
         onViewportChanged(anchor.pageIndex, anchor.verticalOffset)
     }
 
-    private func jumpToAnchor(pageIndex: Int, verticalOffset: Double, in pdfView: PDFView) {
+    func jumpToAnchor(pageIndex: Int, verticalOffset: Double, in pdfView: PDFView) {
         guard let document = pdfView.document, let page = document.page(at: pageIndex) else { return }
         let cropBox = page.bounds(for: .cropBox)
         let point = PDFPageAnchorMath.destinationPoint(
@@ -185,7 +320,7 @@ final class PDFKitViewCoordinator: NSObject {
         suppressNotifications = false
     }
 
-    private func jumpToSearchMatch(pageIndex: Int, utf16Start: Int, utf16Length: Int, in pdfView: PDFView) {
+    func jumpToSearchMatch(pageIndex: Int, utf16Start: Int, utf16Length: Int, in pdfView: PDFView) {
         guard let document = pdfView.document, let page = document.page(at: pageIndex) else { return }
         let range = NSRange(location: utf16Start, length: utf16Length)
         suppressNotifications = true
