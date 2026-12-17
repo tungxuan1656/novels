@@ -1,12 +1,12 @@
 # AGENTS.md
 
 Monorepo hosting two independent offline-first Apple reading apps (no shared Swift package):
-- **`novels`** (`apps/novels`): iPhone + Mac (`iOS 26.0+` / `macOS 26.0+`, device family `1`, Vietnamese UI) — ZIP novel reader with AI rewrite/bilingual, sentence audio, prefetch, and private iCloud reading-progress sync. Target removes EPUB/PDF *(Observed: EPUB still lives in `apps/novels` until Phase 1 migration)*.
-- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"ABook"`, `com.tungxuan.abook`, *Target*): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB + PDF study reader with an embedded static `pi-mobile` AI agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`).
+- **`novels`** (`apps/novels`): iPhone + Mac (`iOS 26.0+` / `macOS 26.0+`, device family `1`, Vietnamese UI) — ZIP novel reader with AI rewrite/bilingual, sentence audio, prefetch, whole-book search, and private iCloud reading-progress sync.
+- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"ABook"`, `com.tungxuan.abook`): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB study reader (live) plus native PDF and embedded static `pi-mobile` AI agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`, *Target*).
 
 ## Read When Needed
 
-- Monorepo topology, current migration state, boundaries and flows: [ARCHITECTURE.md](ARCHITECTURE.md).
+- Monorepo topology, app boundaries and flows: [ARCHITECTURE.md](ARCHITECTURE.md).
 - Shared security policy: [SECURITY.md](SECURITY.md).
 - Roadmap and task links: [tasks/index.md](tasks/index.md). Verification commands: `init.sh`.
 
@@ -24,13 +24,13 @@ Monorepo hosting two independent offline-first Apple reading apps (no shared Swi
 - Contracts: [local data](docs/abook/contracts/local-data.md), [pi-mobile engine](docs/abook/contracts/pi-mobile-engine.md).
 - Decisions: [decisions index](docs/abook/decisions/index.md), [monorepo app split](docs/abook/decisions/monorepo-app-split.md), [EPUB reader](docs/abook/decisions/epub-reader.md), [PDF & platform](docs/abook/decisions/pdf-and-platform.md), [pi-mobile engine](docs/abook/decisions/pi-mobile-engine.md).
 
-Read the relevant app's spec or decision before changing product behavior or architecture. Do not load the other app's docs unless working across the split. Ask when evidence conflicts.
+Read the relevant app's spec or decision before changing product behavior or architecture. Do not load the other app's docs unless working across both apps. Ask when evidence conflicts.
 
 ## Repository Boundaries
 
 - Keep `apps/novels` and `apps/abook` completely independent: separate `.xcodeproj` files, separate `Application Support/<app>/` storage, separate Bundle IDs, and **no shared Swift package**.
-- **`novels`:** `apps/novels.xcodeproj`, scheme `novels`, unit tests in `apps/novelsTests/`. Keep one processed-chapter SQLite cache, FileManager/Codable for books, UserDefaults for settings/session. No SwiftData, Core Data, Keychain, WebKit, or third-party SwiftPM packages (after Phase 1 EPUB migration).
-- **`abook`:** `apps/abook.xcodeproj`, scheme `abook`, unit tests in `apps/abookTests/`, and explicit gitignored static JS bundle built from `engines/pi-mobile/`. Approved SwiftPM deps: `ZIPFoundation` and `SwiftSoup` (for EPUB). Native `PDFKit` for PDF. Keychain for API keys (`UserDefaults` for non-secret settings/presets). No SwiftData, Core Data, `esbuild-wasm`, dynamic internet JS extensions, or `Vendor/` shell/Python/llama binaries.
+- **`novels`:** `apps/novels.xcodeproj`, scheme `novels`, unit tests in `apps/novelsTests/`. Keep one processed-chapter SQLite cache, FileManager/Codable for books, UserDefaults for settings/session. No SwiftData, Core Data, Keychain, WebKit, or third-party SwiftPM packages.
+- **`abook`:** `apps/abook.xcodeproj`, scheme `abook`, unit tests in `apps/abookTests/`, and explicit gitignored static JS bundle built from `engines/pi-mobile/` (*Target: Phase 3*). Approved SwiftPM deps: `ZIPFoundation` and `SwiftSoup` (for EPUB). Native `PDFKit` for PDF (*Target: Phase 2*). Keychain for API keys (`UserDefaults` for non-secret settings/presets). No SwiftData, Core Data, `esbuild-wasm`, dynamic internet JS extensions, or `Vendor/` shell/Python/llama binaries.
 - Write docs, code, and comments in English. Vietnamese is for user-facing strings and quoted UI examples (`abook` uses `Localizable.xcstrings` for future localization).
 - Preserve unrelated changes and the tracked sample ZIP (`docs/novels/samples/van-gioi-chi-rut-thuong-he-thong.zip`). Follow [SECURITY.md](SECURITY.md) for secrets and logging.
 
@@ -59,13 +59,13 @@ Read the relevant app's spec or decision before changing product behavior or arc
 
 ## Verification
 
-- Full: `./init.sh` runs format, lint, iOS and macOS builds, and focused iOS unit tests. Run it before task completion, commit or push.
-- Quick: `./init.sh --quick` (alias `-q`) runs format and lint, explicitly skipping build and unit tests.
+- Full: `./init.sh` (or `./init.sh --app novels|abook|all`) runs format, strict lint, iOS/iPadOS and unsigned macOS builds, and focused iOS unit tests. Run full `./init.sh` before task completion, commit or push.
+- Quick: `./init.sh --quick` (alias `-q`, optional `--app novels|abook`) runs format and lint, explicitly skipping build and unit tests.
 - Help: `./init.sh --help`. Checks run sequentially and stop at the first failure.
 - SwiftFormat and SwiftLint are required. Missing tools fail; verification never fixes source or installs dependencies.
 - Build/test outputs are allowed. Unit tests isolate temporary data and bypass production startup.
 - The staged-Swift pre-commit hook is a fast gate, not a substitute for full verification.
-- Update `init.sh` (adding `--app novels|abook` once `apps/abook` exists) and affected canonical docs when check commands or workspace modules change. Keep `novels` verification free of Node/npm.
-- Disclose coverage limits: iOS 26.5 simulator checks and an unsigned Mac build do not prove minimum-OS runtime behavior or real iCloud sync.
+- Update `init.sh` and affected canonical docs when check commands or workspace modules change. Keep `novels` verification free of Node/npm.
+- Disclose coverage limits: iOS 26.5 / iPadOS 26.2 simulator checks and unsigned Mac builds do not prove minimum-OS (26.0) runtime behavior, signed iCloud sync (`novels`), signed Finder/"Open With" sandboxing (`abook`), or live-network EPUB isolation (`abook`).
 
 <!-- harness 2.0.0 | migrated 2026-10-12 | monorepo 2-app split 2026-12-17 -->

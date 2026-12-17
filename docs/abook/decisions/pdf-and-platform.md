@@ -10,7 +10,7 @@
 
 ## Decision
 
-- **Bundle & signing identity:** Bundle ID `com.tungxuan.abook`, display name `"ABook"`, reusing the existing Apple development team (`B52J6U3Y4P`, matching `novels`).
+- **Bundle & signing identity:** Bundle ID `com.tungxuan.abook`, display name `"ABook"`, Apple development team `B52J6U3Y4P`.
 - **Platforms & layout:** Single native SwiftUI app target for **iPhone, iPad, and Mac**:
   - `IPHONEOS_DEPLOYMENT_TARGET = 26.0`, `MACOSX_DEPLOYMENT_TARGET = 26.0`.
   - `TARGETED_DEVICE_FAMILY = "1,2"` (iPhone + iPad), native macOS (no Mac Catalyst).
@@ -22,7 +22,7 @@
 
 | Option | Reason not chosen |
 |---|---|
-| iPhone + Mac only (like `novels`) | Excludes iPad, the most natural form factor for split-screen PDF/EPUB reading + AI study |
+| iPhone + Mac only | Excludes iPad, the most natural form factor for split-screen PDF/EPUB reading + AI study |
 | Third-party PDF SDK (PDFium, PSPDFKit) | Heavy binary size, licensing/maintenance cost; `PDFKit` already covers rendering, selection, outline, and text extraction natively on iOS/iPadOS/macOS |
 | Hardcoded Vietnamese literals in SwiftUI views | Cheap upfront but painful to extract later when adding English localization |
 

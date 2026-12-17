@@ -8,10 +8,6 @@
 
 The original context below used iOS 26+. The accepted deployment floor is now iOS 26.0+; see [ios-scope.md](./ios-scope.md). Persistence choices remain unchanged, including the masked `AI_API_KEY` added alongside custom JSON settings; see [settings schema](../contracts/settings-schema.md). The ATS statement below is imprecise: the current exception covers localhost and its subdomains on any port, not only port 8317.
 
-## Current Scope Note — Monorepo Split (EPUB Relocated)
-
-EPUB reading (`ZIPFoundation`, `SwiftSoup`, offline `WKWebView`) moves out of `novels` into the separate `abook` app per [monorepo-app-split.md](../../abook/decisions/monorepo-app-split.md) and [epub-reader.md](../../abook/decisions/epub-reader.md). `novels` returns to Foundation + system frameworks only (zero SwiftPM packages, no WebKit). *(Observed: EPUB code remains in `apps/novels` until Phase 1 migration executes.)*
-
 ## Context
 
 Physical persistence was open (`SwiftData` / `UserDefaults` / `FileManager` / `Core Data` / `SQLite` etc.). Product needs an offline-first native iOS 26+ stack without React Native packages, data/settings/cache migration, extra Swift packages, or platform schedulers. Settings already include `AI_CUSTOM_HEADERS` as user-entered JSON that must remain usable without a special credential store.

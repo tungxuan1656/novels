@@ -44,7 +44,7 @@ Settings ──► Study Prompt Presets (edit 3 built-in presets + reset to defa
 
 ## 4. Visual Tokens & Themes
 
-- Reuses the exact 5 reading themes from `novels` (copied independently, no shared Swift package):
+- Supports 5 built-in reading themes:
   - `Sách` (`#F7F1E3` / `#38342E`, default), `Xanh dịu` (`#EEF3F0` / `#29332F`), `Xanh lam` (`#EEF4F8` / `#29343B`), `Đêm` (`#1C1C1E` / `#D2D2D2`), `AMOLED` (`#000000` / `#C8C8C8`).
 - Reading theme styles EPUB canvas and reader chrome (darkening chrome only for PDF; PDF page content stays original). The AI Study Panel and Settings follow standard system light/dark appearance (matching the active theme scheme on compact iPhone sheets).
 

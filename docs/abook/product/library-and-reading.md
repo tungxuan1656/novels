@@ -12,48 +12,43 @@
 4. If no book with the same `bookKey` (`<format>:<slug>`) exists, commit immediately, refresh Library, and show confirmation toast.
 5. If a matching `bookKey` exists, show overwrite confirmation (`"Ghi đè sách?"` / `"Ghi đè"` / `"Hủy"`). Confirm replaces via same-volume `replaceItem`, assigns a new `importId`, resets `ReadingPosition`, and marks prior-revision chat sessions read-only; cancel discards staging.
 
-## 2. Existing Novels EPUB Cutover Boundary
-
-- `abook` NEVER reads `Application Support/novels/epubs/`. Users import `.epub` files directly into `abook`.
-- Single-owner install: Phase 1 cleanly removes EPUB support from `novels` without in-app migration notices or export flows (reinstall/re-import into `abook` is sufficient). This section is scrubbed at Phase 1 closure.
-
-## 3. Library Rules
+## 2. Library Rules
 
 - Scans `epubs/` and `pdfs/` repositories independently off the main thread. A failure in one repository preserves the other's loaded list.
 - Shows a quick filter (`"Tất cả"` / `"EPUB"` / `"PDF"`) when both formats exist; each row shows cover/icon, title, author, format badge, and chapter/page count.
 - Swipe (iPhone/iPad) or context menu (iPad/Mac) exposes Info and Delete.
 - Delete requires confirmation and removes the book folder, `ReadingPosition`, and linked `StudySession` rows. If session cleanup fails, surface an explicit error rather than claiming deletion completed cleanly.
 
-## 4. Reading Behavior
+## 3. Reading Behavior
 
 ### EPUB Reader
 
-- Migrated directly from `novels`'s hardened EPUB stack (`ZIPFoundation`, `SwiftSoup`, offline script-disabled `WKWebView` + `WKURLSchemeHandler` using `abook-epub://`, strict CSP, fail-closed `WKContentRuleList`, isolated `WKContentWorld` bridge).
+- Uses a hardened offline EPUB stack (`ZIPFoundation`, `SwiftSoup`, script-disabled `WKWebView` + `WKURLSchemeHandler` using `abook-epub://`, strict CSP, fail-closed `WKContentRuleList`, isolated `WKContentWorld` bridge).
 - Preserves rich HTML formatting, tables, images, internal footnotes, and nested TOC (capped at depth 16, 5,000 items, spine fallback).
 - Applies the 5 reading themes (`Sách`, `Xanh dịu`, `Xanh lam`, `Đêm`, `AMOLED`), typography (`font`, `fontSize`, `lineHeight`), and EPUB paragraph alignment (`original`, `left`, `justified`).
 - Saves committed `ReadingPosition` `(spineIndex, scrollProgress)` bound to `importId`; external `http`/`https` links open in the system browser after explicit tap.
 
-### PDF Reader
+### PDF Reader *(Target: Phase 2)*
 
 - Uses Apple native `PDFKit` (`PDFView` wrapped for SwiftUI on iOS/iPadOS and macOS) — zero third-party PDF dependencies.
 - Supports continuous vertical scroll and fit-width/pinch zoom, native text selection (with `"Hỏi AI"` action subject to Spoiler Guard), and native `PDFOutline` navigation (falling back to page numbers when no outline exists).
 - Keeps PDF page content in its **original rendering**; reading theme/dark mode darkens app chrome only (no PDF color inversion in v1).
 - Saves committed `ReadingPosition` `(pageIndex, verticalOffset)` bound to `importId`.
 
-## 5. Whole-Book Offline Search & Return Bar
+## 4. Whole-Book Offline Search & Return Bar
 
 - Opens from the Reader toolbar or `⌘F` as a sheet without unmounting the active reader.
 - Scans offline across the active book:
   - **EPUB:** Reuses `EPUBTextProjection` across readable spine HTML items (same UTF-16 locator bridge for jumping in place).
-  - **PDF:** Scans `PDFDocument.page(at:)?.string` sequentially with live progress and cancellation support.
+  - **PDF *(Target: Phase 2)*:** Scans `PDFDocument.page(at:)?.string` sequentially with live progress and cancellation support.
 - Case-insensitive by default with the `ăá` diacritic-matching toggle (on by default; off folds Vietnamese diacritics and `đ`/`Đ`), capped at 500 results.
 - Selecting a match jumps in place **without committing `ReadingPosition`** (and therefore without advancing Spoiler Guard) and reveals the Kindle-style return bar (`↩`, `Kết quả`, `Ở lại đây`). Returning restores the origin; tapping `"Ở lại đây"` commits the new `ReadingPosition`.
 
-## 6. Acceptance
+## 5. Acceptance
 
-- [ ] Importing valid `.epub` and `.pdf` files works offline per device via Files/Finder and "Open With" (`Info.plist` UTType registration verified for `abook`; EPUB UTType removed from `novels`).
+- [ ] Importing valid `.epub` (live) and `.pdf` (Phase 2) files works offline per device via Files/Finder and "Open With" (`Info.plist` UTType registration verified for `abook`).
 - [ ] Overwrite confirmation protects existing `bookKey`s; delete removes book files, position, and linked study sessions after confirmation (or surfaces cleanup failure explicitly).
-- [ ] EPUB renders offline with zero outbound network requests and passes migrated EPUB security/parser/bridge tests; mixed ZIP/EPUB search tests are cleanly split between `novelsTests` and `abookTests`.
+- [ ] EPUB renders offline with zero outbound network requests and passes EPUB security, parser, search, and bridge unit tests in `abookTests`.
 - [ ] PDF renders original pages with `PDFKit`, restores page position, navigates via outline/page number, and supports text selection.
 - [ ] Offline whole-book search finds matches in both EPUB and PDF and returns to the pre-search spot via the return bar without advancing committed progress while peeking.
 

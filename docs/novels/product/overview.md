@@ -17,7 +17,7 @@ Novels lets one reader download books once and read offline. Optional AI provide
 
 **In:** discover via catalog, import ZIP novels, browse library, read HTML novels offline with AI rewrite, bilingual VI/EN reading, sentence speech, prefetch, whole-book search, iCloud progress sync, and persistent settings/typography.
 
-**Out:** no EPUB or PDF reading (Target: EPUB relocates to `abook` in Phase 1 — see [ABook overview](../../abook/product/overview.md) and [monorepo-app-split.md](../../abook/decisions/monorepo-app-split.md); *Observed: live `apps/novels` code and Info.plist still handle EPUB until Phase 1 executes*), no multi-user, no app account, no sync of books/settings/cache, no online reading without import, no second AI cache.
+**Out:** no EPUB or PDF reading, no multi-user, no app account, no sync of books/settings/cache, no online reading without import, no second AI cache.
 
 ## Features
 

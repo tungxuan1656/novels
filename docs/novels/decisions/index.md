@@ -21,7 +21,6 @@
 | ADR | Title | Status | Links |
 |---|---|---|---|
 | [ai-service-defaults.md](./ai-service-defaults.md) | Single OpenAI-compatible endpoint and settings defaults | Superseded by `../contracts/settings-schema.md` | `../contracts/ai-service.md`, `../contracts/settings-schema.md`, `../contracts/catalog-api.md` |
-| [epub-reader.md](../../abook/decisions/epub-reader.md) | Local EPUB reader (`ZIPFoundation`, `SwiftSoup`, offline `WKWebView`) | Relocated to `abook` per [monorepo-app-split.md](../../abook/decisions/monorepo-app-split.md) | `../../abook/decisions/epub-reader.md`, `../../../ARCHITECTURE.md` |
 
 ## Open
 

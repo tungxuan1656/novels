@@ -1,6 +1,6 @@
 # Book Import
 
-> Discovers ZIP novels from the remote book catalog and imports them into the local book repository for offline reading. Local `.epub`/`.pdf` import belongs to `abook` (see [ABook library and reading](../../../abook/product/library-and-reading.md)).
+> Discovers ZIP novels from the remote book catalog and imports them into the local book repository for offline reading.
 
 ## Catalog ZIP Flow (ordered steps actor / system)
 

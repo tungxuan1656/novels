@@ -53,7 +53,7 @@ CREATE INDEX IF NOT EXISTS idx_processed_chapters_book ON processed_chapters(boo
 ## 3. Persistent Settings Store (plus Session & Typography)
 
 - **Store:** `UserDefaults` via `@Observable` wrapper (see `../decisions/local-persistence.md`). No `Keychain`, no `SwiftData`/`Core Data`.
-- **Keys (current only):** `BOOKS_API_URL`, `OPENAI_API_URL`, `OPENAI_MODEL`, `AI_CUSTOM_HEADERS`, `AI_EXTRA_BODY`, `AI_PROVIDER`, `AI_API_KEY`, `AI_THINKING_EFFORT`, `AI_PROMPT`, `AI_BILINGUAL_PROMPT`, `AI_MIN_CHUNK_SIZE`, `PREFETCH_COUNT`, plus `font`, `fontSize`, `lineHeight` and `ReadingSession { bookId: slug, onScreen, offset, chapterNumber }`. See `settings-schema.md`. *(Target: EPUB stores move to `abook` in Phase 1 — see [ABook local data](../../abook/contracts/local-data.md). Observed: `apps/novels` still reads `epubs/` and EPUB defaults until Phase 1 executes. Phase 1 removal MUST NOT silently delete existing `Application Support/novels/epubs/` archives on user devices.)*
+- **Keys (current only):** `BOOKS_API_URL`, `OPENAI_API_URL`, `OPENAI_MODEL`, `AI_CUSTOM_HEADERS`, `AI_EXTRA_BODY`, `AI_PROVIDER`, `AI_API_KEY`, `AI_THINKING_EFFORT`, `AI_PROMPT`, `AI_BILINGUAL_PROMPT`, `AI_MIN_CHUNK_SIZE`, `PREFETCH_COUNT`, plus `font`, `fontSize`, `lineHeight` and `ReadingSession { bookId: slug, onScreen, offset, chapterNumber }`. See `settings-schema.md`.
 - **Sanitize:** on launch offline — missing/invalid → defaults; unknown/legacy keys → ignored (no migration); `AI_CUSTOM_HEADERS`/`AI_EXTRA_BODY` invalid JSON → treated as empty, stored verbatim otherwise. See `../product/business-rules.md` BR-12.
 
 ## Dependencies

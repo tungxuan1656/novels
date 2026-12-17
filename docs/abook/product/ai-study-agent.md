@@ -39,7 +39,7 @@
 
 ## 3. Fixed Editable Prompt Presets (v1)
 
-Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable prompt presets** stored in `UserDefaults` (`ABookSettingsStore`) with one-tap reset-to-default per preset (matching `novels`'s simple prompt-editing model):
+Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable prompt presets** stored in `UserDefaults` (`ABookSettingsStore`) with one-tap reset-to-default per preset:
 
 | Preset | Default Purpose |
 |---|---|

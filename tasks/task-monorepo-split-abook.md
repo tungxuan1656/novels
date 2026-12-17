@@ -1,7 +1,7 @@
 # Monorepo Split: ZIP-Only Novels & EPUB-Only ABook (PR 1)
 
-- Status: active
-- Owner: Coding agent (co-reviewed with `pi`)
+- Status: done
+- Owner: Coding agent (co-reviewed with `pi` at `effort: high`)
 - Required to start: user approval of two-app monorepo docs, PR 1–4 split, single-owner clean EPUB removal in `novels`, and post-PR-1 active-doc scrubbing (approved 2026-12-17)
 - Required to integrate/release: full `./init.sh` passing both `novels` and `abook` (including iPad simulator for `abook`); signed-device smoke checks for iCloud sync (`novels`) and Finder/"Open With" + live-network EPUB isolation (`abook`)
 
@@ -21,10 +21,10 @@ PR 1 delivers a shippable ZIP-only `novels` app, a working EPUB-only `abook` app
 
 ## Acceptance
 
-- [ ] `apps/novels` builds (iPhone + Mac) and passes `novelsTests` with zero EPUB code, zero EPUB `Info.plist` registrations, zero SwiftPM deps, and intact ZIP restore/CloudKit sync.
-- [ ] `apps/abook` builds (iPhone + iPad + Mac) and passes migrated EPUB/search/pager tests in `abookTests` with isolated `abook-epub://` WebView, sandbox file access, and `Localizable.xcstrings`.
-- [ ] `./init.sh` (`--app novels`, `--app abook`, and default both) passes format, strict lint, builds, and unit tests.
-- [ ] Active docs contain zero Phase 1 migration/split noise and zero broken links.
+- [x] `apps/novels` builds (iPhone + Mac) and passes `novelsTests` with zero EPUB code, zero EPUB `Info.plist` registrations, zero SwiftPM deps, and intact ZIP restore/CloudKit sync.
+- [x] `apps/abook` builds (iPhone + iPad + Mac) and passes migrated EPUB/search/pager tests in `abookTests` with isolated `abook-epub://` WebView, sandbox file access, and `Localizable.xcstrings`.
+- [x] `./init.sh` (`--app novels`, `--app abook`, and default both) passes format, strict lint, builds, and unit tests.
+- [x] Active docs contain zero Phase 1 migration/split noise and zero broken links.
 
 ## Sources
 
@@ -34,5 +34,10 @@ PR 1 delivers a shippable ZIP-only `novels` app, a working EPUB-only `abook` app
 ## Verification and Handoff
 
 - **Commit 1 baseline (2026-12-17, Novels-only pre-split baseline — NOT ABook or Phase 1 verification):** `./init.sh` passed (SwiftFormat 0, SwiftLint 0 across 150 files, iOS 26.5 build, unsigned macOS build, `novelsTests` pass); markdown link check passed (105 files, 0 broken).
-- **Coverage limits:** Simulator and unsigned macOS checks do not verify signed iCloud sync (`novels`), signed Finder/"Open With" sandboxing (`abook`), live-network EPUB isolation, or iOS/macOS 26.0 minimum-OS runtime.
-- **Next action:** Begin PR 1 code migration on `feat/monorepo-split-abook` with `pi`.
+- **PR 1 final verification (2026-12-17, branch `feat/monorepo-split-abook`, signed off read-only by `pi` at `effort: high`):**
+  - Per-app quick checks PASSED with isolated SwiftLint scoping: `./init.sh --app novels --quick` (119 files, 0 violations), `./init.sh --app abook --quick` (61 files, 0 violations), `./init.sh --quick` (180 files, 0 violations).
+  - Full `./init.sh` PASSED (exit 0, 1m44s): SwiftFormat 0 changes, SwiftLint `--strict` 0 violations across 180 Swift files, `novels` iPhone 17 Pro (`iOS 26.5`) + unsigned macOS builds PASS + `novelsTests` PASS, `abook` iPhone 17 Pro (`iOS 26.5`) + iPad (`iOS 26.2`) + unsigned macOS builds PASS (0 warnings) + `abookTests` PASS (including multiwindow stale-overwrite, stale-delete, stale-reader flush, and format-qualified `epub:<slug>` position-key regression tests).
+  - Markdown link & drift check PASSED: 103 markdown files, 869 relative links, 0 broken; zero stale Phase 1 migration wording in active docs.
+  - Cross-app isolation grep PASSED: zero EPUB/WebKit/SwiftPM references in `apps/novels` (aside from `TestHostTests.testHostBundleDoesNotRegisterEPUBDocumentType`), zero leftover `novels` bridge/storage/scheme identifiers in `apps/abook` (aside from `TestHostTests` isolation assertion).
+- **Coverage limits (manual signed-device release gates):** Simulator (`iOS 26.5` / `iPadOS 26.2`) and unsigned macOS checks do not prove iOS/macOS 26.0 minimum-OS runtime, signed iCloud sync (`novels`), signed sandboxed Finder/"Open With" handoff (`abook`), live-network Wi-Fi ON EPUB isolation (`abook`), or real-device scroll-to-background position delta (checklist preserved in [docs/abook/decisions/epub-reader.md](../docs/abook/decisions/epub-reader.md)).
+- **Next action:** Push / open PR 1 for user review when requested, then start PR 2 (native `PDFKit` reader + unified EPUB/PDF search) on a follow-up branch.

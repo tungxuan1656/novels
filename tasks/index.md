@@ -15,10 +15,6 @@ Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split 
 
 - [Native macOS and iCloud reading progress](task-macos-reading-sync.md).
 
-## EPUB Reader (Relocated to ABook)
-
-- [Dedicated local EPUB reader](task-epub-reader.md) *(historical delivery inside `novels`; ownership relocated to `abook` per [monorepo-app-split.md](../docs/abook/decisions/monorepo-app-split.md))*.
-
 ## Reader Navigation
 
 - [Vertical chapter paging](task-vertical-chapter-paging.md).

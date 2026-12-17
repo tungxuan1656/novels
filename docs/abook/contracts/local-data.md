@@ -1,6 +1,6 @@
 # Contract — Local Data (`abook`)
 
-> Physical storage boundaries for `abook` under `Application Support/abook/`, app-private `UserDefaults`, and Apple Keychain. Completely isolated from `apps/novels` storage. Domain → [domain-model.md](../product/domain-model.md). Engine → [pi-mobile-engine.md](./pi-mobile-engine.md).
+> Physical storage boundaries for `abook` under `Application Support/abook/`, app-private `UserDefaults`, and Apple Keychain. Domain → [domain-model.md](../product/domain-model.md). Engine → [pi-mobile-engine.md](./pi-mobile-engine.md).
 
 ## Stores
 
@@ -15,7 +15,7 @@
 
 ## Rules
 
-- Store all `abook` data under `Application Support/abook/` and `com.tungxuan.abook` defaults/Keychain; never read or write `Application Support/novels/`.
+- Store all `abook` data under `Application Support/abook/` and `com.tungxuan.abook` defaults/Keychain; never read or write outside `abook`'s storage root.
 - Use format-qualified `bookKey` (`epub:<slug>`, `pdf:<slug>`) for positions and sessions so an `.epub` and `.pdf` sharing a title never collide.
 - Keep `pi_sessions.sqlite` owned exclusively by `SQLiteService` with one fixed path; Swift UI reads transcripts and session lists via `PiEngine` commands rather than mutating `pi-durable` tables directly.
 - Never write API keys into `UserDefaults`, `pi_sessions.sqlite`, transcripts, or logs.
@@ -29,7 +29,7 @@
 
 ## Links
 
-- Monorepo split: [monorepo-app-split.md](../decisions/monorepo-app-split.md)
+- Monorepo boundaries: [monorepo-app-split.md](../decisions/monorepo-app-split.md)
 - EPUB ADR: [epub-reader.md](../decisions/epub-reader.md)
 - PDF ADR: [pdf-and-platform.md](../decisions/pdf-and-platform.md)
 - Engine contract: [pi-mobile-engine.md](./pi-mobile-engine.md)
