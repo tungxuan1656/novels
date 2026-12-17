@@ -1,0 +1,260 @@
+// swiftlint:disable switch_case_alignment trailing_comma
+import Foundation
+import os
+import WebKit
+
+extension PiEngine {
+    func disarmAllServices() {
+        netProxy.disarm()
+        bookToolService.disarm()
+        studyToolService.disarm()
+    }
+
+    func resolveTransportCredentials(provider: AIProviderConfig) throws -> (URL, String?) {
+        guard let baseURL = URL(string: provider.baseUrl) else {
+            throw PiEngineError.invalidProviderURL(provider.baseUrl)
+        }
+        if provider.requiresAPIKey {
+            guard let stored = try keyStore.readKey(forProvider: provider.id), !stored.isEmpty else {
+                throw PiEngineError.missingAPIKey(provider.id)
+            }
+            return (baseURL, stored)
+        }
+        return (baseURL, try? keyStore.readKey(forProvider: provider.id))
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func buildTurnParams(
+        sessionId: Int,
+        turnId: String,
+        capabilityToken: String,
+        context: TurnBookContext,
+        text: String?,
+        continueInterrupted: Bool,
+        presetId: StudyPromptPresetID,
+        presetPrompt: String,
+        model: ActiveModelSelection
+    ) -> [String: Any] {
+        var params: [String: Any] = [
+            "sessionId": sessionId,
+            "turnId": turnId,
+            "requestId": UUID().uuidString,
+            "capabilityToken": capabilityToken,
+            "continueInterrupted": continueInterrupted,
+            "bookKey": context.bookKey,
+            "importId": context.importId,
+            "spoilerGuardEnabled": context.spoilerGuardEnabled,
+            "maxAllowedUnit": context.maxAllowedUnit,
+            "presetId": presetId.rawValue,
+            "presetPrompt": presetPrompt,
+            "model": ["provider": model.providerId, "modelId": model.modelId],
+        ]
+        if let text {
+            params["text"] = text
+        }
+        return params
+    }
+
+    func bootFreshGeneration(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
+        let engineJS = bundleDirectory.appendingPathComponent("engine.js")
+        guard FileManager.default.fileExists(atPath: engineJS.path) else {
+            throw PiEngineError.missingEngineBundle(engineJS.path)
+        }
+
+        generation += 1
+        let targetGeneration = generation
+        disarmAllServices()
+        teardownWebView()
+        await sqliteService.resetForNewGeneration(targetGeneration)
+
+        let config = WKWebViewConfiguration()
+        config.preferences.inactiveSchedulingPolicy = .none
+        config.setURLSchemeHandler(schemeHandler, forURLScheme: EngineSchemeHandler.scheme)
+        config.userContentController.addScriptMessageHandler(scriptBridge, contentWorld: .page, name: "pi")
+
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+        view.navigationDelegate = self
+        webView = view
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            readyContinuation = continuation
+            let indexURL = URL(string: "\(EngineSchemeHandler.scheme)://\(EngineSchemeHandler.host)/index.html")!
+            view.load(URLRequest(url: indexURL))
+        }
+
+        let openRaw = try await sendCommand("open", params: [
+            "generation": targetGeneration,
+            "providers": providers.map { $0.toEngineDictionary() },
+        ])
+        isOpened = true
+        let dict = openRaw as? [String: Any] ?? [:]
+        let sessions = Self.parseSessions(dict["sessions"])
+        let interruptedIds = dict["interruptedSessionIds"] as? [Int] ?? []
+        return PiOpenSnapshot(sessions: sessions, interruptedIds: interruptedIds)
+    }
+
+    func teardownWebView() {
+        if let continuation = readyContinuation {
+            readyContinuation = nil
+            continuation.resume(throwing: PiEngineError.contentProcessTerminated)
+        }
+        guard let old = webView else { return }
+        webView = nil
+        old.navigationDelegate = nil
+        old.stopLoading()
+        old.configuration.userContentController.removeScriptMessageHandler(forName: "pi", contentWorld: .page)
+        old.configuration.preferences.inactiveSchedulingPolicy = .suspend
+    }
+
+    func sendCommand(_ method: String, params: [String: Any] = [:]) async throws -> Any? {
+        guard let webView else {
+            throw PiEngineError.notStarted
+        }
+        do {
+            return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
+                webView.callAsyncJavaScript(
+                    "return await window.__pi.command(method, params)",
+                    arguments: ["method": method, "params": params],
+                    in: nil,
+                    in: .page
+                ) { result in
+                    switch result {
+                        case let .success(value):
+                            continuation.resume(returning: value)
+                        case let .failure(error):
+                            continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } catch let error as NSError {
+            if let jsMessage = error.userInfo["WKJavaScriptExceptionMessage"] as? String {
+                throw PiEngineError.commandFailed(method, jsMessage)
+            }
+            throw error
+        }
+    }
+
+    func handleBridgeMessage(_ message: WKScriptMessage) async throws -> Any? {
+        guard message.frameInfo.isMainFrame, message.webView === webView else {
+            throw PiEngineError.contentProcessTerminated
+        }
+        guard let body = message.body as? [String: Any],
+              let service = body["service"] as? String,
+              let method = body["method"] as? String
+        else {
+            throw PiEngineError.commandFailed("bridge", "Malformed message payload")
+        }
+        let params = body["params"] as? [String: Any] ?? [:]
+        switch service {
+            case "sqlite":
+                return try await sqliteService.handle(method: method, params: params)
+            case "bookTools":
+                return try await bookToolService.handle(method: method, params: params)
+            case "studyTools":
+                return try studyToolService.handle(method: method, params: params)
+            case "net":
+                if method == "failure", let id = params["id"] as? String {
+                    return netProxy.failureReason(for: id) ?? NSNull()
+                }
+                return NSNull()
+            case "events":
+                if method == "emit" {
+                    handleEngineEvent(params)
+                }
+                return NSNull()
+            case "log":
+                let text = (body["params"] as? String) ?? ""
+                logger.warning("pi-mobile [\(method, privacy: .public)]: \(text, privacy: .private)")
+                return NSNull()
+            default:
+                throw PiEngineError.commandFailed("\(service).\(method)", "Unknown native service")
+        }
+    }
+
+    private func handleEngineEvent(_ dict: [String: Any]) {
+        guard let type = dict["type"] as? String else { return }
+        if type == "ready" {
+            if let continuation = readyContinuation {
+                readyContinuation = nil
+                continuation.resume()
+            }
+            onEvent?(.ready)
+            return
+        }
+
+        // Discard stale events from prior generations or invalidated/stopped turns.
+        guard let eventGeneration = dict["generation"] as? Int,
+              eventGeneration == generation,
+              let turnId = dict["turnId"] as? String,
+              turnId == activeTurnId,
+              let sessionId = dict["sessionId"] as? Int
+        else { return }
+
+        if let parsed = Self.parseStreamEvent(
+            type: type,
+            generation: eventGeneration,
+            sessionId: sessionId,
+            turnId: turnId,
+            dict: dict
+        ) {
+            onEvent?(parsed)
+        }
+    }
+}
+
+extension PiEngine: WKNavigationDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard webView === self.webView,
+              let url = navigationAction.request.url,
+              url.scheme?.lowercased() == EngineSchemeHandler.scheme,
+              url.host?.lowercased() == EngineSchemeHandler.host,
+              url.path == "/index.html"
+        else {
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
+        logger.error("pi-mobile WebContent process terminated; disarming services and invalidating active turn")
+        activeTurnId = nil
+        activeSessionId = nil
+        isOpened = false
+        disarmAllServices()
+        teardownWebView()
+        let nextGeneration = generation + 1
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.sqliteService.resetForNewGeneration(nextGeneration)
+            self.onContentProcessTerminated?()
+        }
+    }
+}
+
+@MainActor
+final class PiScriptMessageBridge: NSObject, WKScriptMessageHandlerWithReply {
+    weak var owner: PiEngine?
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) async -> (Any?, String?) {
+        guard let owner else {
+            return (nil, "PiEngine deallocated")
+        }
+        do {
+            let result = try await owner.handleBridgeMessage(message)
+            return (result, nil)
+        } catch {
+            return (nil, error.localizedDescription)
+        }
+    }
+}
+
+// swiftlint:enable switch_case_alignment trailing_comma

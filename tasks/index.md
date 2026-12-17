@@ -8,7 +8,7 @@ Use descriptive task slugs for new approved work; do not continue the legacy num
 Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split ADR](../docs/abook/decisions/monorepo-app-split.md).
 - PR 1 (Phase 1): [Monorepo split — ZIP-only Novels & EPUB-only ABook](task-monorepo-split-abook.md).
 - PR 2 (Phase 2): [ABook native PDFKit reader & unified offline search](task-abook-pdf-reader.md).
-- PR 3 (Phase 3a): Tested `engines/pi-mobile` bridge proof (no production debug UI; streaming, Stop, and non-replay proof on kill/reopen).
+- PR 3 (Phase 3a): [ABook embedded `pi-mobile` static bridge proof](task-abook-pi-mobile-bridge.md).
 - PR 4 (Phase 3b): AI Study UI, 4 tools with Spoiler Guard, replay-idempotent MCQ quiz cards, and 3 editable `UserDefaults` prompt presets.
 
 ## Novels — Platforms and Sync

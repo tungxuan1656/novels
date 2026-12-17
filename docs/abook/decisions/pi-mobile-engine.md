@@ -1,7 +1,7 @@
 # ADR — Embedded Static `pi-mobile` Agent Engine (`abook`)
 
 - **Date:** 2026-12-17
-- **Status:** Accepted *(bridge remains unproven until the Phase 3 spike passes)*
+- **Status:** Accepted *(Phase 3a static bridge & non-replay recovery barrier verified in automated tests; live real-device cloud + LAN smoke gate remains for Phase 3b)*
 - **Scope:** AI agent runtime, session durability, multi-provider LLM support, credential boundary, and App Store compliance for `abook`.
 
 ## Context

@@ -2,7 +2,7 @@
 
 > Architecture and bridge contract between Swift `PiEngineKit` (`apps/abook`) and the static JavaScript bundle (`engines/pi-mobile`). Adapted selectively from MIT-licensed `Reindeer-AI/pi-ios` (pinned baseline commit `5cc3b7f2a12d5e8daa14cc6e27f0f22e638526fe`), stripping shell/Python/llama.cpp and dynamic extensions. Decision → [pi-mobile-engine ADR](../decisions/pi-mobile-engine.md). Behavior → [ai-study-agent.md](../product/ai-study-agent.md).
 
-> **Verification status:** Target contract — treat the bridge as unproven for ABook until the Phase 3 spike passes on iPhone and Mac.
+> **Verification status:** Phase 3a static bridge & recovery barrier verified on iOS Simulator (real hidden `WKWebView` E2E against local loopback mock server + Node `pi-durable` recovery test) and built on iPhone, iPad, and unsigned macOS. Real-device live cloud + LAN Ollama/vLLM smoke test remains a Phase 3b release gate.
 
 ## 1. Runtime Topology
 

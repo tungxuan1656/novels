@@ -1,0 +1,133 @@
+// swiftlint:disable switch_case_alignment
+import Foundation
+
+extension PiEngine {
+    static func parseSessions(_ raw: Any?) -> [StudySessionSummary] {
+        guard let list = raw as? [[String: Any]] else { return [] }
+        return list.compactMap(parseSession)
+    }
+
+    static func parseSession(_ dict: [String: Any]) -> StudySessionSummary? {
+        guard let id = dict["id"] as? Int,
+              let bookKey = dict["bookKey"] as? String,
+              let importId = dict["importId"] as? String,
+              let title = dict["title"] as? String,
+              let createdAt = (dict["createdAt"] as? NSNumber)?.doubleValue,
+              let model = dict["model"] as? [String: Any],
+              let provider = model["provider"] as? String,
+              let modelId = model["modelId"] as? String
+        else { return nil }
+
+        let interrupted: StudyInterruptedTurn?
+        if let rawInterrupted = dict["interruptedTurn"] as? [String: Any],
+           let requestId = rawInterrupted["requestId"] as? String,
+           let timestamp = (rawInterrupted["timestamp"] as? NSNumber)?.doubleValue,
+           let reason = rawInterrupted["reason"] as? String
+        { // swiftlint:disable:this opening_brace
+            interrupted = StudyInterruptedTurn(requestId: requestId, timestamp: timestamp, reason: reason)
+        } else {
+            interrupted = nil
+        }
+
+        return StudySessionSummary(
+            id: id,
+            bookKey: bookKey,
+            importId: importId,
+            title: title,
+            createdAt: createdAt,
+            lastActiveAt: (dict["lastActiveAt"] as? NSNumber)?.doubleValue,
+            spoilerGuardEnabled: dict["spoilerGuardEnabled"] as? Bool ?? true,
+            presetId: dict["presetId"] as? String ?? StudyPromptPresetID.qaTutor.rawValue,
+            modelProvider: provider,
+            modelId: modelId,
+            interruptedTurn: interrupted
+        )
+    }
+
+    static func parseTranscriptItems(_ raw: Any?) -> [StudyTranscriptItem] {
+        guard let list = raw as? [[String: Any]] else { return [] }
+        return list.compactMap { dict in
+            guard let kindRaw = dict["kind"] as? String,
+                  let kind = StudyTranscriptItemKind(rawValue: kindRaw),
+                  let entryId = dict["entryId"] as? Int
+            else { return nil }
+
+            let text = (dict["text"] as? String)
+                ?? (dict["output"] as? String)
+                ?? (dict["summary"] as? String)
+                ?? ""
+            return StudyTranscriptItem(
+                id: entryId,
+                kind: kind,
+                text: text,
+                thinking: dict["thinking"] as? String ?? "",
+                toolName: dict["toolName"] as? String,
+                isError: dict["isError"] as? Bool ?? false,
+                errorMessage: dict["error"] as? String
+            )
+        }
+    }
+
+    static func parseStreamEvent(
+        type: String,
+        generation: Int,
+        sessionId: Int,
+        turnId: String,
+        dict: [String: Any]
+    ) -> PiEngineStreamEvent? {
+        switch type {
+            case "text_delta":
+                guard let delta = dict["delta"] as? String else { return nil }
+                return .textDelta(generation: generation, sessionId: sessionId, turnId: turnId, delta: delta)
+            case "thinking_delta":
+                guard let delta = dict["delta"] as? String else { return nil }
+                return .thinkingDelta(generation: generation, sessionId: sessionId, turnId: turnId, delta: delta)
+            case "quiz_presented":
+                guard let quizId = dict["quizId"] as? String,
+                      let rawQuestions = dict["questions"] as? [[String: Any]]
+                else { return nil }
+                let questions = rawQuestions.compactMap(parseQuizQuestion)
+                guard !questions.isEmpty else { return nil }
+                let quiz = StudyQuizPresentation(sessionId: sessionId, quizId: quizId, questions: questions)
+                return .quizPresented(generation: generation, sessionId: sessionId, turnId: turnId, quiz: quiz)
+            case "turn_done":
+                return .turnDone(
+                    generation: generation,
+                    sessionId: sessionId,
+                    turnId: turnId,
+                    text: dict["text"] as? String ?? "",
+                    error: dict["error"] as? String
+                )
+            case "turn_aborted":
+                return .turnAborted(generation: generation, sessionId: sessionId, turnId: turnId)
+            case "turn_error":
+                return .turnError(
+                    generation: generation,
+                    sessionId: sessionId,
+                    turnId: turnId,
+                    error: dict["error"] as? String ?? "Unknown error"
+                )
+            default:
+                return nil
+        }
+    }
+
+    private static func parseQuizQuestion(_ dict: [String: Any]) -> StudyQuizQuestion? {
+        guard let id = dict["id"] as? String,
+              let question = dict["question"] as? String,
+              let options = dict["options"] as? [String],
+              let correctIndex = dict["correctIndex"] as? Int,
+              let explanation = dict["explanation"] as? String
+        else { return nil }
+        return StudyQuizQuestion(
+            id: id,
+            question: question,
+            options: options,
+            correctIndex: correctIndex,
+            explanation: explanation,
+            citation: dict["citation"] as? String
+        )
+    }
+}
+
+// swiftlint:enable switch_case_alignment
