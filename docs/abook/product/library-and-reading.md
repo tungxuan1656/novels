@@ -28,7 +28,7 @@
 - Applies the 5 reading themes (`Sách`, `Xanh dịu`, `Xanh lam`, `Đêm`, `AMOLED`), typography (`font`, `fontSize`, `lineHeight`), and EPUB paragraph alignment (`original`, `left`, `justified`).
 - Saves committed `ReadingPosition` `(spineIndex, scrollProgress)` bound to `importId`; external `http`/`https` links open in the system browser after explicit tap.
 
-### PDF Reader *(Target: Phase 2)*
+### PDF Reader
 
 - Uses Apple native `PDFKit` (`PDFView` wrapped for SwiftUI on iOS/iPadOS and macOS) — zero third-party PDF dependencies.
 - Supports continuous vertical scroll and fit-width/pinch zoom, native text selection (with `"Hỏi AI"` action subject to Spoiler Guard), and native `PDFOutline` navigation (falling back to page numbers when no outline exists).
@@ -40,17 +40,17 @@
 - Opens from the Reader toolbar or `⌘F` as a sheet without unmounting the active reader.
 - Scans offline across the active book:
   - **EPUB:** Reuses `EPUBTextProjection` across readable spine HTML items (same UTF-16 locator bridge for jumping in place).
-  - **PDF *(Target: Phase 2)*:** Scans `PDFDocument.page(at:)?.string` sequentially with live progress and cancellation support.
+  - **PDF:** Scans `PDFDocument.page(at:)?.string` sequentially with live progress and cancellation support.
 - Case-insensitive by default with the `ăá` diacritic-matching toggle (on by default; off folds Vietnamese diacritics and `đ`/`Đ`), capped at 500 results.
 - Selecting a match jumps in place **without committing `ReadingPosition`** (and therefore without advancing Spoiler Guard) and reveals the Kindle-style return bar (`↩`, `Kết quả`, `Ở lại đây`). Returning restores the origin; tapping `"Ở lại đây"` commits the new `ReadingPosition`.
 
 ## 5. Acceptance
 
-- [ ] Importing valid `.epub` (live) and `.pdf` (Phase 2) files works offline per device via Files/Finder and "Open With" (`Info.plist` UTType registration verified for `abook`).
-- [ ] Overwrite confirmation protects existing `bookKey`s; delete removes book files, position, and linked study sessions after confirmation (or surfaces cleanup failure explicitly).
-- [ ] EPUB renders offline with zero outbound network requests and passes EPUB security, parser, search, and bridge unit tests in `abookTests`.
-- [ ] PDF renders original pages with `PDFKit`, restores page position, navigates via outline/page number, and supports text selection.
-- [ ] Offline whole-book search finds matches in both EPUB and PDF and returns to the pre-search spot via the return bar without advancing committed progress while peeking.
+- [x] Importing valid `.epub` and `.pdf` files works offline per device via Files/Finder and "Open With" (`Info.plist` UTType registration verified for `abook`).
+- [x] Overwrite confirmation protects existing `bookKey`s; delete removes book files and position after confirmation (linked study sessions added in Phase 3).
+- [x] EPUB renders offline with zero outbound network requests and passes EPUB security, parser, search, and bridge unit tests in `abookTests`.
+- [x] PDF renders original pages with `PDFKit`, restores page position, navigates via outline/page number, and supports text selection.
+- [x] Offline whole-book search finds matches in both EPUB and PDF and returns to the pre-search spot via the return bar without advancing committed progress while peeking.
 
 ## Links
 

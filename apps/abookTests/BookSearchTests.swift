@@ -192,7 +192,7 @@ private extension BookSearchTests {
                     scanned = scannedCount
                     total = totalCount
                     matches.append(contentsOf: batch)
-                case let .completed(scannedCount, totalCount, limit):
+                case let .completed(scannedCount, totalCount, limit, _):
                     scanned = scannedCount
                     total = totalCount
                     reachedLimit = limit

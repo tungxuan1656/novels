@@ -2,6 +2,7 @@ import Foundation
 
 nonisolated enum BookSearchTarget: Equatable, Sendable {
     case epub(spineIndex: Int, utf16Start: Int, utf16Length: Int, witness: String)
+    case pdf(pageIndex: Int, utf16Start: Int, utf16Length: Int, witness: String)
 }
 
 nonisolated struct BookSearchMatch: Identifiable, Equatable, Sendable {
@@ -20,7 +21,7 @@ nonisolated struct BookSearchMatch: Identifiable, Equatable, Sendable {
 
 nonisolated enum BookSearchEvent: Sendable {
     case batch(scanned: Int, total: Int, matches: [BookSearchMatch])
-    case completed(scanned: Int, total: Int, reachedLimit: Bool)
+    case completed(scanned: Int, total: Int, reachedLimit: Bool, hasExtractableText: Bool = true)
 }
 
 nonisolated struct BookSearchSnippet: Equatable, Sendable {

@@ -24,6 +24,7 @@ final class BookSearchSession {
     private(set) var phase: Phase = .idle
     private(set) var matches: [BookSearchMatch] = []
     private(set) var executedKey: SearchKey?
+    private(set) var hasExtractableText = true
     var selectedMatchID: String?
 
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
@@ -132,6 +133,7 @@ final class BookSearchSession {
         executedKey = nil
         phase = .idle
         matches = []
+        hasExtractableText = true
         selectedMatchID = nil
     }
 
@@ -143,6 +145,7 @@ final class BookSearchSession {
 
         executedKey = key
         matches = []
+        hasExtractableText = true
         selectedMatchID = nil
         phase = .scanning(scanned: 0, total: 0)
 
@@ -162,7 +165,8 @@ final class BookSearchSession {
                         if !batchMatches.isEmpty {
                             self.matches.append(contentsOf: batchMatches)
                         }
-                    case let .completed(scanned, total, reachedLimit):
+                    case let .completed(scanned, total, reachedLimit, extractable):
+                        self.hasExtractableText = extractable
                         self.phase = .finished(scanned: scanned, total: total, reachedLimit: reachedLimit)
                 }
                 // swiftlint:enable switch_case_alignment

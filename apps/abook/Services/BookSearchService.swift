@@ -1,8 +1,10 @@
 import Foundation
+import PDFKit
 import SwiftSoup
 
 nonisolated enum BookSearchSource: Sendable {
     case epub(book: EPUBBook, archiveURL: URL, archive: EPUBArchive? = nil)
+    case pdf(book: PDFBook, handle: PinnedPDFHandle)
 }
 
 /// Shared EPUB body text projection used identically by Swift search and the WebKit bridge.
@@ -112,6 +114,15 @@ nonisolated enum BookSearchService {
                             book: book,
                             archiveURL: archiveURL,
                             pinnedArchive: pinnedArchive,
+                            query: normalizedQuery,
+                            ignoreDiacritics: ignoreDiacritics,
+                            maxResults: cap,
+                            continuation: continuation
+                        )
+                    case let .pdf(book, handle):
+                        scanPDF(
+                            book: book,
+                            handle: handle,
                             query: normalizedQuery,
                             ignoreDiacritics: ignoreDiacritics,
                             maxResults: cap,
@@ -252,5 +263,173 @@ nonisolated enum BookSearchService {
         }
         let title = customTitle ?? "Mục \(spineIndex + 1)"
         return "【Phụ lục】 \(title)"
+    }
+}
+
+nonisolated extension BookSearchService {
+    // swiftlint:disable:next function_parameter_count
+    private static func scanPDF(
+        book: PDFBook,
+        handle: PinnedPDFHandle,
+        query: String,
+        ignoreDiacritics: Bool,
+        maxResults: Int,
+        continuation: AsyncStream<BookSearchEvent>.Continuation
+    ) {
+        let total = book.pageCount
+        guard total > 0 else {
+            continuation.yield(.completed(scanned: 0, total: 0, reachedLimit: false, hasExtractableText: false))
+            return
+        }
+        // Open an independent worker-local PDFDocument from the hard-linked pinned URL so
+        // PDFKit never races with the main-actor PDFView's PDFDocument and survives overwrites/deletes.
+        guard let document = PDFDocument(url: handle.pinnedURL) else {
+            continuation.yield(.completed(scanned: 0, total: total, reachedLimit: false, hasExtractableText: false))
+            return
+        }
+
+        let pageCount = min(total, document.pageCount)
+        var totalFound = 0
+        var lastScanned = 0
+        var sawExtractableText = false
+
+        for pageIndex in 0 ..< pageCount {
+            if Task.isCancelled {
+                return
+            }
+            lastScanned = pageIndex + 1
+            let remaining = maxResults - totalFound
+            guard remaining > 0 else { break }
+
+            let rawText = document.page(at: pageIndex)?.string ?? ""
+            if !sawExtractableText, rawText.contains(where: { !$0.isWhitespace }) {
+                sawExtractableText = true
+            }
+            let matches = searchPDFPageText(
+                rawText: rawText,
+                pageIndex: pageIndex,
+                totalPages: pageCount,
+                query: query,
+                ignoreDiacritics: ignoreDiacritics,
+                remainingLimit: remaining
+            )
+            if Task.isCancelled {
+                return
+            }
+
+            totalFound += matches.count
+            continuation.yield(.batch(scanned: lastScanned, total: pageCount, matches: matches))
+            if totalFound >= maxResults {
+                break
+            }
+        }
+
+        if !Task.isCancelled {
+            continuation.yield(.completed(
+                scanned: lastScanned,
+                total: pageCount,
+                reachedLimit: totalFound >= maxResults,
+                hasExtractableText: sawExtractableText
+            ))
+        }
+    }
+
+    /// Maps PDF ToUnicode CMap Eth `Ð` (`U+00D0`) emitted for uppercase Vietnamese `Đ`
+    /// to `Đ` (`U+0110`) with 1:1 UTF-16 length preservation, scoped strictly to PDF diacritic-insensitive fallback.
+    static func normalizePDFToUnicodeEth(_ input: String) -> String {
+        guard input.contains("\u{00D0}") else { return input }
+        var scalars = String.UnicodeScalarView()
+        scalars.reserveCapacity(input.unicodeScalars.count)
+        for scalar in input.unicodeScalars {
+            if scalar.value == 0x00D0 {
+                scalars.append("\u{0110}")
+            } else {
+                scalars.append(scalar)
+            }
+        }
+        return String(scalars)
+    }
+
+    /// Searches extracted PDF page text preserving native Unicode matching first,
+    /// and applies the PDF ToUnicode `U+00D0 -> U+0110` fallback only in diacritic-insensitive mode
+    /// without mutating source text for snippets, witnesses, or exact Icelandic Eth matches.
+    static func matchPDFPageRanges(
+        in rawText: String,
+        query: String,
+        ignoreDiacritics: Bool,
+        limit: Int
+    ) -> [Range<String.Index>] {
+        guard limit > 0, !rawText.isEmpty else { return [] }
+        let nativeRanges = BookSearchMatcher.matchRanges(
+            in: rawText,
+            query: query,
+            ignoreDiacritics: ignoreDiacritics,
+            limit: limit
+        )
+        guard ignoreDiacritics, rawText.contains("\u{00D0}") else {
+            return nativeRanges
+        }
+
+        let repairedText = normalizePDFToUnicodeEth(rawText)
+        let fallbackRanges = BookSearchMatcher.matchRanges(
+            in: repairedText,
+            query: query,
+            ignoreDiacritics: true,
+            limit: limit
+        )
+        guard !fallbackRanges.isEmpty else { return nativeRanges }
+
+        var merged = nativeRanges.map { NSRange($0, in: rawText) }
+        for fallbackRange in fallbackRanges {
+            let nsRange = NSRange(fallbackRange, in: repairedText)
+            let overlaps = merged.contains { existing in
+                NSIntersectionRange(existing, nsRange).length > 0
+            }
+            if !overlaps {
+                merged.append(nsRange)
+            }
+        }
+        merged.sort { $0.location < $1.location }
+        return merged.prefix(limit).compactMap { Range($0, in: rawText) }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private static func searchPDFPageText(
+        rawText: String,
+        pageIndex: Int,
+        totalPages: Int,
+        query: String,
+        ignoreDiacritics: Bool,
+        remainingLimit: Int
+    ) -> [BookSearchMatch] {
+        guard remainingLimit > 0, !rawText.isEmpty else { return [] }
+        let ranges = matchPDFPageRanges(
+            in: rawText,
+            query: query,
+            ignoreDiacritics: ignoreDiacritics,
+            limit: remainingLimit
+        )
+        guard !ranges.isEmpty else { return [] }
+
+        let pageLabel = String(localized: "pdf.pageNumber", defaultValue: "Trang \(pageIndex + 1)")
+        let sectionTitle = "【\(pageIndex + 1)/\(totalPages)】 \(pageLabel)"
+        return ranges.enumerated().map { occurrenceIndex, range in
+            let snippet = BookSearchMatcher.makeSnippet(in: rawText, matchRange: range)
+            let nsRange = NSRange(range, in: rawText)
+            let witness = BookSearchMatcher.literalWitness(in: rawText, matchRange: range)
+            return BookSearchMatch(
+                id: "pdf-\(pageIndex)-\(occurrenceIndex)",
+                sectionTitle: sectionTitle,
+                snippet: snippet.text,
+                matchUTF16Location: snippet.matchUTF16Location,
+                matchUTF16Length: snippet.matchUTF16Length,
+                target: .pdf(
+                    pageIndex: pageIndex,
+                    utf16Start: nsRange.location,
+                    utf16Length: nsRange.length,
+                    witness: witness
+                )
+            )
+        }
     }
 }

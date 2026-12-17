@@ -7,7 +7,7 @@
 ```text
 apps/
   novels/ + novels.xcodeproj + novelsTests/       # ZIP novels + AI rewrite/bilingual + CloudKit sync
-  abook/  + abook.xcodeproj  + abookTests/        # Local EPUB reader (live) + PDF & pi-mobile (Target)
+  abook/  + abook.xcodeproj  + abookTests/        # Local EPUB & native PDF reader (live) + pi-mobile (Target)
 engines/
   pi-mobile/                                      # [Target: Phase 3] Static esbuild bundle (@earendil-works/pi-ai + pi-durable)
 docs/
@@ -48,25 +48,26 @@ init.sh                                           # Canonical verification entry
 
 ## 3. App 2: `abook` (EPUB + PDF + Embedded `pi-mobile` Study Reader)
 
-- **Scope:** iPhone + iPad (`TARGETED_DEVICE_FAMILY = "1,2"`) + native Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`), display name `"ABook"`, bundle ID `com.tungxuan.abook`. Vietnamese base UI localized via `Localizable.xcstrings`. Live today: local EPUB reader, whole-book offline search, 5 reading themes, and `abookTests`. *Target:* native PDF (`Phase 2`) and embedded `pi-mobile` AI study workspace (`Phase 3`, shared split inspector on regular iPad/Mac, sheets on compact). See [docs/abook/product/overview.md](docs/abook/product/overview.md).
-- **Stack:** SwiftUI, Foundation, Observation, `WebKit` (script-disabled `abook-epub://` WebView live; hidden `1×1` `abook-pi://` WebView *Target*), MIT SwiftPM packages `ZIPFoundation` and `SwiftSoup` for EPUB, plus native `PDFKit` (*Target: Phase 2*) and system `libsqlite3` (*Target: Phase 3*).
+- **Scope:** iPhone + iPad (`TARGETED_DEVICE_FAMILY = "1,2"`) + native Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`), display name `"ABook"`, bundle ID `com.tungxuan.abook`. Vietnamese base UI localized via `Localizable.xcstrings`. Live today: local EPUB and native `PDFKit` readers, unified whole-book offline search, 5 reading themes, and `abookTests`. *Target:* embedded `pi-mobile` AI study workspace (`Phase 3`, shared split inspector on regular iPad/Mac, sheets on compact). See [docs/abook/product/overview.md](docs/abook/product/overview.md).
+- **Stack:** SwiftUI, Foundation, Observation, `WebKit` (script-disabled `abook-epub://` WebView live; hidden `1×1` `abook-pi://` WebView *Target*), MIT SwiftPM packages `ZIPFoundation` and `SwiftSoup` for EPUB, native `PDFKit` for PDF (live), plus system `libsqlite3` (*Target: Phase 3*).
 - **Embedded Engine (`engines/pi-mobile/`, *Target: Phase 3*):** Static `esbuild` bundle (`platform: "browser"`) of `@earendil-works/pi-ai` and `@earendil-works/pi-durable`, built explicitly before opening/archiving Xcode (gitignored `dist/`; Xcode copies only and fails clearly if missing). Native Swift `PiEngineKit` bridges fixed-path `SQLiteService` (rollback on lost engine), provider-scoped streaming `NetProxy`, `BookToolService` (Spoiler-Guarded outline/read/search), and `StudyToolService` (replay-idempotent MCQ quiz cards). Zero `Vendor/` binaries and zero `esbuild-wasm`/dynamic JS extensions. Bridge remains unproven until the Phase 3 spike passes. See [docs/abook/contracts/pi-mobile-engine.md](docs/abook/contracts/pi-mobile-engine.md).
-- **Stores:** Under `Application Support/abook/`: `epubs/<slug>/` (live), `pdfs/<slug>/` (*Target*), `sessions/pi_sessions.sqlite` (*Target*); `UserDefaults` for reading positions (`ABOOK_POSITIONS_V1`), active session (`ABOOK_ACTIVE_SESSION`), typography, and (*Target*) non-secret provider metadata + 3 editable prompt presets; Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, *Target*) for API keys. See [docs/abook/contracts/local-data.md](docs/abook/contracts/local-data.md).
+- **Stores:** Under `Application Support/abook/`: `epubs/<slug>/` (live), `pdfs/<slug>/` (live), `sessions/pi_sessions.sqlite` (*Target*); `UserDefaults` for unified reading positions (`ABOOK_POSITIONS_V1` keyed by `epub:<slug>`/`pdf:<slug>`), active session (`ABOOK_ACTIVE_SESSION`), typography, and (*Target*) non-secret provider metadata + 3 editable prompt presets; Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, *Target*) for API keys. See [docs/abook/contracts/local-data.md](docs/abook/contracts/local-data.md).
 
 ### Code Map (`apps/abook/`)
 
 | Location | Responsibility |
 |---|---|
-| `apps/abook/ABookApp.swift`, `apps/abook/App/` | Entry point (with unit-test host guard), `AppRoot` dependency composition, `Router` navigation and external `.epub` open handoff |
-| `apps/abook/Features/Library/` | Local library view/model, `.fileImporter` & "Open With" overwrite flow, `EPUBInfoSheet` |
+| `apps/abook/ABookApp.swift`, `apps/abook/App/` | Entry point (with unit-test host guard), `AppRoot` dependency composition, `Router` navigation and external `.epub`/`.pdf` open handoff |
+| `apps/abook/Features/Library/` | Local library view/model (parallel EPUB/PDF loading, format filter, `.fileImporter` & "Open With" overwrite flow), `EPUBInfoSheet`, `PDFInfoSheet` |
 | `apps/abook/Features/EPUBReading/` | Offline script-disabled `WKWebView` EPUB reader, `abook-epub://` `WKURLSchemeHandler`, theme CSS/HTML preparer, navigation policy, hierarchical TOC |
+| `apps/abook/Features/PDFReading/` | Native `PDFKit` reader (`PDFKitView`, `PDFReaderView`, `PDFReaderViewModel`, `PDFOutlineView`, `PDFPageAnchorMath`) |
 | `apps/abook/Features/Reading/` | Shared reading appearance bottom sheet, vertical chapter pager, reader helpers |
-| `apps/abook/Features/Search/` | Offline whole-book search session, search sheet UI, Kindle-style return bar |
-| `apps/abook/Domain/`, `apps/abook/Models/` | EPUB, search, reading theme, typography, and slug validation models |
-| `apps/abook/Persistence/` | `EPUB/` (`EPUBArchive`, `EPUBParser`, `FileEPUBRepository`, `EPUBProgressStore`), `Paths`, `DefaultsKeys`, `SettingsStore` |
-| `apps/abook/Services/` | `BookSearchService` (offline EPUB projection search) |
+| `apps/abook/Features/Search/` | Unified offline whole-book search session (EPUB & PDF), search sheet UI, Kindle-style return bar |
+| `apps/abook/Domain/` | EPUB, PDF, search, reading theme, typography, and slug validation models |
+| `apps/abook/Persistence/` | `EPUB/`, `PDF/` (`FilePDFRepository`, `PinnedPDFHandle`), unified `ReadingPositionStore`, `Paths`, `DefaultsKeys`, `SettingsStore` |
+| `apps/abook/Services/` | `BookSearchService` (offline EPUB projection + worker-local pinned `PDFDocument` search) |
 | `apps/abook/SharedUI/`, `apps/abook/Shared/`, `apps/abook/Resources/` | Reusable sheets/toasts, accessibility helpers, 5 reading themes (`DesignTokens`), bundled fonts, `Localizable.xcstrings` |
-| `apps/abookTests/` | Focused unit test suites (`EPUB*`, search, vertical pager, library integration, host bundle checks) |
+| `apps/abookTests/` | Focused unit test suites (`EPUB*`, `PDF*`, search, vertical pager, multiwindow, library integration, host bundle checks) |
 
 ---
 

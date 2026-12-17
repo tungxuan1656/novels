@@ -141,6 +141,16 @@
         }
       }
     },
+    "common.untitledBook": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sách không tên"
+          }
+        }
+      }
+    },
     "epub.error.archiveTooLarge": {
       "localizations": {
         "vi": {
@@ -271,6 +281,16 @@
         }
       }
     },
+    "library.empty.booksDescription": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn + để nhập tệp EPUB hoặc PDF từ thiết bị"
+          }
+        }
+      }
+    },
     "library.empty.description": {
       "localizations": {
         "vi": {
@@ -291,12 +311,52 @@
         }
       }
     },
+    "library.filter.all": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả"
+          }
+        }
+      }
+    },
+    "library.filter.label": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Định dạng"
+          }
+        }
+      }
+    },
     "library.import.action": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Nhập tệp EPUB"
+          }
+        }
+      }
+    },
+    "library.import.bookAction": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập sách"
+          }
+        }
+      }
+    },
+    "library.import.bookProgress": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang nhập sách..."
           }
         }
       }
@@ -317,6 +377,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vui lòng đóng hộp thoại hiện tại rồi thử mở lại tệp EPUB"
+          }
+        }
+      }
+    },
+    "library.import.pdfSuccess": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhập sách PDF"
+          }
+        }
+      }
+    },
+    "library.import.pdfUpdated": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã cập nhật sách PDF"
           }
         }
       }
@@ -371,6 +451,16 @@
         }
       }
     },
+    "library.loadError.pdf": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể tải sách PDF"
+          }
+        }
+      }
+    },
     "library.loadError.title": {
       "localizations": {
         "vi": {
@@ -411,6 +501,16 @@
         }
       }
     },
+    "library.overwrite.pdfValid": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thư viện đã có “%@”. Bạn có muốn ghi đè bằng tệp PDF mới không?"
+          }
+        }
+      }
+    },
     "library.overwrite.title": {
       "localizations": {
         "vi": {
@@ -441,12 +541,142 @@
         }
       }
     },
+    "library.row.pageCount": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld trang"
+          }
+        }
+      }
+    },
     "library.title": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Thư viện"
+          }
+        }
+      }
+    },
+    "pdf.error.emptyDocument": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp PDF không có trang đọc được"
+          }
+        }
+      }
+    },
+    "pdf.error.fileNotAccessible": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể đọc tệp PDF đã chọn"
+          }
+        }
+      }
+    },
+    "pdf.error.fileTooLarge": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp PDF vượt quá giới hạn dung lượng (200 MB)"
+          }
+        }
+      }
+    },
+    "pdf.error.invalidPDF": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp PDF không hợp lệ, không thể nhập"
+          }
+        }
+      }
+    },
+    "pdf.error.passwordProtected": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp PDF có mật khẩu bảo vệ, không thể nhập"
+          }
+        }
+      }
+    },
+    "pdf.error.saveFailed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể lưu sách PDF"
+          }
+        }
+      }
+    },
+    "pdf.nextPage": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trang sau"
+          }
+        }
+      }
+    },
+    "pdf.pageCounter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trang %lld/%lld"
+          }
+        }
+      }
+    },
+    "pdf.pageNumber": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trang %lld"
+          }
+        }
+      }
+    },
+    "pdf.previousPage": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trang trước"
+          }
+        }
+      }
+    },
+    "pdf.sectionNumber": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mục %lld"
+          }
+        }
+      }
+    },
+    "pdf.shortPageLabel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tr. %lld"
           }
         }
       }
@@ -747,6 +977,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã đạt giới hạn %lld kết quả. Hãy nhập từ khóa cụ thể hơn."
+          }
+        }
+      }
+    },
+    "search.noExtractableText.hint": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sách dạng ảnh scan chưa hỗ trợ nhận diện chữ (OCR)."
+          }
+        }
+      }
+    },
+    "search.noExtractableText.title": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp PDF này không có lớp văn bản để tìm kiếm"
           }
         }
       }
