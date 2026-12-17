@@ -263,6 +263,14 @@ private extension EPUBReaderView {
                 Spacer()
 
                 HStack(spacing: 4) {
+                    ReaderIconButton(symbol: "magnifyingglass", theme: theme) {
+                        showSearch = true
+                    }
+                    .disabled(viewModel.book == nil)
+                    .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                    .accessibilityIdentifier("epubSearchButton")
+                    .accessibilityLabel("Tìm kiếm")
+
                     HStack(spacing: 2) {
                         Button {
                             viewModel.goPrev()
@@ -302,14 +310,6 @@ private extension EPUBReaderView {
                     .frame(height: 28)
                     .background(theme.chipBackground)
                     .clipShape(Capsule())
-
-                    ReaderIconButton(symbol: "magnifyingglass", theme: theme) {
-                        showSearch = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
-                    .accessibilityIdentifier("epubSearchButton")
-                    .accessibilityLabel("Tìm kiếm")
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme) {
                         openContents()

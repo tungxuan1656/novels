@@ -59,6 +59,12 @@ struct ReaderHeader: View {
                         .accessibilityIdentifier("aiProgressHeader")
                         .accessibilityLabel("Đang xử lý")
                     }
+                    ReaderIconButton(symbol: "magnifyingglass", theme: theme, action: onSearch)
+                        .disabled(!isReaderReady)
+                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                        .accessibilityIdentifier("searchButton")
+                        .accessibilityLabel("Tìm kiếm")
+
                     HStack(spacing: 2) {
                         Button(action: onPrevious) {
                             Image(systemName: "chevron.left")
@@ -94,12 +100,6 @@ struct ReaderHeader: View {
                     .frame(height: 28)
                     .background(theme.chipBackground)
                     .clipShape(Capsule())
-
-                    ReaderIconButton(symbol: "magnifyingglass", theme: theme, action: onSearch)
-                        .disabled(!isReaderReady)
-                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
-                        .accessibilityIdentifier("searchButton")
-                        .accessibilityLabel("Tìm kiếm")
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme, action: onContents)
                         .disabled(!isReaderReady)

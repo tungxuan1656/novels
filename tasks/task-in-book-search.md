@@ -30,7 +30,7 @@ Add offline whole-book search to both the ZIP novel reader (`ReaderView`) and th
 ## Acceptance
 
 - [x] Both ZIP and EPUB readers open a dedicated `.sheet` Search screen from the header button or `⌘F` without tearing down the active reader or triggering reader `onDisappear` AI/prefetch cancellation.
-- [x] Search scans raw source text across all ZIP chapters and all readable HTML EPUB spine items off the main actor, synchronously invalidates stale rows on query changes, streams progress and results up to the 500-result cap, supports case-insensitive matching by default, and supports Vietnamese diacritic-insensitive matching (including `đ`/`Đ`) when `Không dấu` is toggled on.
+- [x] Search scans raw source text across all ZIP chapters and all readable HTML EPUB spine items off the main actor, synchronously invalidates stale rows on query changes, streams progress and results up to the 500-result cap, supports case-insensitive matching by default, and supports Vietnamese diacritic-insensitive matching (including `đ`/`Đ`) when the `ăá` diacritic-matching button is toggled off.
 - [x] Tapping a result closes Search, jumps to the exact chapter/paragraph (ZIP, temporarily switching to `Bản gốc` when in AI mode) or exact EPUB UTF-16 locator + witness in `epubBridgeWorld` (zero DOM mutation, rejecting drift or CSS-hidden targets with a toast), and shows the Kindle-style return bar (`↩`, `Kết quả`, `Ở lại đây`).
 - [x] Tapping `↩` restores the exact pre-search chapter/spine, scroll offset/progress (including `offset == 0` top), and prior ZIP `aiMode`; tapping `Kết quả` reopens the preserved results list without losing the original return anchor; tapping `Ở lại đây` commits the new reading location and dismisses the bar; TOC selection and reader exit while peeking never flush unconfirmed preview progress.
 - [x] Focused unit + live `WKWebView` tests, peer review with `pi`, and full `./init.sh` pass.
@@ -43,7 +43,7 @@ Add offline whole-book search to both the ZIP novel reader (`ReaderView`) and th
 
 ## Verification and Handoff
 
-- **Peer review (`pi`, 3 rounds):** Reviewed initial implementation, aligned simplifications, and verified final fixes (shared `EPUBTextProjection` + literal witness, single landing queue + TOC precedence, start-rect + `visibility:hidden` guard, `.sheet` on both platforms, ZIP exact zero-offset restore + chapter-only `.id`, `Phase`/`SearchKey` stale-row invalidation, readable HTML spine filter, hard 500 cap).
+- **Peer review (`pi`, 4 rounds):** Reviewed initial implementation, aligned simplifications, verified EPUB/ZIP edge fixes, and completed pre-PR review (catching and fixing settled same-spine fragmentless TOC landing while peeking so it lands at chapter start `0.0` instead of saving the preview offset).
 - **Full verification (`./init.sh`, pass, exit 0):**
   - `swiftformat --lint apps --verbose` — pass (0 files needed formatting).
   - `swiftlint lint --strict` — pass (0 violations, 0 serious across 150 files).
