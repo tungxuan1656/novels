@@ -103,12 +103,8 @@ extension AIStudyViewModel {
     func stopStreaming() async {
         let stoppedGen = activeSendGeneration
         cancelledSendGeneration = stoppedGen
-        isStreaming = false
-        streamingText = ""
-        streamingThinking = ""
         await coordinator.stopTurn(ownerId: ownerId, sessionId: selectedSessionId)
         if activeSendGeneration == stoppedGen {
-            isStreaming = false
             streamingText = ""
             streamingThinking = ""
         }

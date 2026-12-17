@@ -99,6 +99,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     private var cancelledAttemptIds: Set<UUID> = []
     private var mutatingBookKeys: Set<String> = []
     private var inFlightSessionCreations: [String: Int] = [:]
+    private var activeDeleteCount = 0
     private var pendingProvidersToSync: [AIProviderConfig]?
     private var eventHandlers: [UUID: (PiEngineStreamEvent) -> Void] = [:]
     private var terminationHandlers: [UUID: (PiOpenSnapshot?) -> Void] = [:]
@@ -227,13 +228,16 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 
     func deleteSession(sessionId: Int) async throws {
+        if isTurnActive, activeTurnSessionId != sessionId {
+            throw StudyCoordinatorError.anotherTurnActive
+        }
+        activeDeleteCount += 1
+        defer { activeDeleteCount -= 1 }
         if activeTurnSessionId == sessionId {
             if let attemptId = activeAttemptId {
                 cancelledAttemptIds.insert(attemptId)
             }
             await engine?.stopActiveTurn(sessionId: sessionId)
-        } else if isTurnActive {
-            throw StudyCoordinatorError.anotherTurnActive
         }
         let activeEngine = try resolveOrCreateEngine()
         try await activeEngine.deleteSession(sessionId: sessionId)
@@ -252,7 +256,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         provider: AIProviderConfig,
         providers: [AIProviderConfig]
     ) async throws -> PiTurnResult {
-        guard !mutatingBookKeys.contains(context.bookKey) else {
+        guard activeDeleteCount == 0, !mutatingBookKeys.contains(context.bookKey) else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
         guard activeTurnOwnerId == nil else {
@@ -326,16 +330,18 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 
     func deleteAllStudyData(forBookKey bookKey: String) async throws {
+        // Durable SQLite purge closes the shared harness, so refuse deletion while an unrelated book's turn is active.
+        if isTurnActive, activeTurnBookKey != bookKey {
+            throw StudyCoordinatorError.anotherTurnActive
+        }
+        activeDeleteCount += 1
+        defer { activeDeleteCount -= 1 }
+
         await invalidateActiveTurn(forBookKey: bookKey)
 
         // Skip booting WKWebView only when sessions directory is absent or provably empty.
         if engine == nil, try !hasPersistedStudyArtifacts() {
             return
-        }
-
-        // Durable SQLite purge closes the shared harness, so refuse deletion while an unrelated book's turn is active.
-        if isTurnActive, activeTurnBookKey != bookKey {
-            throw StudyCoordinatorError.anotherTurnActive
         }
 
         let activeEngine = try resolveOrCreateEngine()

@@ -83,6 +83,8 @@ export type EngineRuntimeOptions = {
 	onAfterInterruptedMarkerPersisted?: () => Promise<void>;
 	/** Optional test hook invoked after watch acquisition and immediately before submit admission. */
 	onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
+	/** Optional test hook invoked during durable deletion after reserving the scheduler. */
+	onBeforeDeleteCommit?: (target: string) => Promise<void>;
 };
 
 const BG_CONTEXT: Context = BACKGROUND_CONTEXT;
@@ -93,6 +95,7 @@ export class StudyEngineRuntime {
 	private readonly recoveryDrainTimeoutMs: number;
 	private readonly onAfterInterruptedMarkerPersisted?: () => Promise<void>;
 	private readonly onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
+	private readonly onBeforeDeleteCommit?: (target: string) => Promise<void>;
 	private readonly nativeFetch: typeof fetch;
 	private readonly models: MutableModels;
 	private readonly registeredProviderIds = new Set<string>();
@@ -102,6 +105,7 @@ export class StudyEngineRuntime {
 	private isReadOnly = true;
 	private recoveryVerified = false;
 	private reservedTurnId: string | null = null;
+	private activeDeleteCount = 0;
 	private cancelledTurnIds = new Set<string>();
 	private activeTurn: ActiveTurnContext | null = null;
 	private interruptedSessionIds = new Set<number>();
@@ -112,6 +116,7 @@ export class StudyEngineRuntime {
 		this.recoveryDrainTimeoutMs = options.recoveryDrainTimeoutMs ?? 10_000;
 		this.onAfterInterruptedMarkerPersisted = options.onAfterInterruptedMarkerPersisted;
 		this.onBeforeSubmitAdmission = options.onBeforeSubmitAdmission;
+		this.onBeforeDeleteCommit = options.onBeforeDeleteCommit;
 		this.nativeFetch = options.customFetch ?? createNativeFetch(() => this.activeTurn?.capability ?? null);
 		this.models = createEngineModels(this.nativeFetch);
 		if (options.providers?.length) {
@@ -329,69 +334,85 @@ export class StudyEngineRuntime {
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Cannot delete study session while another study turn is active");
 		}
-		await this.ensureWritableAndRecovered();
-		const harness = this.requireHarness();
-		const root = await harness.root(BG_CONTEXT);
-		let shouldPurge = false;
-		await root.commit(async (tx) => {
-			const doc = await tx.doc(StudySessionsDoc, root.id);
-			const existing = doc.sessions.find((s) => s.id === sessionId);
-			const pending = doc.pendingPurges ?? [];
-			const alreadyPending = pending.some((p) => p.sessionId === sessionId);
-			if (existing) {
-				doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
-				if (!alreadyPending) {
-					pending.push({ sessionId: existing.id, bookKey: existing.bookKey });
-				}
-				doc.pendingPurges = pending;
-				shouldPurge = true;
-			} else if (alreadyPending) {
-				shouldPurge = true;
+		this.activeDeleteCount += 1;
+		try {
+			await this.ensureWritableAndRecovered();
+			if (this.onBeforeDeleteCommit) {
+				await this.onBeforeDeleteCommit(`session:${sessionId}`);
 			}
-		}, BG_CONTEXT);
-		this.interruptedSessionIds.delete(sessionId);
-		if (!shouldPurge) {
-			return;
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			let shouldPurge = false;
+			await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const existing = doc.sessions.find((s) => s.id === sessionId);
+				const pending = doc.pendingPurges ?? [];
+				const alreadyPending = pending.some((p) => p.sessionId === sessionId);
+				if (existing) {
+					doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
+					if (!alreadyPending) {
+						pending.push({ sessionId: existing.id, bookKey: existing.bookKey });
+					}
+					doc.pendingPurges = pending;
+					shouldPurge = true;
+				} else if (alreadyPending) {
+					shouldPurge = true;
+				}
+			}, BG_CONTEXT);
+			this.interruptedSessionIds.delete(sessionId);
+			if (!shouldPurge) {
+				return;
+			}
+			await this.purgeDurableConversations([sessionId]);
+			await this.clearPendingPurges([sessionId]);
+		} finally {
+			this.activeDeleteCount -= 1;
 		}
-		await this.purgeDurableConversations([sessionId]);
-		await this.clearPendingPurges([sessionId]);
 	}
 
 	async deleteSessionsForBook(bookKey: string): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Cannot delete book study history while another study turn is active");
 		}
-		await this.ensureWritableAndRecovered();
-		const harness = this.requireHarness();
-		const root = await harness.root(BG_CONTEXT);
-		const targetIds = new Set<number>();
-		await root.commit(async (tx) => {
-			const doc = await tx.doc(StudySessionsDoc, root.id);
-			const pending = doc.pendingPurges ?? [];
-			for (const entry of pending) {
-				if (entry.bookKey === bookKey) {
-					targetIds.add(entry.sessionId);
-				}
+		this.activeDeleteCount += 1;
+		try {
+			await this.ensureWritableAndRecovered();
+			if (this.onBeforeDeleteCommit) {
+				await this.onBeforeDeleteCommit(bookKey);
 			}
-			const matching = doc.sessions.filter((s) => s.bookKey === bookKey);
-			for (const session of matching) {
-				targetIds.add(session.id);
-				if (!pending.some((p) => p.sessionId === session.id)) {
-					pending.push({ sessionId: session.id, bookKey: session.bookKey });
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			const targetIds = new Set<number>();
+			await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const pending = doc.pendingPurges ?? [];
+				for (const entry of pending) {
+					if (entry.bookKey === bookKey) {
+						targetIds.add(entry.sessionId);
+					}
 				}
+				const matching = doc.sessions.filter((s) => s.bookKey === bookKey);
+				for (const session of matching) {
+					targetIds.add(session.id);
+					if (!pending.some((p) => p.sessionId === session.id)) {
+						pending.push({ sessionId: session.id, bookKey: session.bookKey });
+					}
+				}
+				doc.sessions = doc.sessions.filter((s) => s.bookKey !== bookKey);
+				doc.pendingPurges = pending;
+			}, BG_CONTEXT);
+			const deletedIds = [...targetIds];
+			for (const id of deletedIds) {
+				this.interruptedSessionIds.delete(id);
 			}
-			doc.sessions = doc.sessions.filter((s) => s.bookKey !== bookKey);
-			doc.pendingPurges = pending;
-		}, BG_CONTEXT);
-		const deletedIds = [...targetIds];
-		for (const id of deletedIds) {
-			this.interruptedSessionIds.delete(id);
+			if (deletedIds.length > 0) {
+				await this.purgeDurableConversations(deletedIds);
+				await this.clearPendingPurges(deletedIds);
+			}
+			return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
+		} finally {
+			this.activeDeleteCount -= 1;
 		}
-		if (deletedIds.length > 0) {
-			await this.purgeDurableConversations(deletedIds);
-			await this.clearPendingPurges(deletedIds);
-		}
-		return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
 	}
 
 	private async clearPendingPurges(purgedIds: number[]): Promise<void> {
@@ -419,7 +440,10 @@ export class StudyEngineRuntime {
 		presetPrompt: string;
 		model: { provider: string; modelId: string };
 	}): Promise<{ status: string; text: string; error: string | null; reason: string | null }> {
-		// Synchronously reserve turn ownership BEFORE any await so concurrent Send or early Stop cannot race.
+		// Synchronously reserve turn ownership BEFORE any await so concurrent Send, Delete, or early Stop cannot race.
+		if (this.activeDeleteCount > 0) {
+			throw new Error("Cannot send a turn while study history deletion is in progress");
+		}
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Another turn is already active");
 		}

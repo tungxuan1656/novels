@@ -185,13 +185,14 @@ final class AIStudyViewModel {
     }
 
     func onPanelOpened() async {
-        guard !isBooting else { return }
+        guard !isBooting, !isCreatingSession else { return }
         isBooting = true
         errorMessage = nil
         defer { isBooting = false }
 
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
+            guard !isCreatingSession else { return }
             try await refreshSessions(selectFirstIfNeeded: true)
         } catch {
             errorMessage = error.localizedDescription
@@ -199,8 +200,10 @@ final class AIStudyViewModel {
     }
 
     func refreshSessions(selectFirstIfNeeded: Bool) async throws {
+        guard !isCreatingSession else { return }
         let hadSelectedSession = selectedSessionId != nil
         let loaded = try await coordinator.listSessions(bookKey: bookKey)
+        guard !isCreatingSession else { return }
         sessions = loaded.sorted { ($0.lastActiveAt ?? $0.createdAt) > ($1.lastActiveAt ?? $1.createdAt) }
         if let currentId = selectedSessionId, sessions.contains(where: { $0.id == currentId }) {
             await loadTranscript(sessionId: currentId)
@@ -288,6 +291,7 @@ final class AIStudyViewModel {
             )
             // Invalidate any older transcript load and publish the new session's guard & readiness atomically.
             transcriptLoadGeneration += 1
+            isLoadingTranscript = false
             sessions.insert(created, at: 0)
             selectedSessionId = created.id
             loadedTranscriptSessionId = created.id

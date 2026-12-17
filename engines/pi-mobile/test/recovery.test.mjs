@@ -593,6 +593,102 @@ test("deleting an unrelated book while another turn is active rejects without ab
 	rmSync(testDir, { recursive: true, force: true });
 });
 
+test("delete starting first reserves scheduler and rejects concurrent unrelated send without closing harness mid-turn", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-delete-first-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let deleteReachedGate;
+	const gateReached = new Promise((resolve) => {
+		deleteReachedGate = resolve;
+	});
+	let releaseDelete;
+	const waitDelete = new Promise((resolve) => {
+		releaseDelete = resolve;
+	});
+	let fetchCount = 0;
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		customFetch: async () => {
+			fetchCount += 1;
+			return sseResponse("After delete answer");
+		},
+		onBeforeDeleteCommit: async (target) => {
+			if (target === "epub:book-b") {
+				deleteReachedGate();
+				await waitDelete;
+			}
+		},
+	});
+
+	const sessionA = await runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Book A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Book B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const deletePromise = runtime.deleteSessionsForBook("epub:book-b");
+	await gateReached;
+
+	// While book B's delete holds the scheduler reservation, an unrelated send for book A MUST reject cleanly
+	await assert.rejects(
+		() =>
+			runtime.sendTurn({
+				sessionId: sessionA.id,
+				turnId: "turn-during-delete",
+				requestId: "req-during-delete",
+				capabilityToken: "cap-1",
+				text: "Send during delete",
+				bookKey: "epub:book-a",
+				importId: "imp-a",
+				spoilerGuardEnabled: true,
+				maxAllowedUnit: 1,
+				presetId: "qa_tutor",
+				presetPrompt: "",
+				model: { provider: "mock-local", modelId: "mock-model" },
+			}),
+		/deletion is in progress/i,
+	);
+	assert.equal(fetchCount, 0);
+
+	releaseDelete();
+	const delRes = await deletePromise;
+	assert.equal(delRes.deletedCount, 1);
+
+	// After delete finishes and reopens, book A sends cleanly
+	const sendRes = await runtime.sendTurn({
+		sessionId: sessionA.id,
+		turnId: "turn-after-delete",
+		requestId: "req-after-delete",
+		capabilityToken: "cap-2",
+		text: "Send after delete",
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 1,
+		presetId: "qa_tutor",
+		presetPrompt: "",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	assert.equal(sendRes.status, "done");
+	assert.equal(fetchCount, 1);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 	rmSync(sessionsModulePath, { force: true });

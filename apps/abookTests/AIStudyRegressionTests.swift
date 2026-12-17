@@ -370,4 +370,36 @@ final class AIStudyRegressionTests: XCTestCase {
         XCTAssertEqual(vm.attachedPassage, passage)
         XCTAssertNil(vm.errorMessage)
     }
+
+    func testDeletingLastWholeBookSessionResetsImplicitNewSessionToSpoilerGuardOn() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
+
+        controller.sessions = [StudySessionSummary(
+            id: 9,
+            bookKey: bookKey,
+            importId: book.importId.uuidString,
+            title: "Phiên 9",
+            createdAt: 9,
+            lastActiveAt: 9,
+            spoilerGuardEnabled: false,
+            presetId: StudyPromptPresetID.qaTutor.rawValue,
+            modelProvider: "openai",
+            modelId: "gpt-4.1-mini",
+            interruptedTurn: nil
+        )]
+        await vm.onPanelOpened()
+        XCTAssertFalse(vm.spoilerGuardEnabled)
+
+        await vm.deleteSelectedSession()
+        XCTAssertNil(vm.selectedSessionId)
+        XCTAssertTrue(vm.spoilerGuardEnabled)
+
+        vm.draftText = "Câu hỏi đầu tiên ở phiên mới"
+        await vm.sendDraft()
+        XCTAssertEqual(controller.createdSessionContexts.last?.spoilerGuardEnabled, true)
+    }
 }

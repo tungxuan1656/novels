@@ -262,39 +262,45 @@ final class AIStudyConcurrencyRegressionTests: XCTestCase {
         XCTAssertEqual(vm.outboundConsentProvider?.baseUrl, "http://127.0.0.1:8080/v1/team")
     }
 
-    func testStoppedAttemptDeferDoesNotClearReplacementAttemptStreamingUI() async throws {
+    func testStopKeepsComposerLockedUntilPreAdmissionResultRestoresDraftAndPassage() async throws {
         try keyStore.saveKey("sk-test", forProvider: "openai")
         settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
-        let (_, vm) = try makeBookAndViewModel()
+        let (book, vm) = try makeBookAndViewModel()
         defer { vm.teardown() }
 
-        // Start Send 1 suspended in ensureStarted
-        controller.suspendNextEnsureStarted = true
-        vm.draftText = "Lần gửi 1"
-        let send1 = Task { await vm.sendDraft() }
-        while controller.ensureStartedGates.isEmpty {
-            await Task.yield()
-        }
-
-        // Stop Send 1, then immediately launch Send 2 suspended inside sendTurn
-        await vm.stopStreaming()
+        let passage = PassageSelection(
+            bookKey: BookFormat.pdf.bookKey(slug: book.id),
+            importId: book.importId.uuidString,
+            unitIndex: 0,
+            text: "Nội dung trang một."
+        )
         controller.suspendNextSendTurn = true
-        vm.draftText = "Lần gửi 2"
-        let send2 = Task { await vm.sendDraft() }
+        controller.nextSendResult = PiTurnResult(
+            status: "unanswered",
+            text: "",
+            error: "aborted",
+            reason: "pre_admission_aborted"
+        )
+        vm.draftText = "Nháp chưa admit"
+        vm.attachedPassage = passage
+        let sendTask = Task { await vm.sendDraft() }
         while controller.sendTurnGates.isEmpty {
             await Task.yield()
         }
-        XCTAssertTrue(vm.isStreaming)
 
-        // Now release old Send 1 -> its defer MUST NOT clear Send 2's active streaming UI!
-        controller.ensureStartedGates.removeFirst().resume()
-        await send1.value
-        XCTAssertTrue(vm.isStreaming, "Old stopped attempt MUST NOT clear replacement attempt's isStreaming")
+        // Tap Stop before admission settles -> composer MUST stay locked (isStreaming == true) so typing cannot clobber
+        // restore
+        await vm.stopStreaming()
+        XCTAssertTrue(vm.isStreaming, "Composer must stay locked until stopped send processes its admission result")
+        XCTAssertFalse(vm.canSendDraft)
 
+        // Release pre_admission_aborted -> restores BOTH draft and passage cleanly, then unlocks composer
         controller.sendTurnGates.removeFirst().resume()
-        await send2.value
+        await sendTask.value
         XCTAssertFalse(vm.isStreaming)
-        XCTAssertEqual(controller.sendCallCount, 1)
+        XCTAssertEqual(vm.draftText, "Nháp chưa admit")
+        XCTAssertEqual(vm.attachedPassage, passage)
+        XCTAssertNil(vm.errorMessage)
     }
 
     func testOverlappingAndFailedTranscriptLoadsFailClosedAndBlockWeakerGuardSend() async throws {
@@ -351,28 +357,6 @@ final class AIStudyConcurrencyRegressionTests: XCTestCase {
         XCTAssertFalse(vm.isSelectedSessionTranscriptReady)
         await vm.sendDraft()
         XCTAssertEqual(controller.sendCallCount, 0)
-    }
-
-    func testDeletingLastWholeBookSessionResetsImplicitNewSessionToSpoilerGuardOn() async throws {
-        try keyStore.saveKey("sk-test", forProvider: "openai")
-        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
-        let (book, vm) = try makeBookAndViewModel()
-        defer { vm.teardown() }
-        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
-
-        let wholeBookSession = makeSession(id: 9, bookKey: bookKey, importId: book.importId.uuidString, guardOn: false)
-        controller.sessions = [wholeBookSession]
-        await vm.onPanelOpened()
-        XCTAssertFalse(vm.spoilerGuardEnabled)
-
-        // Delete the only session -> composer transitions to empty state with Spoiler Guard reset ON
-        await vm.deleteSelectedSession()
-        XCTAssertNil(vm.selectedSessionId)
-        XCTAssertTrue(vm.spoilerGuardEnabled)
-
-        vm.draftText = "Câu hỏi đầu tiên ở phiên mới"
-        await vm.sendDraft()
-        XCTAssertEqual(controller.createdSessionContexts.last?.spoilerGuardEnabled, true)
     }
 
     func testCreateNewSessionSerializesSelectionAndPublishesSpoilerGuardOn() async throws {
@@ -444,6 +428,44 @@ final class AIStudyConcurrencyRegressionTests: XCTestCase {
         controller.sendTurnGates.removeFirst().resume()
         await sendB.value
         XCTAssertFalse(vm.isStreaming)
+    }
+
+    func testReopeningPanelDuringSessionCreationDoesNotStrandLoadingTranscript() async throws {
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
+        let (book, vm) = try makeBookAndViewModel()
+        defer { vm.teardown() }
+        let bookKey = BookFormat.pdf.bookKey(slug: book.id)
+
+        let oldSession = makeSession(id: 30, bookKey: bookKey, importId: book.importId.uuidString, guardOn: false)
+        controller.sessions = [oldSession]
+        await vm.onPanelOpened()
+
+        // Start creating a new session (suspended), then simulate panel reopen + competing transcript load
+        controller.suspendNextCreateSession = true
+        let createTask = Task { await vm.createNewSession() }
+        while controller.createSessionGates.isEmpty {
+            await Task.yield()
+        }
+
+        // Even if an older transcript load is in flight when create completes, create clears isLoadingTranscript
+        controller.suspendedTranscriptSessionIds = [30]
+        let staleLoad = Task { await vm.loadTranscript(sessionId: 30) }
+        while controller.transcriptGates[30] == nil {
+            await Task.yield()
+        }
+        await vm.onPanelOpened()
+
+        controller.createSessionGates.removeFirst().resume()
+        await createTask.value
+        controller.transcriptGates.removeValue(forKey: 30)?.resume()
+        await staleLoad.value
+
+        XCTAssertFalse(vm.isLoadingTranscript)
+        XCTAssertTrue(vm.spoilerGuardEnabled)
+        XCTAssertTrue(vm.isSelectedSessionTranscriptReady)
+        vm.draftText = "Gửi được ngay sau khi tạo phiên"
+        XCTAssertTrue(vm.canSendDraft)
     }
 
     private func makeSession(id: Int, bookKey: String, importId: String, guardOn: Bool) -> StudySessionSummary {
