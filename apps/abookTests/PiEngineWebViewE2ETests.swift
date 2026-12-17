@@ -45,11 +45,7 @@ final class PiEngineWebViewE2ETests: XCTestCase {
 
     private func makeTestFixture() async throws -> E2EFixture {
         try await server.start()
-        let bundleDir = try XCTUnwrap(
-            PiEngine.defaultBundleDirectory(),
-            "Prebuilt pi-mobile bundle must be copied into abook.app/pi-mobile/"
-        )
-
+        let bundleDir = try XCTUnwrap(PiEngine.defaultBundleDirectory(), "Missing pi-mobile bundle")
         let pdfURL = tempDir.appendingPathComponent("study-sample.pdf")
         try PDFTestBuilder.writePDF(
             to: pdfURL,
@@ -63,7 +59,6 @@ final class PiEngineWebViewE2ETests: XCTestCase {
         let pdfRepo = FilePDFRepository(root: pdfsRoot)
         let staged = try pdfRepo.stageImport(from: pdfURL)
         try pdfRepo.commitImport(staged)
-
         let keyStore = InMemoryAPIKeyStore()
         try keyStore.saveKey(Self.testSecret, forProvider: "mock-local")
 
@@ -489,6 +484,13 @@ extension PiEngineWebViewE2ETests {
         XCTAssertEqual(terminationCallbacks, [true], "Only the winning recovery may publish completion")
         let listed = try await engine.listSessions()
         XCTAssertEqual(listed.count, 0)
+
+        // Canceled queued recovery immediately followed by shutdown MUST NOT reinstall a WebView.
+        let queuedRecovery = engine.beginWebContentTerminationRecovery()
+        await engine.shutdown()
+        _ = try? await queuedRecovery.value
+        XCTAssertNil(engine.webView, "Canceled queued recovery must never reinstall a WebView after shutdown")
+        XCTAssertFalse(engine.isOpened)
     }
 }
 

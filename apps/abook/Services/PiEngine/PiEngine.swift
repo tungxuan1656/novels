@@ -349,6 +349,8 @@ final class PiEngine: NSObject {
     }
 
     func shutdown() async {
+        // Advance generation first so any in-flight boot/recovery immediately fails its generation fence.
+        generation += 1
         bootTask?.cancel()
         bootTask = nil
         recoveryTask?.cancel()

@@ -6,8 +6,11 @@ import SQLite3
 ///
 /// Security & durability guarantees:
 /// - Always opens one fixed path (`databaseURL`); caller-supplied DB names/paths are ignored.
-/// - Read-only mode returns `exists: false` without creating files when absent, and uses
-///   `SQLITE_OPEN_READONLY` (no WAL pragma writes) when present.
+/// - Read-only mode (`mode: "readOnly"`) performs zero logical SQL writes and zero source-file mutations:
+///   absent DB returns `exists: false` without creating files; checkpointed DB uses `immutable=1`; live-WAL DB
+///   reads from a crash-cleanable app-owned `.ro-snapshots/` copy swept on every open/reset/close.
+/// - Closing/resetting an already-open writable generation rolls back any uncommitted transaction and performs
+///   standard `sqlite3_close_v2` close (which may checkpoint already-committed WAL frames; no new rows/migrations).
 /// - Host-only generation authority: only `resetForNewGeneration` advances `currentGeneration`.
 /// - `sqlite3_set_authorizer` blocks `ATTACH`, `DETACH`, `load_extension` (via `arg2`),
 ///   raw JS `SQLITE_TRANSACTION`/`SQLITE_SAVEPOINT`, disallowed pragmas, and `VACUUM INTO`.
@@ -16,10 +19,12 @@ import SQLite3
 @MainActor
 final class SQLiteService {
     let databaseURL: URL
-    private let connection = SQLiteEngineConnection()
+    private let connection: SQLiteEngineConnection
 
     init(databaseURL: URL? = nil) {
-        self.databaseURL = databaseURL ?? AppPaths.piSessionsSQLiteURL()
+        let resolvedURL = databaseURL ?? AppPaths.piSessionsSQLiteURL()
+        self.databaseURL = resolvedURL
+        connection = SQLiteEngineConnection(databaseURL: resolvedURL)
     }
 
     func resetForNewGeneration(_ newGeneration: Int) async {
@@ -108,6 +113,8 @@ final class SQLiteService {
 private actor SQLiteEngineConnection {
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+    private let databaseURL: URL
+    private let snapshotsRoot: URL
     private let authorizerState = SQLiteAuthorizerState()
     private var db: OpaquePointer?
     private var isReadOnlyHandle = false
@@ -115,6 +122,12 @@ private actor SQLiteEngineConnection {
     private var currentGeneration: Int = 0
     private var activeTransaction: (generation: Int, txId: String)?
     private var txWaiters: [CheckedContinuation<Void, Error>] = []
+
+    init(databaseURL: URL) {
+        self.databaseURL = databaseURL
+        snapshotsRoot = databaseURL.deletingLastPathComponent()
+            .appendingPathComponent(".ro-snapshots", isDirectory: true)
+    }
 
     func open(path url: URL, generation: Int, mode: SQLiteOpenMode) throws -> Bool {
         // Host-only generation authority: JS cannot advance currentGeneration.
@@ -196,13 +209,11 @@ private actor SQLiteEngineConnection {
             return (handle, false)
         }
 
-        // Live WAL exists: snapshot (main DB + -wal) into a disposable temp directory so SQLite can map/index
-        // live WAL frames and close cleanly without modifying, checkpointing, or creating ANY source file bytes.
+        // Live WAL exists: copy (main DB + -wal) into an app-owned `.ro-snapshots/` directory so SQLite can index
+        // live WAL frames without mutating source files, and any crash-orphaned copy is deterministically swept on
+        // the next open/reset/close (preserving physical deletion guarantees across process lifetimes).
         let fm = FileManager.default
-        let snapDir = fm.temporaryDirectory.appendingPathComponent(
-            "abook-sqlite-ro-\(UUID().uuidString)",
-            isDirectory: true
-        )
+        let snapDir = snapshotsRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: snapDir, withIntermediateDirectories: true)
         let snapDB = snapDir.appendingPathComponent(url.lastPathComponent)
         do {
@@ -391,10 +402,8 @@ private actor SQLiteEngineConnection {
             db = nil
             isReadOnlyHandle = false
         }
-        if let snapDir = readOnlySnapshotDirectory {
-            readOnlySnapshotDirectory = nil
-            try? FileManager.default.removeItem(at: snapDir)
-        }
+        readOnlySnapshotDirectory = nil
+        try? FileManager.default.removeItem(at: snapshotsRoot)
         activeTransaction = nil
         let waiters = txWaiters
         txWaiters.removeAll()

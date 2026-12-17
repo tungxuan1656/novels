@@ -39,37 +39,24 @@ final class PiEngineCoreServicesTests: XCTestCase {
         }
 
         // Read-only open on absent DB returns exists: false and creates NO file
-        let roMissing = try await service.handle(
-            method: "open",
-            params: ["generation": 1, "mode": "readOnly"]
-        ) as? [String: Any]
-        XCTAssertEqual(roMissing?["exists"] as? Bool, false)
+        let roMissing = try await service.handle(method: "open", params: ["generation": 1, "mode": "readOnly"])
+        XCTAssertEqual((roMissing as? [String: Any])?["exists"] as? Bool, false)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dbURL.path))
 
         // Writable open ignores caller-supplied path and enforces authorizer rules
-        _ = try await service.handle(
-            method: "open",
-            params: ["generation": 1, "mode": "readWrite", "db": "../../escape.sqlite"]
-        )
+        let openParams: [String: Any] = ["generation": 1, "mode": "readWrite", "db": "../../escape.sqlite"]
+        _ = try await service.handle(method: "open", params: openParams)
         XCTAssertTrue(FileManager.default.fileExists(atPath: dbURL.path))
-
         await assertForbiddenSQLRejected(on: service, generation: 1)
 
-        _ = try await service.handle(
-            method: "exec",
-            params: ["generation": 1, "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT)"]
-        )
+        let createSQL = "CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT)"
+        _ = try await service.handle(method: "exec", params: ["generation": 1, "sql": createSQL])
         let beginRes = try await service.handle(method: "beginTx", params: ["generation": 1]) as? [String: Any]
         let txId = try XCTUnwrap(beginRes?["txId"] as? String)
-        _ = try await service.handle(
-            method: "run",
-            params: [
-                "generation": 1,
-                "txId": txId,
-                "sql": "INSERT INTO items (val) VALUES (?)",
-                "params": ["uncommitted"],
-            ]
-        )
+        let insertParams: [String: Any] = [
+            "generation": 1, "txId": txId, "sql": "INSERT INTO items (val) VALUES (?)", "params": ["uncommitted"],
+        ]
+        _ = try await service.handle(method: "run", params: insertParams)
         let hasOpenTx = await service.hasOpenTransactionForTesting()
         XCTAssertTrue(hasOpenTx)
 
@@ -449,6 +436,16 @@ extension PiEngineCoreServicesTests {
             XCTAssertEqual(try Data(contentsOf: snapWAL), walBefore)
             XCTAssertEqual(try? Data(contentsOf: snapSHM), shmBefore)
         }
+
+        // Simulate abrupt process kill leaving an abandoned `.ro-snapshots/` copy; next instance must sweep it.
+        let orphanDir = sessionsDir.appendingPathComponent(".ro-snapshots/killed-pid-orphan", isDirectory: true)
+        try FileManager.default.createDirectory(at: orphanDir, withIntermediateDirectories: true)
+        let orphanFile = orphanDir.appendingPathComponent("orphan.sqlite")
+        try Data("ABOOK_PRIVATE_ORPHAN_TRANSCRIPT".utf8).write(to: orphanFile)
+
+        let freshInstance = SQLiteService(databaseURL: dbURL)
+        await freshInstance.resetForNewGeneration(1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanFile.path))
         await service.close()
     }
 

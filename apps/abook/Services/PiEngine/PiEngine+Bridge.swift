@@ -56,6 +56,7 @@ extension PiEngine {
     }
 
     func bootFreshGeneration(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
+        try Task.checkCancellation()
         let engineJS = bundleDirectory.appendingPathComponent("engine.js")
         guard FileManager.default.fileExists(atPath: engineJS.path) else {
             throw PiEngineError.missingEngineBundle(engineJS.path)
@@ -275,9 +276,13 @@ extension PiEngine {
         let providers = currentProviders
         let task = Task { @MainActor [weak self] () throws -> PiOpenSnapshot in
             guard let self else { throw PiEngineError.notStarted }
+            // Fence BEFORE bootFreshGeneration so a canceled/superseded recovery never mutates generation or WebView.
+            guard !Task.isCancelled, self.activeRecoveryToken == token else {
+                throw CancellationError()
+            }
             do {
                 let snapshot = try await self.bootFreshGeneration(providers: providers)
-                guard self.activeRecoveryToken == token else {
+                guard !Task.isCancelled, self.activeRecoveryToken == token else {
                     throw CancellationError()
                 }
                 self.recoveryTask = nil
