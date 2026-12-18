@@ -1,5 +1,5 @@
 import { awaitWithContext, type Context } from "@earendil-works/chord/context";
-import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, section, type TaskId } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { emit, request } from "./bridge.ts";
 import type { TurnTransportCapability } from "./net.ts";
@@ -27,7 +27,6 @@ export type ActiveTurnContext = {
 	maxAllowedUnit: number;
 	presetPrompt: string;
 	bookToolCalls?: number;
-	admittedNestedCalls?: number;
 	bookToolOutputChars?: number;
 };
 
@@ -49,7 +48,10 @@ function requestWithAbort<T>(
 	return awaitWithContext(request<T>(service, method, params), context);
 }
 
-export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | null) {
+export function createStudyExtension(
+	getActiveTurn: () => ActiveTurnContext | null,
+	maxBookToolCalls: number = MAX_BOOK_TOOL_CALLS_PER_TURN,
+) {
 	function requireTurn(): ActiveTurnContext {
 		const turn = getActiveTurn();
 		if (!turn) {
@@ -58,20 +60,45 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 		return turn;
 	}
 
-	function claimBookToolBudget(turn: ActiveTurnContext): { error: string } | null {
-		const usedCalls = turn.bookToolCalls ?? 0;
-		if (usedCalls >= MAX_BOOK_TOOL_CALLS_PER_TURN) {
-			return {
-				error: `Turn book-tool call limit reached (${MAX_BOOK_TOOL_CALLS_PER_TURN}). Summarize with the evidence already gathered.`,
-			};
-		}
+	type ToolTaskLookupApi = {
+		readonly taskId: TaskId<unknown>;
+		getTask<T>(id: TaskId<T>, context: Context): Promise<{ readonly input: unknown } | undefined>;
+	};
+
+	async function isNestedToolTask(api: ToolTaskLookupApi, context: Context): Promise<boolean> {
+		const task = await api.getTask(api.taskId, context);
+		const input = task?.input;
+		return (
+			typeof input === "object" &&
+			input !== null &&
+			!Array.isArray(input) &&
+			(input as { kind?: unknown }).kind === "nested"
+		);
+	}
+
+	async function claimBookToolBudget(
+		turn: ActiveTurnContext,
+		api: ToolTaskLookupApi,
+		context: Context,
+	): Promise<{ error: string } | null> {
 		const usedChars = turn.bookToolOutputChars ?? 0;
 		if (usedChars >= MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN) {
 			return {
 				error: `Turn book-tool evidence budget reached (${MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN} chars). Summarize with the evidence already gathered.`,
 			};
 		}
-		turn.bookToolCalls = usedCalls + 1;
+		// Nested codemode calls already reserved their slot in `turn.bookToolCalls` at VM admission time
+		// (even if schema validation later fails). Only direct model calls increment here.
+		const nested = await isNestedToolTask(api, context);
+		if (!nested) {
+			const usedCalls = turn.bookToolCalls ?? 0;
+			if (usedCalls >= maxBookToolCalls) {
+				return {
+					error: `Turn book-tool call limit reached (${maxBookToolCalls}). Summarize with the evidence already gathered.`,
+				};
+			}
+			turn.bookToolCalls = usedCalls + 1;
+		}
 		return null;
 	}
 
@@ -109,9 +136,9 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 		parameters: Type.Object({}),
 		callers: ["model", "tools"],
 		replay: "safe",
-		execute: async (_args, _api, context) => {
+		execute: async (_args, api, context) => {
 			const turn = requireTurn();
-			const budgetErr = claimBookToolBudget(turn);
+			const budgetErr = await claimBookToolBudget(turn, api, context);
 			if (budgetErr) {
 				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
 			}
@@ -133,9 +160,9 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 		}),
 		callers: ["model", "tools"],
 		replay: "safe",
-		execute: async (args, _api, context) => {
+		execute: async (args, api, context) => {
 			const turn = requireTurn();
-			const budgetErr = claimBookToolBudget(turn);
+			const budgetErr = await claimBookToolBudget(turn, api, context);
 			if (budgetErr) {
 				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
 			}
@@ -166,9 +193,9 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 		}),
 		callers: ["model", "tools"],
 		replay: "safe",
-		execute: async (args, _api, context) => {
+		execute: async (args, api, context) => {
 			const turn = requireTurn();
-			const budgetErr = claimBookToolBudget(turn);
+			const budgetErr = await claimBookToolBudget(turn, api, context);
 			if (budgetErr) {
 				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
 			}

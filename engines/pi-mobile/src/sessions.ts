@@ -877,29 +877,21 @@ export class StudyEngineRuntime {
 		}
 		const storage = await SqliteStorage.open(db);
 		const registry = createRegistry();
-		const studyExtension = createStudyExtension(() => this.activeTurn);
-		const maxNestedCalls = this.codemodeOptions?.maxNestedCalls ?? 24;
+		const maxBookToolCalls = this.codemodeOptions?.maxNestedCalls ?? 24;
+		const studyExtension = createStudyExtension(() => this.activeTurn, maxBookToolCalls);
 		const sandbox = new BoundedInlineCodemodeSandbox({
 			isArmed: () => this.activeTurn !== null,
 			loadWasm: this.codemodeOptions?.loadWasm ?? (() => loadBundledQuickJSWasm(this.codemodeOptions?.wasmUrl)),
 			interruptBudget: this.codemodeOptions?.interruptBudget,
 			memoryLimitBytes: this.codemodeOptions?.memoryLimitBytes,
 			maxWallClockMs: this.codemodeOptions?.maxWallClockMs,
-			maxNestedCalls,
-			onRunStart: () => {
-				if (this.activeTurn) {
-					this.activeTurn.admittedNestedCalls = Math.max(
-						this.activeTurn.admittedNestedCalls ?? 0,
-						this.activeTurn.bookToolCalls ?? 0,
-					);
-				}
-			},
+			maxNestedCalls: maxBookToolCalls,
 			tryAdmitNestedCall: () => {
 				const turn = this.activeTurn;
 				if (!turn) return false;
-				const used = turn.admittedNestedCalls ?? 0;
-				if (used >= maxNestedCalls) return false;
-				turn.admittedNestedCalls = used + 1;
+				const used = turn.bookToolCalls ?? 0;
+				if (used >= maxBookToolCalls) return false;
+				turn.bookToolCalls = used + 1;
 				return true;
 			},
 		});

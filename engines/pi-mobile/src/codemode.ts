@@ -64,7 +64,6 @@ export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 	private readonly isArmed: () => boolean;
 	private readonly maxWallClockMs: number;
 	private readonly maxNestedCalls: number;
-	private readonly onRunStart?: () => void;
 	private readonly tryAdmitNestedCall?: () => boolean;
 
 	constructor(options: {
@@ -74,7 +73,6 @@ export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 		memoryLimitBytes?: number;
 		maxWallClockMs?: number;
 		maxNestedCalls?: number;
-		onRunStart?: () => void;
 		tryAdmitNestedCall?: () => boolean;
 	}) {
 		let compiled: Promise<CodemodeWasmModule> | null = null;
@@ -102,7 +100,6 @@ export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 		this.isArmed = options.isArmed;
 		this.maxWallClockMs = options.maxWallClockMs ?? DEFAULT_MOBILE_MAX_WALL_CLOCK_MS;
 		this.maxNestedCalls = options.maxNestedCalls ?? DEFAULT_MOBILE_MAX_NESTED_CALLS;
-		this.onRunStart = options.onRunStart;
 		this.tryAdmitNestedCall = options.tryAdmitNestedCall;
 	}
 
@@ -124,8 +121,6 @@ export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 				},
 			};
 		}
-
-		this.onRunStart?.();
 
 		const requestedTimeout = options.timeoutMs;
 		const effectiveTimeoutMs =

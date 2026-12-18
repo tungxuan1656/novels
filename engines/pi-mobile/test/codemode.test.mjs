@@ -724,6 +724,121 @@ test("codemode enforces nested-call cap before Durable task admission and return
 		await budgetRuntime.closeHarness();
 		restoreBudgetBridge();
 	}
+
+	// Part C: Mixed turn (12 invalid nested admissions + 12 direct reads + 12 attempted nested reads)
+	// must share one 24-call turn budget without undercounting disjoint sets.
+	const mixedDbPath = join(workDir, "codemode_mixed_shared_budget.sqlite");
+	let mixedNativeCalls = 0;
+	const restoreMixedBridge = installNativeBridgeMock(async ({ method, params }) => {
+		if (method === "book_read") {
+			mixedNativeCalls += 1;
+			return { unitIndex: params.unitIndex, text: "direct-ok", hasMore: false };
+		}
+		return {};
+	});
+
+	let mixedFetch = 0;
+	let round3ToolMessage = "";
+	const invalidNestedScript = [
+		"let rejected = 0;",
+		"for (let i = 0; i < 12; i += 1) {",
+		"  try { await tools.book_read({ unitIndex: -1 }); } catch { rejected += 1; }",
+		"}",
+		"return { rejected };",
+	].join("\n");
+	const round3NestedScript = [
+		"const rows = [];",
+		"for (let i = 0; i < 12; i += 1) {",
+		"  rows.push(await tools.book_read({ unitIndex: 0 }));",
+		"}",
+		"return { rows: rows.length };",
+	].join("\n");
+
+	const mixedRuntime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(mixedDbPath, mode),
+		providers: providerConfig,
+		codemode: { loadWasm: loadNodeQuickJSWasm },
+		customFetch: async (_input, init) => {
+			mixedFetch += 1;
+			if (mixedFetch === 1) {
+				return sseToolCalls([
+					{ id: "call_mixed_cm1", name: "codemode", argumentsJSON: JSON.stringify({ code: invalidNestedScript }) },
+				]);
+			}
+			if (mixedFetch === 2) {
+				const directCalls = Array.from({ length: 12 }, (_, idx) => ({
+					id: `call_mixed_direct_${idx}`,
+					name: "book_read",
+					argumentsJSON: JSON.stringify({ unitIndex: 0 }),
+				}));
+				return sseToolCalls(directCalls);
+			}
+			if (mixedFetch === 3) {
+				return sseToolCalls([
+					{ id: "call_mixed_cm2", name: "codemode", argumentsJSON: JSON.stringify({ code: round3NestedScript }) },
+				]);
+			}
+			const parsed = JSON.parse(String(init?.body ?? "{}"));
+			round3ToolMessage = parsed.messages
+				.filter((m) => m.role === "tool")
+				.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+				.join("\n");
+			return sseText("Shared turn budget enforced across invalid nested + direct + nested.");
+		},
+	});
+
+	try {
+		await mixedRuntime.openReadOnly();
+		const session = await mixedRuntime.createSession({
+			bookKey: "pdf:mixed",
+			importId: "imp-1",
+			title: "Mixed Shared Budget",
+			spoilerGuardEnabled: true,
+			presetId: "qa_tutor",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		const turn = await mixedRuntime.sendTurn({
+			sessionId: session.id,
+			turnId: "turn-mixed",
+			requestId: "req-mixed",
+			capabilityToken: "cap-mixed",
+			text: "Run mixed direct and nested tool rounds",
+			bookKey: "pdf:mixed",
+			importId: "imp-1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 0,
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(turn.status, "done");
+		assert.equal(mixedNativeCalls, 12, "Only the 12 direct reads should reach native bridge; round 3 must admit 0 calls");
+		assert.ok(
+			round3ToolMessage.includes("nested tool call limit reached (24)"),
+			`Expected round 3 codemode to hit shared 24-call cap immediately; got: ${round3ToolMessage}`,
+		);
+
+		const probe = new DatabaseSync(mixedDbPath, { readOnly: true });
+		const allTasks = probe.prepare("SELECT id, kind, record FROM tasks WHERE conversation_id = ?").all(session.id);
+		probe.close();
+		const nestedBookTasks = allTasks.filter((row) => {
+			try {
+				const rec = JSON.parse(String(row.record));
+				return rec?.input?.kind === "nested" && rec?.input?.call?.name === "book_read";
+			} catch {
+				return false;
+			}
+		});
+		assert.equal(
+			nestedBookTasks.length,
+			12,
+			`Only the 12 round-1 nested admissions should exist in SQLite; round 3 must admit 0 extra child tasks (got ${nestedBookTasks.length})`,
+		);
+	} finally {
+		await mixedRuntime.closeHarness();
+		restoreMixedBridge();
+	}
 });
 
 test("abrupt crash mid-codemode (committed journal + pending child tool) replays ZERO VM/tool/provider calls on reopen (Fresh Send AND Retry) and purges cleanly", async () => {
