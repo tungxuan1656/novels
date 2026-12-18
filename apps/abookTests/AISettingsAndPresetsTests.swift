@@ -40,9 +40,28 @@ final class AISettingsAndPresetsTests: XCTestCase {
         XCTAssertNil(try keyStore.readKey(forProvider: "openai"))
     }
 
-    func testProviderURLValidationCRUDAndPresetPerItemReset() {
+    func testProviderURLValidationCRUDAndPresetPerItemReset() throws {
+        XCTAssertEqual(AIProviderPreset.all.map(\.id), ["openai", "custom"])
         let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore)
-        let added = vm.addProvider(from: AIProviderPreset.all[2]) // Ollama
+        XCTAssertEqual(vm.providers.first?.models, [])
+        XCTAssertNil(vm.selectedProviderId)
+
+        // Multiple OpenAI providers with custom names and distinct Keychain keys
+        let secondOpenAI = vm.addProvider(from: .openAI)
+        XCTAssertEqual(secondOpenAI.name, "OpenAI 2")
+        XCTAssertEqual(secondOpenAI.models, [])
+        vm.draftName = "OpenAI Công việc"
+        vm.draftAPIKey = "sk-work-account-key"
+        vm.toggleProviderExpanded(id: secondOpenAI.id)
+        XCTAssertNil(vm.selectedProviderId)
+        XCTAssertEqual(settingsStore.provider(withId: secondOpenAI.id)?.name, "OpenAI Công việc")
+        XCTAssertEqual(try keyStore.readKey(forProvider: secondOpenAI.id), "sk-work-account-key")
+
+        let added = vm.addProvider(from: .custom)
+        XCTAssertEqual(added.name, "Custom")
+        vm.draftName = "Ollama Mac"
+        vm.commitSelectedProviderName()
+        XCTAssertEqual(settingsStore.provider(withId: added.id)?.name, "Ollama Mac")
 
         // Reject invalid scheme, userinfo, query, and fragment
         for bad in [
@@ -56,16 +75,18 @@ final class AISettingsAndPresetsTests: XCTestCase {
             XCTAssertNotNil(vm.errorMessage)
         }
 
-        // Valid URL + manual model + delete provider
+        // Valid URL + manual model + cascading active provider/model + delete provider
         vm.draftBaseURL = "http://127.0.0.1:11434/v1"
         XCTAssertTrue(vm.commitSelectedProviderEdits())
         vm.draftManualModelId = "qwen3:8b"
         XCTAssertTrue(vm.addManualModelToSelectedProvider())
+        XCTAssertEqual(vm.activeProviderId, added.id)
         XCTAssertEqual(vm.activeModel, ActiveModelSelection(providerId: added.id, modelId: "qwen3:8b"))
 
         vm.deleteProvider(id: added.id)
         XCTAssertNil(settingsStore.provider(withId: added.id))
         XCTAssertNil(vm.activeModel)
+        XCTAssertEqual(vm.activeProviderId, "openai")
 
         // 3 fixed presets edit + independent per-preset reset
         vm.updatePrompt("Custom QA prompt", for: .qaTutor)

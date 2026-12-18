@@ -147,6 +147,11 @@ final class AIStudyRegressionTests: XCTestCase {
         suiteName = "ai-regress-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         settingsStore = SettingsStore(userDefaults: defaults)
+        if var openAI = settingsStore.aiProviders.first {
+            openAI.models = [AIModelConfig(id: "gpt-4.1-mini", name: "GPT-4.1 mini")]
+            settingsStore.aiProviders = [openAI]
+            settingsStore.save()
+        }
         keyStore = InMemoryAPIKeyStore()
         controller = ControllableStudyController()
     }

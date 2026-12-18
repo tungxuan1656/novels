@@ -120,21 +120,29 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
 
     func testSettingsViewModelPresetsFetchAndThinkingLevel() async throws {
         let probe = StubProbeService()
-        probe.modelsToReturn = ["deepseek-chat", "deepseek-reasoner"]
+        probe.modelsToReturn = ["gpt-4.1-mini", "o4-mini"]
         let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
 
         vm.setThinkingLevel(.high)
         XCTAssertEqual(SettingsStore(userDefaults: defaults).aiThinkingLevel, .high)
 
-        let added = vm.addProvider(from: AIProviderPreset.all[1]) // DeepSeek
-        XCTAssertEqual(vm.finalRequestURLPreview, "https://api.deepseek.com/v1/chat/completions")
+        let added = vm.addProvider(from: .custom)
+        vm.draftBaseURL = "https://api.example.com"
+        XCTAssertTrue(vm.commitSelectedProviderEdits())
+        XCTAssertEqual(vm.finalRequestURLPreview, "https://api.example.com/v1/chat/completions")
 
-        vm.draftManualModelId = "custom-r1"
-        XCTAssertTrue(vm.addManualModelToSelectedProvider())
         await vm.fetchModelsForSelectedProvider()
         let updated = try XCTUnwrap(vm.selectedProvider)
-        XCTAssertTrue(updated.models.contains { $0.id == "custom-r1" })
-        XCTAssertTrue(updated.models.contains { $0.id == "deepseek-reasoner" })
+        XCTAssertEqual(updated.models.map(\.id), ["gpt-4.1-mini", "o4-mini"])
+        XCTAssertEqual(vm.activeProviderId, added.id)
+        XCTAssertEqual(vm.activeModel, ActiveModelSelection(providerId: added.id, modelId: "gpt-4.1-mini"))
+
+        // Switching active provider to one with no models keeps activeProviderId and clears activeModel
+        vm.selectActiveProvider(id: "openai")
+        XCTAssertEqual(vm.activeProviderId, "openai")
+        XCTAssertNil(vm.activeModel)
+        vm.selectActiveProvider(id: added.id)
+        XCTAssertEqual(vm.activeModel, ActiveModelSelection(providerId: added.id, modelId: "gpt-4.1-mini"))
 
         await vm.testConnectionForSelectedProvider()
         XCTAssertNotNil(vm.probeStatusMessage)

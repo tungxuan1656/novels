@@ -142,20 +142,10 @@ nonisolated struct AIProviderConfig: Codable, Equatable, Hashable, Sendable, Ide
         AIProviderConfig(
             id: "openai",
             name: "OpenAI",
-            baseUrl: "https://api.openai.com/v1",
+            baseUrl: "https://api.openai.com",
             protocolType: .openAICompletions,
-            models: [
-                AIModelConfig(id: "gpt-4.1-mini", name: "GPT-4.1 mini", contextWindow: 1_047_576, maxTokens: 16384),
-                AIModelConfig(id: "gpt-4.1", name: "GPT-4.1", contextWindow: 1_047_576, maxTokens: 16384),
-                AIModelConfig(
-                    id: "o4-mini",
-                    name: "o4-mini",
-                    contextWindow: 200_000,
-                    maxTokens: 16384,
-                    reasoning: true
-                ),
-            ],
-            isBuiltIn: true,
+            models: [],
+            isBuiltIn: false,
             requiresAPIKey: true,
             authHeaderStyle: .bearer,
             useExactRequestURL: false

@@ -23,7 +23,7 @@ struct AIStudyPanelView: View {
         .sheet(isPresented: $viewModel.showSettingsSheet) {
             viewModel.refreshConfigurationState()
         } content: {
-            AISettingsView(settingsStore: settingsStore)
+            AIConfigurationSheetView(settingsStore: settingsStore)
         }
         .alert(
             String(localized: "ai.consent.title", defaultValue: "Gửi nội dung sách tới nhà cung cấp AI?"),
