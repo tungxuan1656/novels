@@ -112,7 +112,10 @@ final class AISettingsViewModel {
         activeModel = settingsStore.aiActiveModel
         thinkingLevel = settingsStore.aiThinkingLevel
         builtInKeyStatus = Dictionary(
-            uniqueKeysWithValues: providers.map { ($0.id, hasStoredKey(forProviderId: $0.id)) }
+            uniqueKeysWithValues: providers.map {
+                let isKeyless = !$0.requiresAPIKey && $0.authHeaderStyle == .none
+                return ($0.id, isKeyless ? false : hasStoredKey(forProviderId: $0.id))
+            }
         )
         promptTexts = Dictionary(
             uniqueKeysWithValues: StudyPromptPresetID.allCases.map { ($0, settingsStore.promptText(for: $0)) }
@@ -214,7 +217,7 @@ final class AISettingsViewModel {
         }
         let oldOrigin = AIProviderURLResolver.canonicalOrigin(for: live.baseUrl)
         let newOrigin = AIProviderURLResolver.canonicalOrigin(for: preset.baseUrl)
-        let originChanged = oldOrigin != nil && newOrigin != oldOrigin
+        let originChanged = newOrigin != oldOrigin
         let hadKeyBefore = builtInKeyStatus[id] == true || hasStoredKey(forProviderId: id)
         if originChanged {
             do {
@@ -351,7 +354,7 @@ extension AISettingsViewModel {
         if draftBaseURL != baseline.baseUrl {
             patch.baseUrl = trimmedURL
             let oldOrigin = AIProviderURLResolver.canonicalOrigin(for: live.baseUrl)
-            originChanged = oldOrigin != nil && AIProviderURLResolver.canonicalOrigin(for: trimmedURL) != oldOrigin
+            originChanged = AIProviderURLResolver.canonicalOrigin(for: trimmedURL) != oldOrigin
         }
         if draftUseExactRequestURL != baseline.useExactRequestURL {
             patch.useExactRequestURL = draftUseExactRequestURL
@@ -402,6 +405,14 @@ extension AISettingsViewModel {
         }
         if trimmedDraft.isEmpty {
             return clearAPIKey(forProviderId: id)
+        }
+        do {
+            _ = try AIProviderURLResolver.resolve(baseUrl: live.baseUrl, useExactRequestURL: live.useExactRequestURL)
+        } catch {
+            if !silently {
+                errorMessage = error.localizedDescription
+            }
+            return false
         }
         return saveAPIKey(trimmedDraft, forProviderId: id)
     }

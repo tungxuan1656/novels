@@ -215,6 +215,9 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
 actor GatedProbeService: AIProviderProbing {
     var modelsToReturn: [String] = []
     var fetchCalls = 0
+    var testCalls = 0
+    var lastFetchAPIKey: String?
+    var lastTestAPIKey: String?
     private var continuation: CheckedContinuation<[String], any Error>?
     private var waitingReady: CheckedContinuation<Void, Never>?
     private var didStart = false
@@ -248,6 +251,7 @@ actor GatedProbeService: AIProviderProbing {
 
     func fetchModels(baseUrl: String, useExactRequestURL: Bool, apiKey: String?) async throws -> [String] {
         fetchCalls += 1
+        lastFetchAPIKey = apiKey
         if didReleaseEarly {
             didReleaseEarly = false
             didStart = true
@@ -269,7 +273,9 @@ actor GatedProbeService: AIProviderProbing {
         apiKey: String?,
         modelId: String?
     ) async throws -> AIProviderTestResult {
-        AIProviderTestResult(modelId: modelId ?? "stub", latencyMs: 10, statusCode: 200)
+        testCalls += 1
+        lastTestAPIKey = apiKey
+        return AIProviderTestResult(modelId: modelId ?? "stub", latencyMs: 10, statusCode: 200)
     }
 }
 
@@ -280,6 +286,7 @@ final class FaultingAPIKeyStore: APIKeyStore, @unchecked Sendable {
     var failSave = false
     var failDelete = false
     var readCalls = 0
+    var readCallsByProvider: [String: Int] = [:]
     var deleteCalls = 0
 
     func rawValue(forProvider id: String) -> String? {
@@ -292,6 +299,7 @@ final class FaultingAPIKeyStore: APIKeyStore, @unchecked Sendable {
 
     func readKey(forProvider providerId: String) throws -> String? {
         readCalls += 1
+        readCallsByProvider[providerId, default: 0] += 1
         if failRead {
             throw Fault.denied
         }

@@ -30,22 +30,10 @@ final class EPUBSecurityValidationTests: XCTestCase {
             ResolvedEPUBReference(path: "OEBPS/Styles/main.css", fragment: "h1")
         )
 
-        // Prepared chapter HTML strips network/base/refresh tags, and CSP + WebKit offline rules lock down network
-        let rawHTML = """
-        <html><head>
-        <base href="https://evil.example/">
-        <meta http-equiv="refresh" content="0;url=https://evil.example/">
-        <link rel="preconnect" href="https://evil.example/">
-        </head><body><p>Hello</p></body></html>
-        """
-        let preparedData = EPUBHTMLPreparer.prepareChapterHTML(Data(rawHTML.utf8), css: "body { color: #111; }")
-        let prepared = try XCTUnwrap(String(bytes: preparedData, encoding: .utf8))
-        XCTAssertFalse(prepared.contains("<base"))
-        XCTAssertFalse(prepared.contains("http-equiv=\"refresh\""))
-        XCTAssertFalse(prepared.contains("preconnect"))
-        XCTAssertFalse(prepared.contains("<script"))
-
-        let csp = EPUBThemeCSS.contentSecurityPolicy
+        // Response-level check: EPUBSchemeHandler serves stripped chapter HTML with offline CSP header
+        let (response, responseData) = try loadCSPTestChapterResponse()
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        let csp = try XCTUnwrap(httpResponse.value(forHTTPHeaderField: "Content-Security-Policy"))
         for directive in [
             "default-src 'none'",
             "script-src 'none'",
@@ -55,6 +43,11 @@ final class EPUBSecurityValidationTests: XCTestCase {
         ] {
             XCTAssertTrue(csp.contains(directive), "Missing CSP directive: \(directive)")
         }
+        let prepared = try XCTUnwrap(String(bytes: responseData, encoding: .utf8))
+        XCTAssertFalse(prepared.contains("<base"))
+        XCTAssertFalse(prepared.contains("http-equiv=\"refresh\""))
+        XCTAssertFalse(prepared.contains("preconnect"))
+        XCTAssertFalse(prepared.contains("<script"))
 
         let ruleId = "test-\(UUID().uuidString)"
         let ruleList = try await WKContentRuleListStore.default().compileContentRuleList(
@@ -63,6 +56,44 @@ final class EPUBSecurityValidationTests: XCTestCase {
         )
         XCTAssertNotNil(ruleList)
         try? await WKContentRuleListStore.default().removeContentRuleList(forIdentifier: ruleId)
+    }
+
+    private func loadCSPTestChapterResponse() throws -> (URLResponse, Data) {
+        let chapterHTML = """
+        <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ch1</title>
+        <base href="https://evil.example/"/>
+        <meta http-equiv="refresh" content="0;url=https://evil.example/"/>
+        <link rel="preconnect" href="https://evil.example/"/>
+        </head><body><p>Hello</p></body></html>
+        """
+        let epubURL = tempDir.appendingPathComponent("csp-check.epub")
+        try EPUBTestZIPBuilder.writeZIP(entries: [
+            .init(name: "mimetype", data: Data("application/epub+zip".utf8)),
+            .init(name: "META-INF/container.xml", data: Data("""
+            <?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>
+            """.utf8)),
+            .init(name: "OEBPS/content.opf", data: Data("""
+            <?xml version="1.0"?><package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>CSP</dc:title></metadata>
+            <manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="c1"/></spine></package>
+            """.utf8)),
+            .init(name: "OEBPS/ch1.xhtml", data: Data(chapterHTML.utf8)),
+        ], to: epubURL)
+        let archive = try EPUBArchive(url: epubURL)
+        let book = try EPUBParser.parse(archive: archive, fallbackTitle: "CSP")
+        let encodedPath = EPUBPathResolver.encodeArchivePathForScheme("OEBPS/ch1.xhtml")
+        let chapterURL = try XCTUnwrap(URL(string: "\(EPUBSchemeHandler.scheme)://book/\(encodedPath)"))
+        return try EPUBSchemeHandler.loadResource(
+            url: chapterURL,
+            book: book,
+            archive: archive,
+            spineMediaTypesByPath: ["OEBPS/ch1.xhtml": "application/xhtml+xml"],
+            css: "body { color: #111; }",
+            fontBundle: .main
+        ).get()
     }
 
     func testArchiveRejectsHygieneTraversalDeflateOversizeAndSpoofedHeaderSize() throws {

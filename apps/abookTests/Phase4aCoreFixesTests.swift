@@ -294,17 +294,62 @@ extension Phase4aCoreFixesTests {
         await vm.fetchModelsForSelectedProvider()
         let callsAfterSaveFault = await probe.fetchCalls
         XCTAssertEqual(callsAfterSaveFault, 0)
+    }
 
-        // 4) Keyless provider skips Keychain reads during probes
-        faultStore.failSave = false
+    func testUnconfiguredCustomRejectsEarlyKeyAndValidKeylessProbesSucceedWithoutKeychain() async {
+        let faultStore = FaultingAPIKeyStore()
+        let probe = GatedProbeService()
+        await probe.configure(models: ["llama3"])
+        let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: faultStore, probeService: probe)
+
+        // 1) Unconfigured Custom (https://) rejects saving an API key before a valid URL is configured
+        let custom = vm.addProvider(from: .custom)
+        vm.draftAPIKey = "sk-early-custom"
+        XCTAssertFalse(vm.commitDraftAPIKey(forProviderId: custom.id))
+        XCTAssertFalse(vm.saveAPIKey("sk-early-custom", forProviderId: custom.id))
+        XCTAssertNil(faultStore.rawValue(forProvider: custom.id))
+
+        // 2) Legacy stored key on nil origin is cleared on nil -> valid origin (both edit & applyPreset)
+        vm.draftAPIKey = ""
+        faultStore.seed("sk-legacy-nil", forProvider: custom.id)
         faultStore.failRead = true
-        let local = vm.addProvider(from: .custom)
-        vm.selectProvider(id: local.id)
-        let readsBefore = faultStore.readCalls
+        faultStore.failDelete = true
+        vm.applyPreset(.openAI)
+        XCTAssertEqual(settingsStore.provider(withId: custom.id)?.baseUrl, "https://")
+        XCTAssertEqual(faultStore.rawValue(forProvider: custom.id), "sk-legacy-nil")
+        faultStore.failDelete = false
+        vm.draftBaseURL = "http://127.0.0.1:11434"
+        XCTAssertTrue(vm.commitSelectedProviderEdits())
+        XCTAssertNil(faultStore.rawValue(forProvider: custom.id))
+
+        // 3) Valid keyless endpoint runs both probes with nil key, accepts results, and makes 0 Keychain reads
+        let readsBefore = faultStore.readCallsByProvider[custom.id, default: 0]
         await probe.releaseFetch()
         await vm.fetchModelsForSelectedProvider()
         await vm.testConnectionForSelectedProvider()
-        XCTAssertEqual(faultStore.readCalls, readsBefore)
+        let fetchCount = await probe.fetchCalls
+        let testCount = await probe.testCalls
+        let fetchKey = await probe.lastFetchAPIKey
+        let testKey = await probe.lastTestAPIKey
+        XCTAssertEqual(fetchCount, 1)
+        XCTAssertEqual(testCount, 1)
+        XCTAssertNil(fetchKey)
+        XCTAssertNil(testKey)
+        XCTAssertEqual(settingsStore.provider(withId: custom.id)?.models.map(\.id), ["llama3"])
+        XCTAssertNotNil(vm.probeStatusMessage)
+        XCTAssertEqual(faultStore.readCallsByProvider[custom.id, default: 0], readsBefore)
+
+        // 4) Authenticated provider with Keychain read error invokes neither probe
+        vm.selectProvider(id: "openai")
+        await probe.configure(models: ["m"], resetGate: true)
+        await probe.releaseFetch()
+        await vm.fetchModelsForSelectedProvider()
+        await vm.testConnectionForSelectedProvider()
+        let authFetchCount = await probe.fetchCalls
+        let authTestCount = await probe.testCalls
+        XCTAssertEqual(authFetchCount, 1)
+        XCTAssertEqual(authTestCount, 1)
+        XCTAssertNotNil(vm.probeErrorMessage)
     }
 
     func testViewModelAdmissionRejectsLoweredSpoilerCeilingAndChangedDestination() async throws {

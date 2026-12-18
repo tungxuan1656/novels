@@ -130,7 +130,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     // swiftlint:disable:next function_parameter_count
-    private nonisolated static func loadResource(
+    nonisolated static func loadResource(
         url: URL,
         book: EPUBBook,
         archive: EPUBArchive,

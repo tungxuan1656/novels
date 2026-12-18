@@ -4,7 +4,13 @@ extension AISettingsViewModel {
     @discardableResult
     func saveAPIKey(_ rawKey: String, forProviderId providerId: String) -> Bool {
         errorMessage = nil
-        guard settingsStore.provider(withId: providerId) != nil else { return false }
+        guard let live = settingsStore.provider(withId: providerId) else { return false }
+        do {
+            _ = try AIProviderURLResolver.resolve(baseUrl: live.baseUrl, useExactRequestURL: live.useExactRequestURL)
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
         let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             errorMessage = String(localized: "settings.ai.emptyKey", defaultValue: "Vui lòng nhập API key hợp lệ.")
@@ -160,8 +166,11 @@ extension AISettingsViewModel {
 
     private func currentProbeKeySignature(forProviderId id: String) -> String? {
         guard let live = settingsStore.provider(withId: id) else { return nil }
-        guard let key = try? resolveProbeKey(for: live) else { return nil }
-        return key ?? ""
+        do {
+            return try resolveProbeKey(for: live) ?? ""
+        } catch {
+            return nil
+        }
     }
 
     func fetchModelsForSelectedProvider() async {
@@ -335,7 +344,9 @@ extension AISettingsViewModel {
             draftRequiresAPIKey = live.requiresAPIKey
             baseline.requiresAPIKey = live.requiresAPIKey
         }
-        let liveKey = (try? keyStore.readKey(forProvider: live.id)) ?? ""
+        let liveKey = (!live.requiresAPIKey && live.authHeaderStyle == .none)
+            ? ""
+            : ((try? keyStore.readKey(forProvider: live.id)) ?? "")
         if draftAPIKey == baseline.apiKey {
             draftAPIKey = liveKey
             baseline.apiKey = liveKey
@@ -402,7 +413,9 @@ extension AISettingsViewModel {
             clearDrafts()
             return
         }
-        let storedKey = (try? keyStore.readKey(forProvider: id)) ?? ""
+        let storedKey = (!provider.requiresAPIKey && provider.authHeaderStyle == .none)
+            ? ""
+            : ((try? keyStore.readKey(forProvider: id)) ?? "")
         draftName = provider.name
         draftBaseURL = provider.baseUrl
         draftUseExactRequestURL = provider.useExactRequestURL
