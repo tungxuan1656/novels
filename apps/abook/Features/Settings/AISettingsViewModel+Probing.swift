@@ -128,26 +128,31 @@ extension AISettingsViewModel {
         settingsStore.notifySettingsDidChange()
     }
 
-    func fetchModelsForSelectedProvider() async {
-        guard let id = selectedProviderId, !isFetchingModels else { return }
-        guard commitSelectedProviderEdits() else { return }
-        guard commitDraftAPIKey(forProviderId: id) else { return }
-        guard let live = settingsStore.provider(withId: id) else { return }
+    private func prepareSelectedProviderForProbe() -> AIProviderConfig? {
+        guard let id = selectedProviderId,
+              commitSelectedProviderEdits(),
+              commitDraftAPIKey(forProviderId: id),
+              let live = settingsStore.provider(withId: id)
+        else { return nil }
         do {
-            _ = try AIProviderURLResolver.resolve(
-                baseUrl: live.baseUrl,
-                useExactRequestURL: live.useExactRequestURL
-            )
+            _ = try AIProviderURLResolver.resolve(baseUrl: live.baseUrl, useExactRequestURL: live.useExactRequestURL)
+            return live
         } catch {
             errorMessage = error.localizedDescription
-            return
+            return nil
         }
+    }
+
+    func fetchModelsForSelectedProvider() async {
+        guard !isFetchingModels, let live = prepareSelectedProviderForProbe() else { return }
+        let id = live.id
 
         fetchGeneration += 1
         let gen = fetchGeneration
         let probedBaseURL = live.baseUrl
         let probedExact = live.useExactRequestURL
         let probedKey = try? keyStore.readKey(forProvider: id)
+        let probedKeyNormalized = (probedKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         isFetchingModels = true
         probeErrorMessage = nil
         probeStatusMessage = nil
@@ -163,12 +168,14 @@ extension AISettingsViewModel {
                 useExactRequestURL: probedExact,
                 apiKey: probedKey
             )
-            guard settingsStore.mergeFetchedModels(
-                forProviderId: id,
-                modelIds: fetched,
-                expectedBaseUrl: probedBaseURL,
-                expectedUseExactRequestURL: probedExact
-            ) != nil else { return }
+            guard currentNormalizedKey(forProviderId: id) == probedKeyNormalized,
+                  settingsStore.mergeFetchedModels(
+                      forProviderId: id,
+                      modelIds: fetched,
+                      expectedBaseUrl: probedBaseURL,
+                      expectedUseExactRequestURL: probedExact
+                  ) != nil
+            else { return }
             syncCoordinatorProviders()
             ensureDefaultActiveModelIfUnset(forProviderId: id)
             if fetchGeneration == gen, selectedProviderId == id {
@@ -179,13 +186,32 @@ extension AISettingsViewModel {
             }
         } catch {
             if fetchGeneration == gen,
-               selectedProviderId == id,
-               selectedProvider?.baseUrl == probedBaseURL,
-               selectedProvider?.useExactRequestURL == probedExact
+               probeMatchesSelectedProvider(
+                   id: id,
+                   baseUrl: probedBaseURL,
+                   useExact: probedExact,
+                   normalizedKey: probedKeyNormalized
+               )
             { // swiftlint:disable:this opening_brace
                 probeErrorMessage = error.localizedDescription
             }
         }
+    }
+
+    private func currentNormalizedKey(forProviderId id: String) -> String {
+        ((try? keyStore.readKey(forProvider: id)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func probeMatchesSelectedProvider(
+        id: String,
+        baseUrl: String,
+        useExact: Bool,
+        normalizedKey: String
+    ) -> Bool {
+        selectedProviderId == id
+            && selectedProvider?.baseUrl == baseUrl
+            && selectedProvider?.useExactRequestURL == useExact
+            && currentNormalizedKey(forProviderId: id) == normalizedKey
     }
 
     func testConnectionForSelectedProvider() async {
@@ -208,6 +234,7 @@ extension AISettingsViewModel {
         let probedBaseURL = live.baseUrl
         let probedExact = live.useExactRequestURL
         let probedKey = try? keyStore.readKey(forProvider: id)
+        let probedKeyNormalized = (probedKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let modelId = selectedTestModelId ?? (probedExact ? live.models.first?.id : nil)
         isTestingConnection = true
         probeErrorMessage = nil
@@ -225,10 +252,13 @@ extension AISettingsViewModel {
                 apiKey: probedKey,
                 modelId: modelId
             )
+            let currentKeyNormalized = ((try? keyStore.readKey(forProvider: id)) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             if testGeneration == gen,
                selectedProviderId == id,
                selectedProvider?.baseUrl == probedBaseURL,
-               selectedProvider?.useExactRequestURL == probedExact
+               selectedProvider?.useExactRequestURL == probedExact,
+               currentKeyNormalized == probedKeyNormalized
             { // swiftlint:disable:this opening_brace
                 probeStatusMessage = String(
                     localized: "settings.ai.testConnectionSuccess",
@@ -236,14 +266,37 @@ extension AISettingsViewModel {
                 )
             }
         } catch {
+            let currentKeyNormalized = ((try? keyStore.readKey(forProvider: id)) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             if testGeneration == gen,
                selectedProviderId == id,
                selectedProvider?.baseUrl == probedBaseURL,
-               selectedProvider?.useExactRequestURL == probedExact
+               selectedProvider?.useExactRequestURL == probedExact,
+               currentKeyNormalized == probedKeyNormalized
             { // swiftlint:disable:this opening_brace
                 probeErrorMessage = error.localizedDescription
             }
         }
+    }
+
+    func clearStoredKeyForOriginChange(
+        providerId id: String,
+        effectiveRequiresKey: Bool,
+        patch: inout AIProviderFieldPatch,
+        baseline: inout ProviderDraftBaseline
+    ) -> Bool {
+        let hadKey = hasStoredKey(forProviderId: id)
+        if hadKey {
+            try? keyStore.deleteKey(forProvider: id)
+            builtInKeyStatus[id] = false
+        }
+        if draftAPIKey == baseline.apiKey {
+            draftAPIKey = ""
+        }
+        baseline.apiKey = ""
+        let authStyle: AIAuthHeaderStyle = effectiveRequiresKey ? .bearer : .none
+        patch.authHeaderStyle = authStyle
+        return hadKey
     }
 
     func syncCleanDraftFields(from live: AIProviderConfig, baseline: inout ProviderDraftBaseline) {

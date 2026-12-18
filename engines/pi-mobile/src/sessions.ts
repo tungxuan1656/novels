@@ -164,7 +164,7 @@ export type TranscriptItem =
 
 export type PendingPurgeRecord = {
 	sessionId: number;
-	bookKey: string;
+	bookKey?: string;
 };
 
 export const StudySessionsDoc = defineDoc<{ sessions: RawStudySessionMeta[]; pendingPurges?: PendingPurgeRecord[] }>({
@@ -699,9 +699,8 @@ export class StudyEngineRuntime {
 				const alreadyPending = pending.some((p) => p.sessionId === sessionId);
 				if (existing) {
 					doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
-					const normalized = normalizeSessionMeta(existing);
 					if (!alreadyPending) {
-						pending.push({ sessionId: normalized.id, bookKey: normalized.bookKey });
+						pending.push({ sessionId: existing.id });
 					}
 					doc.pendingPurges = pending;
 					targetIds.add(sessionId);
@@ -886,7 +885,7 @@ export class StudyEngineRuntime {
 				if (paramBookKey !== primaryAttachment.bookKey || paramImportId !== primaryAttachment.importId) {
 					throw new Error("Session is read-only because the book revision changed");
 				}
-				if (paramAlias.length > 0 && paramAlias !== primaryAttachment.alias) {
+				if (paramAlias !== primaryAttachment.alias) {
 					throw new Error("Session attachment alias mismatch; reload and retry");
 				}
 			}

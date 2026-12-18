@@ -207,10 +207,39 @@ final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
         }
         guard let choices = json["choices"] as? [[String: Any]],
               let firstChoice = choices.first,
-              firstChoice["message"] is [String: Any]
+              let message = firstChoice["message"] as? [String: Any],
+              Self.isValidAssistantMessage(message)
         else {
             throw AIProviderProbeError.invalidCompletionResponse
         }
+    }
+
+    private static func isValidAssistantMessage(_ message: [String: Any]) -> Bool {
+        guard let role = (message["role"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              role == "assistant"
+        else {
+            return false
+        }
+        let payloadKeys = ["content", "reasoning_content", "reasoning", "tool_calls", "refusal"]
+        guard payloadKeys.contains(where: { message[$0] != nil }) else {
+            return false
+        }
+        if let content = message["content"], !(content is NSNull) {
+            guard content is String || content is [[String: Any]] else {
+                return false
+            }
+        }
+        if let toolCalls = message["tool_calls"], !(toolCalls is NSNull) {
+            guard toolCalls is [Any] else {
+                return false
+            }
+        }
+        if let refusal = message["refusal"], !(refusal is NSNull) {
+            guard refusal is String else {
+                return false
+            }
+        }
+        return true
     }
 
     private func parseModelIDs(from data: Data) -> [String] {

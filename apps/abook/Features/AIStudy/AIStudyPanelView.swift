@@ -46,7 +46,14 @@ struct AIStudyPanelView: View {
             )
         ) {
             Button(attachmentMutationConfirmLabel) {
-                Task { await viewModel.confirmPendingAttachmentMutation() }
+                let capturedMutation = viewModel.pendingAttachmentMutation
+                let capturedSession = viewModel.selectedSession
+                Task {
+                    await viewModel.confirmPendingAttachmentMutation(
+                        capturedMutation,
+                        expectedSession: capturedSession
+                    )
+                }
             }
             Button(String(localized: "common.cancel", defaultValue: "Hủy"), role: .cancel) {
                 viewModel.cancelPendingAttachmentMutation()
@@ -251,14 +258,21 @@ private extension AIStudyPanelView {
                 Image(systemName: "lock.doc")
                     .foregroundStyle(.secondary)
                 Text(
-                    String(
-                        localized: "ai.readOnly.banner",
-                        defaultValue: "Phiên thuộc bản sách cũ (chỉ xem)."
-                    )
+                    !viewModel.isStandaloneMode && viewModel.isBookRevisionStale
+                        ? String(
+                            localized: "ai.readOnly.staleReaderBanner",
+                            defaultValue: """
+                            Sách đã cập nhật bản mới — mở lại sách từ Thư viện hoặc tiếp tục ở tab Hội thoại.
+                            """
+                        )
+                        : String(
+                            localized: "ai.readOnly.banner",
+                            defaultValue: "Phiên thuộc bản sách cũ (chỉ xem)."
+                        )
                 )
                 .font(.caption)
                 Spacer()
-                if case .staleRevision = viewModel.activeAttachmentStatus {
+                if viewModel.canUpgradeStaleAttachmentInPlace {
                     Button(String(localized: "ai.attachment.upgrade", defaultValue: "Cập nhật bản mới")) {
                         viewModel.requestUpgradeAttachment()
                     }

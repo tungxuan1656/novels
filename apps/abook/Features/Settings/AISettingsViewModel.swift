@@ -212,7 +212,16 @@ final class AISettingsViewModel {
                 || (currentName.hasPrefix("\(presetItem.name) ")
                     && Int(currentName.dropFirst(presetItem.name.count + 1)) != nil)
         }
-        let authStyle: AIAuthHeaderStyle = (preset.requiresAPIKey || hasStoredKey(forProviderId: id)) ? .bearer : .none
+        let oldOrigin = AIProviderURLResolver.canonicalOrigin(for: live.baseUrl)
+        let newOrigin = AIProviderURLResolver.canonicalOrigin(for: preset.baseUrl)
+        let originChanged = oldOrigin != nil && newOrigin != oldOrigin
+        let hadKeyBefore = hasStoredKey(forProviderId: id)
+        if originChanged, hadKeyBefore {
+            try? keyStore.deleteKey(forProvider: id)
+            builtInKeyStatus[id] = false
+        }
+        let hasKeyNow = !originChanged && hadKeyBefore
+        let authStyle: AIAuthHeaderStyle = (preset.requiresAPIKey || hasKeyNow) ? .bearer : .none
         var patch = AIProviderFieldPatch(
             baseUrl: preset.baseUrl,
             useExactRequestURL: false,
@@ -223,10 +232,18 @@ final class AISettingsViewModel {
             patch.name = nextUniqueName(base: preset.name, excludingId: id)
         }
         guard settingsStore.patchProvider(id: id, patch: patch) != nil else { return }
+        if originChanged, hadKeyBefore {
+            statusMessage = String(
+                localized: "settings.ai.keyClearedOriginChange",
+                defaultValue: "Đã xóa API key cũ vì đổi máy chủ. Vui lòng nhập lại API key cho máy chủ mới."
+            )
+        }
         syncCoordinatorProviders()
         loadDrafts(forProviderId: id)
     }
+}
 
+extension AISettingsViewModel {
     func commitSelectedProviderName() {
         guard let id = selectedProviderId,
               settingsStore.provider(withId: id) != nil,
@@ -248,7 +265,7 @@ final class AISettingsViewModel {
     @discardableResult
     func commitSelectedProviderEdits(silently: Bool = false) -> Bool {
         guard let id = selectedProviderId,
-              settingsStore.provider(withId: id) != nil,
+              let live = settingsStore.provider(withId: id),
               var baseline = draftBaseline,
               baseline.providerId == id
         else { return true }
@@ -263,40 +280,71 @@ final class AISettingsViewModel {
                 patch.name = trimmedName
             }
         }
+        guard let originChanged = applyURLPatchIfDirty(
+            live: live,
+            baseline: baseline,
+            silently: silently,
+            patch: &patch
+        )
+        else { return false }
 
-        let urlDirty = draftBaseURL != baseline.baseUrl || draftUseExactRequestURL != baseline.useExactRequestURL
-        if urlDirty {
-            let trimmedURL = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            do {
-                _ = try AIProviderURLResolver.resolve(baseUrl: trimmedURL, useExactRequestURL: draftUseExactRequestURL)
-            } catch {
-                if !silently {
-                    errorMessage = error.localizedDescription
-                }
-                return false
-            }
-            if draftBaseURL != baseline.baseUrl {
-                patch.baseUrl = trimmedURL
-            }
-            if draftUseExactRequestURL != baseline.useExactRequestURL {
-                patch.useExactRequestURL = draftUseExactRequestURL
-            }
+        var clearedKeyOnOriginChange = false
+        if originChanged {
+            clearedKeyOnOriginChange = clearStoredKeyForOriginChange(
+                providerId: id,
+                effectiveRequiresKey: patch.requiresAPIKey ?? live.requiresAPIKey,
+                patch: &patch,
+                baseline: &baseline
+            )
         }
-
         if draftRequiresAPIKey != baseline.requiresAPIKey {
             patch.requiresAPIKey = draftRequiresAPIKey
-            let authStyle: AIAuthHeaderStyle = (draftRequiresAPIKey || hasStoredKey(forProviderId: id))
-                ? .bearer
-                : .none
+            let hasKey = !originChanged && hasStoredKey(forProviderId: id)
+            let authStyle: AIAuthHeaderStyle = (draftRequiresAPIKey || hasKey) ? .bearer : .none
             patch.authHeaderStyle = authStyle
         }
 
-        guard !patch.isEmpty else { return true }
-        guard let updated = settingsStore.patchProvider(id: id, patch: patch) else { return true }
+        guard !patch.isEmpty, let updated = settingsStore.patchProvider(id: id, patch: patch) else { return true }
         applyCommittedBaseline(updated, patch: patch, baseline: &baseline)
         draftBaseline = baseline
+        if clearedKeyOnOriginChange, !silently {
+            statusMessage = String(
+                localized: "settings.ai.keyClearedOriginChange",
+                defaultValue: "Đã xóa API key cũ vì đổi máy chủ. Vui lòng nhập lại API key cho máy chủ mới."
+            )
+        }
         syncCoordinatorProviders()
         return true
+    }
+
+    private func applyURLPatchIfDirty(
+        live: AIProviderConfig,
+        baseline: ProviderDraftBaseline,
+        silently: Bool,
+        patch: inout AIProviderFieldPatch
+    ) -> Bool? {
+        guard draftBaseURL != baseline.baseUrl || draftUseExactRequestURL != baseline.useExactRequestURL else {
+            return false
+        }
+        let trimmedURL = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            _ = try AIProviderURLResolver.resolve(baseUrl: trimmedURL, useExactRequestURL: draftUseExactRequestURL)
+        } catch {
+            if !silently {
+                errorMessage = error.localizedDescription
+            }
+            return nil
+        }
+        var originChanged = false
+        if draftBaseURL != baseline.baseUrl {
+            patch.baseUrl = trimmedURL
+            let oldOrigin = AIProviderURLResolver.canonicalOrigin(for: live.baseUrl)
+            originChanged = oldOrigin != nil && AIProviderURLResolver.canonicalOrigin(for: trimmedURL) != oldOrigin
+        }
+        if draftUseExactRequestURL != baseline.useExactRequestURL {
+            patch.useExactRequestURL = draftUseExactRequestURL
+        }
+        return originChanged
     }
 
     @discardableResult
@@ -324,7 +372,6 @@ final class AISettingsViewModel {
             loadDrafts(forProviderId: id)
             return false
         }
-
         if trimmedDraft.isEmpty {
             clearAPIKey(forProviderId: id)
         } else {

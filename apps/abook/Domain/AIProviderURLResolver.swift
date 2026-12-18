@@ -99,6 +99,21 @@ nonisolated enum AIProviderURLResolver {
             ?? rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Canonical `scheme://host:port` origin used to detect cross-origin provider repointing.
+    static func canonicalOrigin(for rawURL: String) -> String? {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host?.lowercased(),
+              !host.isEmpty
+        else {
+            return nil
+        }
+        let port = components.port ?? (scheme == "https" ? 443 : 80)
+        return "\(scheme)://\(host):\(port)"
+    }
+
     private static func standardBasePath(_ encodedPath: String) -> String {
         var path = encodedPath
         while path.hasSuffix("/"), path.count > 1 {

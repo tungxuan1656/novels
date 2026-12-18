@@ -205,27 +205,33 @@ final class Phase4aCoreFixesTests: XCTestCase {
         XCTAssertNil(settingsStore.provider(withId: "openai"))
     }
 
-    func testMultiWindowSettingsBlocksStaleKeyBindingAfterSiblingEndpointChange() {
+    func testMultiWindowSettingsBlocksStaleKeyBindingAndClearsKeyOnOriginChange() {
         let winA = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore)
         let winB = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore)
 
         winA.selectProvider(id: "openai")
         winB.selectProvider(id: "openai")
 
-        // User in Window A types a key intended for api.openai.com (not yet committed)
-        winA.draftAPIKey = "sk-openai-only"
-
-        // Sibling Window B repoints the same provider to another origin
+        // Saved key on origin A is cleared when Window B repoints to origin B
+        winA.saveAPIKey("sk-origin-A", forProviderId: "openai")
+        XCTAssertEqual(try? keyStore.readKey(forProvider: "openai"), "sk-origin-A")
         winB.draftBaseURL = "https://other.example.com"
         XCTAssertTrue(winB.commitSelectedProviderEdits())
+        XCTAssertNil(try? keyStore.readKey(forProvider: "openai"))
+        XCTAssertEqual(winA.draftAPIKey, "")
 
-        // Window A attempts to commit its pending key: must be refused so key never binds to the new origin
+        // User in Window A types a key for other.example.com; Window B repoints to third.example.com
+        winA.draftAPIKey = "sk-other-only"
+        winB.draftBaseURL = "https://third.example.com"
+        XCTAssertTrue(winB.commitSelectedProviderEdits())
+
+        // Window A attempts to commit its pending key: refused so key never binds to third.example.com
         XCTAssertFalse(winA.commitDraftAPIKey(forProviderId: "openai"))
         XCTAssertNil(try? keyStore.readKey(forProvider: "openai"))
         XCTAssertNotNil(winA.errorMessage)
     }
 
-    func testMultiWindowStaleFetchModelsDoesNotMergeAfterEndpointChange() async {
+    func testMultiWindowStaleFetchModelsDoesNotMergeAfterEndpointOrKeyChange() async {
         let probe = GatedProbeService()
         probe.modelsToReturn = ["stale-openai-model"]
         let winA = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
@@ -233,15 +239,14 @@ final class Phase4aCoreFixesTests: XCTestCase {
 
         winA.selectProvider(id: "openai")
         winB.selectProvider(id: "openai")
+        winA.saveAPIKey("sk-key-A", forProviderId: "openai")
 
+        // While Window A's fetch is in flight, Window B replaces the API key (same URL)
         let fetchTask = Task {
             await winA.fetchModelsForSelectedProvider()
         }
         await probe.waitUntilStarted()
-
-        // While Window A's fetch is in flight, Window B changes the endpoint
-        winB.draftBaseURL = "https://new-host.example.com"
-        XCTAssertTrue(winB.commitSelectedProviderEdits())
+        winB.saveAPIKey("sk-key-B", forProviderId: "openai")
 
         probe.releaseFetch()
         await fetchTask.value

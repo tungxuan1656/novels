@@ -1,31 +1,42 @@
 import Foundation
 
 extension AIStudyViewModel {
-    func refreshSessions(selectFirstIfNeeded: Bool) async throws {
+    func refreshSessions(selectFirstIfNeeded: Bool, changedSessionId: Int? = nil) async throws {
         guard !isCreatingSession else { return }
         sessionListGeneration += 1
         let listGen = sessionListGeneration
         let hadSelectedSession = selectedSessionId != nil
+        let previousSelected = selectedSession
         let filterKey: String? = isStandaloneMode ? nil : bookKey
         let loaded = try await coordinator.listSessions(bookKey: filterKey)
         guard sessionListGeneration == listGen, !isCreatingSession else { return }
 
         if isStandaloneMode, let pinnedId = pinnedSessionId {
-            if let pinned = loaded.first(where: { $0.id == pinnedId }) {
-                sessions = [pinned]
-                selectedSessionId = pinned.id
-                refreshAttachmentStatus()
-                await loadTranscript(sessionId: pinned.id)
-            } else {
-                clearLoadedSessionState(resetSpoiler: true)
-            }
+            await applyStandaloneRefresh(
+                loaded: loaded,
+                pinnedId: pinnedId,
+                previousSelected: previousSelected,
+                changedSessionId: changedSessionId
+            )
             return
         }
 
         sessions = loaded.sorted { ($0.lastActiveAt ?? $0.createdAt) > ($1.lastActiveAt ?? $1.createdAt) }
-        if let currentId = selectedSessionId, sessions.contains(where: { $0.id == currentId }) {
+        if let currentId = selectedSessionId,
+           let updatedSelected = sessions.first(where: { $0.id == currentId })
+        { // swiftlint:disable:this opening_brace
+            if hasAttachmentChanged(previous: previousSelected, updated: updatedSelected) {
+                invalidatePendingConsentAndPassages()
+            }
             refreshAttachmentStatus()
-            await loadTranscript(sessionId: currentId)
+            if shouldReloadTranscript(
+                sessionId: currentId,
+                changedSessionId: changedSessionId,
+                previous: previousSelected,
+                updated: updatedSelected
+            ) {
+                await loadTranscript(sessionId: currentId)
+            }
         } else if selectFirstIfNeeded, let first = sessions.first {
             selectedSessionId = first.id
             loadedTranscriptSessionId = nil
@@ -34,8 +45,57 @@ extension AIStudyViewModel {
             await loadTranscript(sessionId: first.id)
         } else {
             selectedSessionId = nil
+            invalidatePendingConsentAndPassages()
             clearLoadedSessionState(resetSpoiler: hadSelectedSession)
         }
+    }
+
+    private func applyStandaloneRefresh(
+        loaded: [StudySessionSummary],
+        pinnedId: Int,
+        previousSelected: StudySessionSummary?,
+        changedSessionId: Int?
+    ) async {
+        guard let pinned = loaded.first(where: { $0.id == pinnedId }) else {
+            sessions = []
+            selectedSessionId = nil
+            invalidatePendingConsentAndPassages()
+            clearLoadedSessionState(resetSpoiler: true)
+            didDeletePinnedSession = true
+            return
+        }
+        sessions = [pinned]
+        selectedSessionId = pinned.id
+        if hasAttachmentChanged(previous: previousSelected, updated: pinned) {
+            invalidatePendingConsentAndPassages()
+        }
+        refreshAttachmentStatus()
+        if shouldReloadTranscript(
+            sessionId: pinned.id,
+            changedSessionId: changedSessionId,
+            previous: previousSelected,
+            updated: pinned
+        ) {
+            await loadTranscript(sessionId: pinned.id)
+        }
+    }
+
+    private func hasAttachmentChanged(previous: StudySessionSummary?, updated: StudySessionSummary) -> Bool {
+        previous.map {
+            $0.attachments != updated.attachments || $0.nextAttachmentAliasIndex != updated.nextAttachmentAliasIndex
+        } ?? false
+    }
+
+    private func shouldReloadTranscript(
+        sessionId: Int,
+        changedSessionId: Int?,
+        previous: StudySessionSummary?,
+        updated: StudySessionSummary
+    ) -> Bool {
+        changedSessionId == nil
+            || changedSessionId == sessionId
+            || loadedTranscriptSessionId != sessionId
+            || previous != updated
     }
 
     func selectSession(_ sessionId: Int) async {
@@ -66,11 +126,23 @@ extension AIStudyViewModel {
             )
             guard transcriptLoadGeneration == gen, selectedSessionId == sessionId else { return }
             guard let session = snap.session else {
+                if isStandaloneMode {
+                    sessions = []
+                    selectedSessionId = nil
+                    didDeletePinnedSession = true
+                }
+                invalidatePendingConsentAndPassages()
                 clearLoadedSessionState(resetSpoiler: true)
                 return
             }
             if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
+                let previous = sessions[idx]
                 sessions[idx] = session
+                if previous.attachments != session.attachments
+                    || previous.nextAttachmentAliasIndex != session.nextAttachmentAliasIndex
+                { // swiftlint:disable:this opening_brace
+                    invalidatePendingConsentAndPassages()
+                }
             }
             transcriptItems = snap.items
             quizzes = snap.quizzes
@@ -261,21 +333,43 @@ extension AIStudyViewModel {
         }
     }
 
+    func invalidatePendingConsentAndPassages() {
+        attachedPassage = nil
+        pendingSpoilerPassage = nil
+        pendingConsentAction = nil
+        pendingConsentAttachmentSignature = nil
+        outboundConsentProvider = nil
+        showOutboundConsentAlert = false
+    }
+
     func observeSessionChanges() {
         sessionsObserver = notificationCenter.addObserver(
             forName: .abookStudySessionsDidChange,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            let changedSessionId = notification.userInfo?["sessionId"] as? Int
             MainActor.assumeIsolated {
                 guard let self,
                       !self.isStreaming,
                       !self.isBooting,
                       !self.isCreatingSession,
                       !self.isUpdatingAttachment,
-                      self.loadedTranscriptSessionId != nil || !self.sessions.isEmpty
+                      self.hasOpenedPanel || self.loadedTranscriptSessionId != nil || !self.sessions.isEmpty
                 else { return }
-                Task { try? await self.refreshSessions(selectFirstIfNeeded: false) }
+                if self.isStandaloneMode,
+                   let changedSessionId,
+                   changedSessionId != self.pinnedSessionId
+                { // swiftlint:disable:this opening_brace
+                    return
+                }
+                let selectFirst = !self.isStandaloneMode && self.selectedSessionId == nil
+                Task {
+                    try? await self.refreshSessions(
+                        selectFirstIfNeeded: selectFirst,
+                        changedSessionId: changedSessionId
+                    )
+                }
             }
         }
     }

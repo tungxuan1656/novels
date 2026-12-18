@@ -31,6 +31,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     private var isUpdatingAttachment = false
     private var inFlightAttachmentBookKeys: [String: Int] = [:]
     private var isDeletingStudyData = false
+    private var hasPendingPurgesToFlush = false
     private var pendingProvidersToSync: [AIProviderConfig]?
     private var eventHandlers: [UUID: (PiEngineStreamEvent) -> Void] = [:]
     private var terminationHandlers: [UUID: (PiOpenSnapshot?) -> Void] = [:]
@@ -99,17 +100,24 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
 
     func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
         let activeEngine = try resolveOrCreateEngine()
+        let snapshot: PiOpenSnapshot
         if isTurnActive {
             pendingProvidersToSync = providers
-            return try await activeEngine.startIfNeeded(
+            snapshot = try await activeEngine.startIfNeeded(
                 providers: providers,
                 syncProvidersIfAlreadyOpen: false
             )
+        } else {
+            snapshot = try await activeEngine.startIfNeeded(
+                providers: providers,
+                syncProvidersIfAlreadyOpen: true
+            )
         }
-        return try await activeEngine.startIfNeeded(
-            providers: providers,
-            syncProvidersIfAlreadyOpen: true
-        )
+        if !snapshot.pendingPurgeIds.isEmpty {
+            hasPendingPurgesToFlush = true
+            try? await flushPendingPurgesIfIdle()
+        }
+        return snapshot
     }
 
     func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {
@@ -254,39 +262,6 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         postSessionsDidChange(sessionId: sessionId)
     }
 
-    func flushPendingPurgesIfIdle() async throws {
-        guard !isDeletingStudyData,
-              !isUpdatingAttachment,
-              !isTurnActive,
-              inFlightSessionCreations.isEmpty,
-              inFlightZeroBookCreations == 0
-        else {
-            return
-        }
-        isDeletingStudyData = true
-        defer { isDeletingStudyData = false }
-        let activeEngine = try resolveOrCreateEngine()
-        _ = try await activeEngine.flushPendingPurges()
-    }
-
-    func stopTurn(ownerId: UUID, sessionId: Int?) async {
-        guard activeTurnOwnerId == ownerId else { return }
-        if let attemptId = activeAttemptId {
-            cancelledAttemptIds.insert(attemptId)
-        }
-        if let targetSessionId = sessionId ?? activeTurnSessionId {
-            await engine?.stopActiveTurn(sessionId: targetSessionId)
-        }
-    }
-
-    func invalidateActiveTurn(forBookKey bookKey: String) async {
-        guard activeTurnBookKey == bookKey else { return }
-        if let attemptId = activeAttemptId {
-            cancelledAttemptIds.insert(attemptId)
-        }
-        await engine?.invalidateActiveTurnForBookChange(bookKey: bookKey)
-    }
-
     private func postSessionsDidChange(sessionId: Int) {
         notificationCenter.post(
             name: .abookStudySessionsDidChange,
@@ -322,6 +297,12 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
             for handler in self.terminationHandlers.values {
                 handler(snapshot)
             }
+            if let snapshot, !snapshot.pendingPurgeIds.isEmpty {
+                self.hasPendingPurgesToFlush = true
+                Task { @MainActor [weak self] in
+                    try? await self?.flushPendingPurgesIfIdle()
+                }
+            }
         }
         engine = created
         return created
@@ -329,6 +310,40 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
 }
 
 extension PiEngineCoordinator {
+    func flushPendingPurgesIfIdle() async throws {
+        guard !isDeletingStudyData,
+              !isUpdatingAttachment,
+              !isTurnActive,
+              inFlightSessionCreations.isEmpty,
+              inFlightZeroBookCreations == 0
+        else {
+            return
+        }
+        isDeletingStudyData = true
+        defer { isDeletingStudyData = false }
+        let activeEngine = try resolveOrCreateEngine()
+        _ = try await activeEngine.flushPendingPurges()
+        hasPendingPurgesToFlush = false
+    }
+
+    func stopTurn(ownerId: UUID, sessionId: Int?) async {
+        guard activeTurnOwnerId == ownerId else { return }
+        if let attemptId = activeAttemptId {
+            cancelledAttemptIds.insert(attemptId)
+        }
+        if let targetSessionId = sessionId ?? activeTurnSessionId {
+            await engine?.stopActiveTurn(sessionId: targetSessionId)
+        }
+    }
+
+    func invalidateActiveTurn(forBookKey bookKey: String) async {
+        guard activeTurnBookKey == bookKey else { return }
+        if let attemptId = activeAttemptId {
+            cancelledAttemptIds.insert(attemptId)
+        }
+        await engine?.invalidateActiveTurnForBookChange(bookKey: bookKey)
+    }
+
     // swiftlint:disable:next function_parameter_count
     func sendTurn(
         ownerId: UUID,
@@ -431,6 +446,11 @@ private extension PiEngineCoordinator {
             pendingProvidersToSync = nil
             Task { @MainActor [weak self] in
                 await self?.syncProvidersIfIdle(deferred)
+            }
+        }
+        if hasPendingPurgesToFlush {
+            Task { @MainActor [weak self] in
+                try? await self?.flushPendingPurgesIfIdle()
             }
         }
     }

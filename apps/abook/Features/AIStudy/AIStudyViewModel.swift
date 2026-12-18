@@ -69,9 +69,11 @@ final class AIStudyViewModel {
     var showOutboundConsentAlert = false
     var outboundConsentProvider: AIProviderConfig?
     var pendingConsentAction: PendingAISendAction?
+    var pendingConsentAttachmentSignature: String?
     var showDeleteSessionConfirm = false
     var isBookDeleted = false
     var isBookRevisionStale = false
+    var hasOpenedPanel = false
     var configurationVersion = 0
 
     init(
@@ -312,6 +314,7 @@ final class AIStudyViewModel {
     }
 
     func onPanelOpened() async {
+        hasOpenedPanel = true
         guard !isBooting, !isCreatingSession else { return }
         isBooting = true
         errorMessage = nil

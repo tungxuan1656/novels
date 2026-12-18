@@ -214,30 +214,16 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
         let probe = AIProviderProbeService()
         let rootURL = "http://127.0.0.1:\(server.port)"
 
-        // 200 HTML portal page rejected
+        // 200 HTML, 204 empty, empty choices, and malformed assistant messages rejected
         server.enqueue(.rawResponse(status: 200, contentType: "text/html", body: "<html><body>Login</body></html>"))
-        do {
-            _ = try await probe.testConnection(baseUrl: rootURL, useExactRequestURL: false, apiKey: nil, modelId: "m1")
-            XCTFail("Expected invalidCompletionResponse for 200 HTML")
-        } catch let error as AIProviderProbeError {
-            XCTAssertEqual(error, .invalidCompletionResponse)
-        }
+        await assertInvalidCompletion(probe: probe, baseUrl: rootURL)
 
-        // 204 No Content rejected
         server.enqueue(.rawResponse(status: 204, contentType: "text/plain", body: ""))
-        do {
-            _ = try await probe.testConnection(baseUrl: rootURL, useExactRequestURL: false, apiKey: nil, modelId: "m1")
-            XCTFail("Expected invalidCompletionResponse for 204")
-        } catch let error as AIProviderProbeError {
-            XCTAssertEqual(error, .invalidCompletionResponse)
-        }
+        await assertInvalidCompletion(probe: probe, baseUrl: rootURL)
 
         // 200 error JSON rejected with secret redaction
         let secret = "sk-redact-200-err"
-        server.enqueue(.jsonResponse(
-            status: 200,
-            body: "{\"error\":{\"message\":\"Rejected key \(secret)\"}}"
-        ))
+        server.enqueue(.jsonResponse(status: 200, body: "{\"error\":{\"message\":\"Rejected key \(secret)\"}}"))
         do {
             _ = try await probe.testConnection(
                 baseUrl: rootURL,
@@ -251,13 +237,16 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("[REDACTED]"))
         }
 
-        // 200 empty choices rejected
-        server.enqueue(.jsonResponse(status: 200, body: "{\"id\":\"c-empty\",\"choices\":[]}"))
-        do {
-            _ = try await probe.testConnection(baseUrl: rootURL, useExactRequestURL: false, apiKey: nil, modelId: "m1")
-            XCTFail("Expected invalidCompletionResponse for empty choices")
-        } catch let error as AIProviderProbeError {
-            XCTAssertEqual(error, .invalidCompletionResponse)
+        // swiftlint:disable trailing_comma
+        let invalidPayloads = [
+            "{\"id\":\"c-empty\",\"choices\":[]}",
+            "{\"id\":\"c-msg\",\"choices\":[{\"index\":0,\"message\":{}}]}",
+            "{\"id\":\"c-obj\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":{}}}]}",
+        ]
+        // swiftlint:enable trailing_comma
+        for invalidBody in invalidPayloads {
+            server.enqueue(.jsonResponse(status: 200, body: invalidBody))
+            await assertInvalidCompletion(probe: probe, baseUrl: rootURL)
         }
 
         // 200 reasoning/tool-only response with null or empty content ACCEPTED
@@ -272,5 +261,16 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
             modelId: "o4-mini"
         )
         XCTAssertEqual(reasoningResult.statusCode, 200)
+    }
+
+    private func assertInvalidCompletion(probe: AIProviderProbeService, baseUrl: String) async {
+        do {
+            _ = try await probe.testConnection(baseUrl: baseUrl, useExactRequestURL: false, apiKey: nil, modelId: "m1")
+            XCTFail("Expected invalidCompletionResponse")
+        } catch let error as AIProviderProbeError {
+            XCTAssertEqual(error, .invalidCompletionResponse)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
     }
 }

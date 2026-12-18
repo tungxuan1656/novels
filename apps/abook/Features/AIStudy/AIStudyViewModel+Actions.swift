@@ -99,13 +99,18 @@ extension AIStudyViewModel {
 
     func acceptOutboundConsentAndContinue() async {
         guard let provider = outboundConsentProvider, let action = pendingConsentAction else {
-            showOutboundConsentAlert = false
+            cancelOutboundConsent()
+            return
+        }
+        guard pendingConsentAttachmentSignature == currentAttachmentSignature else {
+            cancelOutboundConsent()
             return
         }
         settingsStore.recordConsent(forProvider: provider)
         showOutboundConsentAlert = false
         outboundConsentProvider = nil
         pendingConsentAction = nil
+        pendingConsentAttachmentSignature = nil
         await submitAction(action)
     }
 
@@ -113,6 +118,7 @@ extension AIStudyViewModel {
         showOutboundConsentAlert = false
         outboundConsentProvider = nil
         pendingConsentAction = nil
+        pendingConsentAttachmentSignature = nil
     }
 
     func stopStreaming() async {
@@ -208,6 +214,7 @@ private extension AIStudyViewModel {
         if !settingsStore.hasConsented(toProvider: provider) {
             outboundConsentProvider = provider
             pendingConsentAction = action
+            pendingConsentAttachmentSignature = currentAttachmentSignature
             showOutboundConsentAlert = true
             return
         }
@@ -391,6 +398,7 @@ private extension AIStudyViewModel {
         if liveKey != originalKey || !settingsStore.hasConsented(toProvider: liveProvider) {
             outboundConsentProvider = liveProvider
             pendingConsentAction = action
+            pendingConsentAttachmentSignature = currentAttachmentSignature
             showOutboundConsentAlert = true
             return nil
         }

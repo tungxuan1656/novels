@@ -1,6 +1,21 @@
 import Foundation
 
 extension AIStudyViewModel {
+    var canUpgradeStaleAttachmentInPlace: Bool {
+        guard case let .staleRevision(_, liveImportId, _) = activeAttachmentStatus else { return false }
+        if isStandaloneMode {
+            return true
+        }
+        return !isBookRevisionStale && liveImportId == currentImportId
+    }
+
+    var currentAttachmentSignature: String {
+        let sessionPart = selectedSessionId.map(String.init) ?? "none"
+        let aliasPart = selectedSession?.primaryAttachment?.alias ?? "none"
+        let nextPart = selectedSession?.nextAttachmentAliasIndex ?? 0
+        return "\(sessionPart)|\(aliasPart)|\(nextPart)"
+    }
+
     func loadOlderTranscriptPage() async {
         guard let sessionId = selectedSessionId,
               hasMoreOlderTranscript,
@@ -42,7 +57,7 @@ extension AIStudyViewModel {
     }
 
     func requestUpgradeAttachment() {
-        guard !isStreaming, !isUpdatingAttachment else { return }
+        guard !isStreaming, !isUpdatingAttachment, canUpgradeStaleAttachmentInPlace else { return }
         if case let .staleRevision(att, liveImportId, liveTitle) = activeAttachmentStatus {
             pendingAttachmentMutation = .upgradeRevision(
                 attachment: att,
@@ -56,9 +71,12 @@ extension AIStudyViewModel {
         pendingAttachmentMutation = nil
     }
 
-    func confirmPendingAttachmentMutation() async {
-        guard let mutation = pendingAttachmentMutation,
-              let session = selectedSession,
+    func confirmPendingAttachmentMutation(
+        _ explicitMutation: PendingAttachmentMutation? = nil,
+        expectedSession: StudySessionSummary? = nil
+    ) async {
+        guard let mutation = explicitMutation ?? pendingAttachmentMutation,
+              let session = expectedSession ?? selectedSession,
               !isStreaming,
               !isUpdatingAttachment
         else { return }
@@ -81,6 +99,10 @@ extension AIStudyViewModel {
                         newBookTitle: ""
                     )
                 case let .upgradeRevision(att, liveImportId, liveTitle):
+                    guard isStandaloneMode || (!isBookRevisionStale && liveImportId == currentImportId) else {
+                        errorMessage = BookToolError.revisionMismatch.localizedDescription
+                        return
+                    }
                     guard let format = att.format, let slug = att.slug else {
                         throw BookToolError.bookNotFound
                     }
@@ -99,10 +121,6 @@ extension AIStudyViewModel {
                         newContext: newContext,
                         newBookTitle: liveTitle
                     )
-                    if !isStandaloneMode, att.bookKey == bookKey {
-                        currentImportId = liveImportId
-                        isBookRevisionStale = false
-                    }
             }
             // swiftlint:enable switch_case_alignment
             applyUpdatedSessionAfterAttachmentEdit(updated)
@@ -165,6 +183,7 @@ extension AIStudyViewModel {
         attachedPassage = nil
         pendingSpoilerPassage = nil
         pendingConsentAction = nil
+        pendingConsentAttachmentSignature = nil
         outboundConsentProvider = nil
         showOutboundConsentAlert = false
         isSessionInterrupted = false

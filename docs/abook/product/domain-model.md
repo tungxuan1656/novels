@@ -66,7 +66,7 @@ idle ──► streaming (text / tool calls) ──► settled | interrupted | f
 - Use format-qualified `bookKey` (`epub:<slug>`, `pdf:<slug>`) everywhere so same-name `.epub` and `.pdf` files never collide.
 - Offline reading, library browsing, TOC, whole-book search, and reading past transcripts MUST work with zero network access.
 - `pi-mobile` MUST NOT access files outside the active book's scoped read-only tools and its single fixed SQLite database (`pi_sessions.sqlite`).
-- Deleting a book removes its book folder, `ReadingPosition`, and `StudySession` rows after confirmation; if session cleanup fails (e.g., engine unavailable), deletion MUST surface an error and never claim complete cleanup while history remains.
+- Deleting a book removes its book folder and `ReadingPosition` after confirmation while preserving independent `StudySession` conversations (showing `"Sách không còn trên máy"` until the user detaches or deletes the conversation); explicit conversation deletion purges SQLite rows, `presented_quizzes.json` entries, and read-only snapshots with retryable recovery on failure.
 
 ## Links
 

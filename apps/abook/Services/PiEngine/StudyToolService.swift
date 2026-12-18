@@ -19,7 +19,7 @@ nonisolated enum StudyToolError: LocalizedError, Equatable {
 /// `pi_sessions.sqlite` so transcript reloads and recovery never duplicate cards or accept conflicting reuse.
 @MainActor
 final class StudyToolService {
-    private struct ArmedQuizTurn {
+    private nonisolated struct ArmedQuizTurn: Sendable {
         let capability: TurnCapability
         let sessionId: Int
         let bookKey: String
@@ -34,6 +34,8 @@ final class StudyToolService {
         storeURL = dir.appendingPathComponent("presented_quizzes.json")
         loadFromDisk()
     }
+
+    nonisolated deinit {}
 
     func arm(capability: TurnCapability, sessionId: Int, bookKey: String) {
         armedTurn = ArmedQuizTurn(capability: capability, sessionId: sessionId, bookKey: bookKey)

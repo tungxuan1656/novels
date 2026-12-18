@@ -391,6 +391,27 @@ test("0-book turn excludes book tools & codemode, rejects mismatched book contex
 			/book revision changed/,
 		);
 
+		// Reject omitting attachmentAlias on an attached conversation (cannot bypass alias CAS)
+		await assert.rejects(
+			() =>
+				rt.sendTurn({
+					sessionId: zeroBook.id,
+					turnId: "t-bad-alias-missing",
+					requestId: "r-bad-alias-missing",
+					capabilityToken: "c-bad-alias-missing",
+					text: "Should fail without alias",
+					bookKey: "epub:algo",
+					importId: "imp-algo",
+					spoilerGuardEnabled: false,
+					maxAllowedUnit: 3,
+					presetId: "qa_tutor",
+					presetPrompt: "",
+					model: { provider: "mock-local", modelId: "mock-model" },
+				}),
+			/alias mismatch/,
+		);
+		assert.equal(requests.length, 1, "Alias-less attached Send must never hit provider");
+
 		const oneRes = await rt.sendTurn({
 			sessionId: zeroBook.id,
 			turnId: "t-one-1",
@@ -443,6 +464,9 @@ test("deferred pending purge survives restart and flushes by ID without affectin
 			model: { provider: "mock-local", modelId: "mock-model" },
 		});
 		const s2 = await rt1.createSession({
+			bookKey: "epub:secret-book",
+			importId: "imp-secret",
+			bookTitle: "Secret Book",
 			title: "Delete Me",
 			presetId: "qa_tutor",
 			model: { provider: "mock-local", modelId: "mock-model" },
@@ -455,6 +479,19 @@ test("deferred pending purge survives restart and flushes by ID without affectin
 		assert.deepEqual(delRes.purgedSessionIds, [deletedId]);
 	} finally {
 		await rt1.closeHarness();
+	}
+
+	// Verify the persisted tombstone is ID-only and does NOT retain bookKey
+	const inspectDb = new DatabaseSync(dbPath, { readOnly: true });
+	try {
+		const rows = inspectDb
+			.prepare("SELECT content FROM document_revisions")
+			.all();
+		const combined = rows.map((r) => String(r.content ?? "")).join("\n");
+		assert.ok(combined.includes(`"sessionId":${deletedId}`), "Expected pendingPurges tombstone for deletedId");
+		assert.ok(!combined.includes(`"sessionId":${deletedId},"bookKey"`), "New pendingPurges tombstone must be ID-only");
+	} finally {
+		inspectDb.close();
 	}
 
 	// Reopen in fresh runtime: pendingPurgeIds STILL reports deletedId so Swift can retry sidecar/snapshot cleanup!

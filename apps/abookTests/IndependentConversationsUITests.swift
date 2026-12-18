@@ -75,31 +75,18 @@ final class IndependentConversationsUITests: XCTestCase {
             title: "Phiên Giải Tích"
         )
         controller.sessions = [session]
+        let item = StudyTranscriptItem(
+            id: 1, kind: .assistant, text: "Lịch sử cũ vẫn còn nguyên", thinking: "",
+            toolName: nil, isError: false, errorMessage: nil
+        )
         controller.transcriptsBySessionId[7] = PiTranscriptSnapshot(
-            session: session,
-            items: [
-                StudyTranscriptItem(
-                    id: 1,
-                    kind: .assistant,
-                    text: "Lịch sử cũ vẫn còn nguyên",
-                    thinking: "",
-                    toolName: nil,
-                    isError: false,
-                    errorMessage: nil
-                ),
-            ],
-            quizzes: [],
-            interrupted: false
+            session: session, items: [item], quizzes: [], interrupted: false
         )
 
         let center = NotificationCenter()
         let vm = AIStudyViewModel(
-            pinnedSessionId: 7,
-            coordinator: controller,
-            settingsStore: settingsStore,
-            keyStore: keyStore,
-            epubRepository: FileEPUBRepository(root: epubsRoot),
-            pdfRepository: pdfRepo,
+            pinnedSessionId: 7, coordinator: controller, settingsStore: settingsStore, keyStore: keyStore,
+            epubRepository: FileEPUBRepository(root: epubsRoot), pdfRepository: pdfRepo,
             progressStore: EPUBProgressStore(defaults: defaults, pdfRepository: pdfRepo),
             notificationCenter: center
         )
@@ -116,14 +103,25 @@ final class IndependentConversationsUITests: XCTestCase {
         }
         XCTAssertTrue(vm.isSelectedSessionReadOnly)
 
+        // Simulate SwiftUI alert dismissal clearing pendingAttachmentMutation BEFORE confirm Task runs
         vm.requestDetachBook()
-        await vm.confirmPendingAttachmentMutation()
+        let capturedMutation = try XCTUnwrap(vm.pendingAttachmentMutation)
+        let capturedSession = try XCTUnwrap(vm.selectedSession)
+        vm.cancelPendingAttachmentMutation()
+        await vm.confirmPendingAttachmentMutation(capturedMutation, expectedSession: capturedSession)
         XCTAssertEqual(vm.activeAttachmentStatus, .none)
         XCTAssertFalse(vm.isSelectedSessionReadOnly)
 
         vm.draftText = "Tiếp tục hỏi không cần sách"
         await vm.sendDraft()
         XCTAssertEqual(controller.recordedSends.count, 1)
+
+        // Sibling deleting pinned session clears metadata and signals parent to pop
+        controller.sessions = []
+        controller.transcriptsBySessionId.removeValue(forKey: 7)
+        try await vm.refreshSessions(selectFirstIfNeeded: false, changedSessionId: 7)
+        XCTAssertTrue(vm.didDeletePinnedSession)
+        XCTAssertNil(vm.selectedSession)
     }
 
     func testStaleRevisionAttachmentUpgradesToLiveImportWithFreshAlias() async throws {
@@ -134,20 +132,14 @@ final class IndependentConversationsUITests: XCTestCase {
         try pdfRepo.commitImport(staged1)
 
         let bookKey = BookFormat.pdf.bookKey(slug: staged1.book.id)
-        let session = StudySessionSummary(
-            id: 11,
-            bookKey: bookKey,
-            importId: staged1.book.importId.uuidString,
-            title: "Phiên Thuật Toán",
-            createdAt: 1_700_000_000,
-            lastActiveAt: 1_700_000_000,
-            spoilerGuardEnabled: true,
-            presetId: StudyPromptPresetID.qaTutor.rawValue,
-            modelProvider: "openai",
-            modelId: "gpt-4.1-mini",
-            interruptedTurn: nil
-        )
-        controller.sessions = [session]
+        controller.sessions = [
+            makeSession(
+                id: 11,
+                bookKey: bookKey,
+                importId: staged1.book.importId.uuidString,
+                title: "Phiên Thuật Toán"
+            ),
+        ]
 
         // Overwrite with v2 on disk
         let pdf2 = tempDir.appendingPathComponent("algo.pdf")
@@ -155,6 +147,28 @@ final class IndependentConversationsUITests: XCTestCase {
         let staged2 = try pdfRepo.stageImport(from: pdf2)
         try pdfRepo.commitImport(staged2)
 
+        // Stale v1 Reader MUST remain read-only and refuse in-place upgrade (cannot pair v2 ID with v1 page)
+        let v1Reader = AIStudyViewModel(
+            format: .pdf,
+            slug: staged1.book.id,
+            importId: staged1.book.importId.uuidString,
+            bookTitle: staged1.book.title,
+            committedSpoilerUnitProvider: { 20 },
+            coordinator: controller,
+            settingsStore: settingsStore,
+            keyStore: keyStore,
+            epubRepository: FileEPUBRepository(root: epubsRoot),
+            pdfRepository: pdfRepo,
+            progressStore: EPUBProgressStore(defaults: defaults, pdfRepository: pdfRepo)
+        )
+        await v1Reader.onPanelOpened()
+        v1Reader.isBookRevisionStale = true
+        v1Reader.refreshAttachmentStatus()
+        XCTAssertFalse(v1Reader.canUpgradeStaleAttachmentInPlace)
+        v1Reader.requestUpgradeAttachment()
+        XCTAssertNil(v1Reader.pendingAttachmentMutation)
+
+        // Standalone Conversations tab CAN safely upgrade to v2 (uses v2's real committed progress)
         let vm = AIStudyViewModel(
             pinnedSessionId: 11,
             coordinator: controller,
@@ -171,6 +185,7 @@ final class IndependentConversationsUITests: XCTestCase {
             XCTFail("Expected staleRevision status")
         }
         XCTAssertTrue(vm.isSelectedSessionReadOnly)
+        XCTAssertTrue(vm.canUpgradeStaleAttachmentInPlace)
 
         vm.requestUpgradeAttachment()
         await vm.confirmPendingAttachmentMutation()
