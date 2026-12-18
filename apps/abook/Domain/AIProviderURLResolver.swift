@@ -40,92 +40,66 @@ nonisolated struct ResolvedProviderEndpoints: Equatable, Sendable {
     let useExactRequestURL: Bool
 }
 
-/// Resolves and validates OpenAI-compatible provider URLs consistently across Settings UI,
-/// native `AIProviderProbeService`, `NetProxy`, outbound consent keys, and `pi-mobile`.
 nonisolated enum AIProviderURLResolver {
     static func resolve(
         baseUrl rawURL: String,
         useExactRequestURL: Bool
     ) throws -> ResolvedProviderEndpoints {
-        let (components, _) = try validateBaseComponents(rawURL: rawURL)
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host,
+              !host.isEmpty
+        else {
+            throw AIProviderURLValidationError.invalidURL
+        }
+        guard components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil
+        else {
+            throw AIProviderURLValidationError.unsafeURLComponents
+        }
 
         if useExactRequestURL {
-            var exactComponents = components
-            if exactComponents.percentEncodedPath.isEmpty {
-                exactComponents.percentEncodedPath = "/"
+            var exact = components
+            if exact.percentEncodedPath.isEmpty {
+                exact.percentEncodedPath = "/"
             }
-            guard let normalizedExactURL = exactComponents.url else {
-                throw AIProviderURLValidationError.invalidURL
-            }
+            guard let url = exact.url else { throw AIProviderURLValidationError.invalidURL }
             return ResolvedProviderEndpoints(
-                engineBaseURL: normalizedExactURL,
-                chatCompletionsURL: normalizedExactURL,
+                engineBaseURL: url,
+                chatCompletionsURL: url,
                 modelsURL: nil,
                 useExactRequestURL: true
             )
         }
 
         var normalized = components
-        let path = normalizedStandardBasePath(components.percentEncodedPath)
+        let path = standardBasePath(components.percentEncodedPath)
         normalized.percentEncodedPath = path
-
-        guard let effectiveBaseURL = normalized.url else {
+        var chat = normalized
+        chat.percentEncodedPath = "\(path)/chat/completions"
+        var models = normalized
+        models.percentEncodedPath = "\(path)/models"
+        guard let baseURL = normalized.url, let chatURL = chat.url, let modelsURL = models.url else {
             throw AIProviderURLValidationError.invalidURL
         }
-
-        var chatComponents = normalized
-        chatComponents.percentEncodedPath = "\(path)/chat/completions"
-        var modelsComponents = normalized
-        modelsComponents.percentEncodedPath = "\(path)/models"
-
-        guard let chatURL = chatComponents.url, let modelsURL = modelsComponents.url else {
-            throw AIProviderURLValidationError.invalidURL
-        }
-
         return ResolvedProviderEndpoints(
-            engineBaseURL: effectiveBaseURL,
+            engineBaseURL: baseURL,
             chatCompletionsURL: chatURL,
             modelsURL: modelsURL,
             useExactRequestURL: false
         )
     }
 
-    private static func validateBaseComponents(rawURL: String) throws -> (URLComponents, URL) {
-        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let components = URLComponents(string: trimmed),
-              let rawScheme = components.scheme?.lowercased(),
-              rawScheme == "http" || rawScheme == "https",
-              let rawHost = components.host,
-              !rawHost.isEmpty
-        else {
-            throw AIProviderURLValidationError.invalidURL
-        }
-
-        let hasUnsafeComponents = components.user != nil
-            || components.password != nil
-            || components.query != nil
-            || components.fragment != nil
-        if hasUnsafeComponents {
-            throw AIProviderURLValidationError.unsafeURLComponents
-        }
-
-        let encodedPath = components.percentEncodedPath
-        let loweredEncoded = encodedPath.lowercased()
-        if loweredEncoded.contains("%2e") || loweredEncoded.contains("%2f") || loweredEncoded.contains("%5c") {
-            throw AIProviderURLValidationError.unsafeURLComponents
-        }
-        let rawSegments = encodedPath.split(separator: "/", omittingEmptySubsequences: false)
-        if rawSegments.contains(".") || rawSegments.contains("..") {
-            throw AIProviderURLValidationError.unsafeURLComponents
-        }
-
-        guard let validatedURL = components.url else {
-            throw AIProviderURLValidationError.invalidURL
-        }
-        return (components, validatedURL)
+    static func previewFinalRequestURL(baseUrl rawURL: String, useExactRequestURL: Bool) -> String {
+        (try? resolve(baseUrl: rawURL, useExactRequestURL: useExactRequestURL))?.chatCompletionsURL.absoluteString
+            ?? rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func normalizedStandardBasePath(_ encodedPath: String) -> String {
+    private static func standardBasePath(_ encodedPath: String) -> String {
         var path = encodedPath
         while path.hasSuffix("/"), path.count > 1 {
             path.removeLast()
@@ -142,81 +116,17 @@ nonisolated enum AIProviderURLResolver {
                 path = ""
             }
         }
-        if !endsWithVersionSegment(path) {
-            path = path.isEmpty ? "/v1" : "\(path)/v1"
-        }
-        return path
+        return endsWithVersionSegment(path) ? path : (path.isEmpty ? "/v1" : "\(path)/v1")
     }
 
-    static func authorityKey(for rawURL: String) -> String? {
-        guard let (components, _) = try? validateBaseComponents(rawURL: rawURL) else { return nil }
-        return normalizedAuthority(from: components)
-    }
-
-    static func exactWireKey(for rawURL: String) -> String? {
-        guard let (components, _) = try? validateBaseComponents(rawURL: rawURL) else { return nil }
-        guard let authority = normalizedAuthority(from: components) else { return nil }
-        let wirePath = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
-        return "\(authority)\(wirePath)"
-    }
-
-    static func exactWireKey(for url: URL) -> String? {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.user == nil,
-              components.password == nil,
-              components.query == nil,
-              components.fragment == nil,
-              let authority = normalizedAuthority(from: components)
-        else { return nil }
-        let wirePath = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
-        return "\(authority)\(wirePath)"
-    }
-
-    static func hasVersionSuffix(rawURL: String) -> Bool {
-        guard let (components, _) = try? validateBaseComponents(rawURL: rawURL) else { return false }
-        var path = components.percentEncodedPath
-        while path.hasSuffix("/"), path.count > 1 {
-            path.removeLast()
-        }
-        return endsWithVersionSegment(path)
-    }
-
-    static func previewFinalRequestURL(baseUrl rawURL: String, useExactRequestURL: Bool) -> String {
-        if let resolved = try? resolve(baseUrl: rawURL, useExactRequestURL: useExactRequestURL) {
-            return resolved.chatCompletionsURL.absoluteString
-        }
-        return rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func normalizedAuthority(from components: URLComponents) -> String? {
-        guard let scheme = components.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = components.host?.lowercased(),
-              !host.isEmpty
-        else { return nil }
-        let defaultPort = scheme == "https" ? 443 : 80
-        let portSuffix = if let port = components.port, port != defaultPort {
-            ":\(port)"
-        } else {
-            ""
-        }
-        return "\(scheme)://\(host)\(portSuffix)"
-    }
-
-    /// Detects OpenAI-compatible version suffix segments such as `/v1`, `/v2`, `/v4`, `/v1beta`.
     private static func endsWithVersionSegment(_ path: String) -> Bool {
-        guard let lastSegment = path.split(separator: "/").last, lastSegment.count >= 2 else {
-            return false
-        }
-        let lowered = lastSegment.lowercased()
-        guard lowered.first == "v" else { return false }
-        let afterV = lowered.dropFirst()
-        guard let firstDigit = afterV.first, firstDigit.isNumber else { return false }
-        return afterV.allSatisfy { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" }
+        guard let last = path.split(separator: "/").last, last.count >= 2 else { return false }
+        let lowered = last.lowercased()
+        guard lowered.first == "v", let digit = lowered.dropFirst().first, digit.isNumber else { return false }
+        return lowered.dropFirst().allSatisfy { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" }
     }
 }
 
-/// Quick-fill presets for common OpenAI-compatible cloud & local providers.
 nonisolated struct AIProviderPreset: Identifiable, Equatable, Sendable {
     let id: String
     let name: String

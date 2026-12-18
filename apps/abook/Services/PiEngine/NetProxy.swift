@@ -54,16 +54,12 @@ nonisolated struct ArmedProviderTransport: Sendable {
             return false
         }
 
-        if useExactRequestURL {
-            guard rawComponents.query == nil,
-                  rawComponents.fragment == nil,
-                  let expectedWire = AIProviderURLResolver.exactWireKey(for: baseURL),
-                  let targetWire = AIProviderURLResolver.exactWireKey(for: targetURL)
-            else { return false }
-            return targetWire == expectedWire
-        }
         let baseSegments = Self.canonicalPathSegments(of: baseURL)
         let targetSegments = Self.canonicalPathSegments(of: targetURL)
+        if useExactRequestURL {
+            guard rawComponents.query == nil, rawComponents.fragment == nil else { return false }
+            return targetSegments == baseSegments
+        }
         if baseSegments.isEmpty {
             return true
         }

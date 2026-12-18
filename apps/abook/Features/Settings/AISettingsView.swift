@@ -52,13 +52,14 @@ struct AISettingsView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "common.done", defaultValue: "Xong")) {
-                        if viewModel.flushPendingDraftsForCurrentProvider() {
-                            dismiss()
-                        }
+                        viewModel.flushCurrentDrafts()
+                        dismiss()
                     }
                 }
             }
-            .interactiveDismissDisabled(viewModel.hasPendingUncommittedEdits)
+            .onDisappear {
+                viewModel.flushCurrentDrafts()
+            }
         }
         #if os(macOS)
         .frame(minWidth: 560, minHeight: 620)
@@ -98,19 +99,17 @@ private extension AISettingsView {
                 }
             }
 
-            let supportedLevels = viewModel.supportedThinkingLevelsForActiveModel
             Picker(
                 String(localized: "settings.ai.thinkingLevel", defaultValue: "Mức suy luận (Thinking / Effort)"),
                 selection: Binding(
-                    get: { viewModel.effectiveThinkingLevel },
+                    get: { viewModel.thinkingLevel },
                     set: { viewModel.setThinkingLevel($0) }
                 )
             ) {
-                ForEach(supportedLevels) { level in
+                ForEach(AIThinkingLevel.allCases) { level in
                     Text(level.displayName).tag(level)
                 }
             }
-            .disabled(supportedLevels.count <= 1)
         }
     }
 

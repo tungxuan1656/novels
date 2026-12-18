@@ -2205,16 +2205,6 @@
         }
       }
     },
-    "settings.ai.keyClearedOriginChanged": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã xóa API key cũ vì thay đổi địa chỉ máy chủ. Vui lòng nhập khóa mới nếu cần."
-          }
-        }
-      }
-    },
     "settings.ai.keySaved": {
       "localizations": {
         "vi": {
@@ -2356,36 +2346,6 @@
         }
       }
     },
-    "settings.ai.probe.redirectRejected": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Máy chủ chuyển hướng không được phép vì lý do bảo mật."
-          }
-        }
-      }
-    },
-    "settings.ai.probe.responseTooLarge": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phản hồi từ máy chủ vượt quá giới hạn cho phép."
-          }
-        }
-      }
-    },
-    "settings.ai.probe.secretReflected": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phản hồi từ máy chủ chứa lại API key nên đã bị từ chối để bảo vệ bí mật."
-          }
-        }
-      }
-    },
     "settings.ai.providerConfigHeader": {
       "localizations": {
         "vi": {
@@ -2422,26 +2382,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Các thay đổi hợp lệ được áp dụng ngay. Hiện hỗ trợ các máy chủ tương thích OpenAI."
-          }
-        }
-      }
-    },
-    "settings.ai.reasoningDisabled": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hỗ trợ suy luận: Tắt"
-          }
-        }
-      }
-    },
-    "settings.ai.reasoningEnabled": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hỗ trợ suy luận: Bật"
           }
         }
       }
@@ -2502,16 +2442,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hiện API key"
-          }
-        }
-      }
-    },
-    "settings.ai.staleProviderConflict": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhà cung cấp vừa thay đổi ở cửa sổ khác. Đã tải lại cấu hình mới nhất."
           }
         }
       }

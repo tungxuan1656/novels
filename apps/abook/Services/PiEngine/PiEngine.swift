@@ -39,12 +39,6 @@ nonisolated struct PiTranscriptSnapshot: Equatable, Sendable {
     let interrupted: Bool
 }
 
-nonisolated struct ResolvedTurnCredentials: Sendable {
-    let baseURL: URL
-    let apiKey: String?
-    let useExactRequestURL: Bool
-}
-
 nonisolated struct PiTurnResult: Equatable, Sendable {
     let status: String
     let text: String
@@ -212,7 +206,6 @@ final class PiEngine: NSObject {
         model: ActiveModelSelection,
         provider: AIProviderConfig,
         thinkingLevel: AIThinkingLevel = .off,
-        resolvedCredentials: ResolvedTurnCredentials? = nil,
         shouldAbortBeforeAdmission: (@MainActor () -> Bool)? = nil
     ) async throws -> PiTurnResult {
         if let stoppingTurnTask {
@@ -222,7 +215,7 @@ final class PiEngine: NSObject {
             return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
         }
         guard activeTurnId == nil else { throw PiEngineError.turnAlreadyActive }
-        let credentials = try resolvedCredentials ?? resolveTransportCredentials(provider: provider)
+        let (baseURL, apiKey) = try resolveTransportCredentials(provider: provider)
         let turnId = UUID().uuidString
         let capability = TurnCapability(
             generation: generation,
@@ -252,8 +245,9 @@ final class PiEngine: NSObject {
             capability: capability,
             sessionId: sessionId,
             context: context,
-            credentials: credentials,
-            authHeaderStyle: provider.authHeaderStyle
+            baseURL: baseURL,
+            apiKey: apiKey,
+            provider: provider
         )
         let params = buildTurnParams(
             sessionId: sessionId,

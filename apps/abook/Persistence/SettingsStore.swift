@@ -105,59 +105,9 @@ final class SettingsStore {
         allProviders().first { $0.id == id }
     }
 
-    /// Inserts or replaces a single provider inside live storage without clobbering sibling providers.
-    func upsertProvider(_ provider: AIProviderConfig) {
-        consolidateLegacyCustomProvidersIfNeeded()
-        if let idx = aiProviders.firstIndex(where: { $0.id == provider.id }) {
-            aiProviders[idx] = provider
-        } else {
-            aiProviders.append(provider)
-        }
-        saveAISettings()
-    }
-
-    /// Mutates a single live provider only if it still exists and (when specified) matches `expectedAuthority`.
-    /// Prevents a stale Settings window from overwriting a newer origin edit from another window.
-    @discardableResult
-    func updateProvider(
-        id: String,
-        expectedAuthority: String?,
-        mutate: (inout AIProviderConfig) -> Void
-    ) -> AIProviderConfig? {
-        consolidateLegacyCustomProvidersIfNeeded()
-        guard let idx = aiProviders.firstIndex(where: { $0.id == id }) else { return nil }
-        if let expectedAuthority {
-            let liveAuthority = AIProviderURLResolver.authorityKey(for: aiProviders[idx].baseUrl)
-            guard liveAuthority == expectedAuthority else { return nil }
-        }
-        var updated = aiProviders[idx]
-        mutate(&updated)
-        aiProviders[idx] = updated
-        saveAISettings()
-        return updated
-    }
-
-    /// Removes a single provider by ID without overwriting unrelated providers edited in another window.
-    func removeProvider(id: String) {
-        consolidateLegacyCustomProvidersIfNeeded()
-        aiProviders.removeAll { $0.id == id }
-        if aiActiveModel?.providerId == id {
-            aiActiveModel = nil
-        }
-        saveAISettings()
-    }
-
-    private func consolidateLegacyCustomProvidersIfNeeded() {
-        guard !aiCustomProviders.isEmpty else { return }
-        aiProviders = allProviders()
-        aiCustomProviders = []
-    }
-
     func destinationKey(for provider: AIProviderConfig) -> String {
         if provider.useExactRequestURL {
-            let wireKey = AIProviderURLResolver.exactWireKey(for: provider.baseUrl)
-                ?? provider.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-            return "exact-v2|\(wireKey)"
+            return "exact|\(normalizedDestinationKey(for: provider.baseUrl))"
         }
         return normalizedDestinationKey(for: provider.resolvedEngineBaseURLString)
     }
@@ -254,9 +204,7 @@ final class SettingsStore {
         { // swiftlint:disable:this opening_brace
             aiProviders = decoded
         } else {
-            let migratedLegacy = aiCustomProviders.map(Self.migrateLegacyCustomProvider)
-            aiProviders = AIProviderConfig.builtInProviders + migratedLegacy
-            aiCustomProviders = []
+            aiProviders = AIProviderConfig.builtInProviders
         }
 
         if let active = aiActiveModel, !allProviders().contains(where: { $0.id == active.providerId }) {
@@ -314,20 +262,6 @@ final class SettingsStore {
                 userDefaults.removeObject(forKey: preset.defaultsKey)
             }
         }
-    }
-
-    private static func migrateLegacyCustomProvider(_ provider: AIProviderConfig) -> AIProviderConfig {
-        guard !provider.useExactRequestURL else { return provider }
-        let trimmed = provider.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !AIProviderURLResolver.hasVersionSuffix(rawURL: trimmed) else { return provider }
-        let stripped = trimmed.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-        let exactChatURL = stripped.lowercased().hasSuffix("/chat/completions")
-            ? stripped
-            : "\(stripped)/chat/completions"
-        var migrated = provider
-        migrated.baseUrl = exactChatURL
-        migrated.useExactRequestURL = true
-        return migrated
     }
 
     private func doubleValue(forKey key: String) -> Double? {

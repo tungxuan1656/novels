@@ -14,44 +14,6 @@ nonisolated protocol APIKeyStore: Sendable {
     func hasKey(forProvider providerId: String) -> Bool
 }
 
-nonisolated extension APIKeyStore {
-    static func scopedAccount(providerId: String, authority: String) -> String {
-        "\(providerId)@\(authority)"
-    }
-
-    func saveKey(_ key: String, for provider: AIProviderConfig) throws {
-        guard let authority = AIProviderURLResolver.authorityKey(for: provider.baseUrl) else {
-            throw AIProviderURLValidationError.invalidURL
-        }
-        try saveKey(key, forProvider: Self.scopedAccount(providerId: provider.id, authority: authority))
-        try deleteKey(forProvider: provider.id)
-    }
-
-    func readKey(for provider: AIProviderConfig) throws -> String? {
-        guard let authority = AIProviderURLResolver.authorityKey(for: provider.baseUrl) else {
-            return nil
-        }
-        if let scoped = try readKey(forProvider: Self.scopedAccount(providerId: provider.id, authority: authority)),
-           !scoped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        { // swiftlint:disable:this opening_brace
-            return scoped
-        }
-        return try readKey(forProvider: provider.id)
-    }
-
-    func deleteKey(for provider: AIProviderConfig) throws {
-        if let authority = AIProviderURLResolver.authorityKey(for: provider.baseUrl) {
-            try deleteKey(forProvider: Self.scopedAccount(providerId: provider.id, authority: authority))
-        }
-        try deleteKey(forProvider: provider.id)
-    }
-
-    func hasKey(for provider: AIProviderConfig) -> Bool {
-        guard let key = try? readKey(for: provider) else { return false }
-        return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-}
-
 /// Apple Keychain wrapper scoped strictly to `com.tungxuan.abook` with device-local foreground protection.
 final nonisolated class KeychainService: APIKeyStore, @unchecked Sendable {
     static let defaultService = "com.tungxuan.abook"

@@ -10,25 +10,27 @@ extension PiEngine {
         studyToolService.disarm()
     }
 
+    // swiftlint:disable:next function_parameter_count
     func armServicesForTurn(
         capability: TurnCapability,
         sessionId: Int,
         context: TurnBookContext,
-        credentials: ResolvedTurnCredentials,
-        authHeaderStyle: AIAuthHeaderStyle
+        baseURL: URL,
+        apiKey: String?,
+        provider: AIProviderConfig
     ) throws {
         try bookToolService.arm(capability: capability, context: context)
         studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: context.bookKey)
         netProxy.arm(ArmedProviderTransport(
             capability: capability,
-            baseURL: credentials.baseURL,
-            authHeaderStyle: authHeaderStyle,
-            apiKey: credentials.apiKey,
-            useExactRequestURL: credentials.useExactRequestURL
+            baseURL: baseURL,
+            authHeaderStyle: provider.authHeaderStyle,
+            apiKey: apiKey,
+            useExactRequestURL: provider.useExactRequestURL
         ))
     }
 
-    func resolveTransportCredentials(provider: AIProviderConfig) throws -> ResolvedTurnCredentials {
+    func resolveTransportCredentials(provider: AIProviderConfig) throws -> (URL, String?) {
         let resolved: ResolvedProviderEndpoints
         do {
             resolved = try AIProviderURLResolver.resolve(
@@ -39,20 +41,12 @@ extension PiEngine {
             throw PiEngineError.invalidProviderURL(provider.baseUrl)
         }
         if provider.requiresAPIKey {
-            guard let stored = try keyStore.readKey(for: provider), !stored.isEmpty else {
+            guard let stored = try keyStore.readKey(forProvider: provider.id), !stored.isEmpty else {
                 throw PiEngineError.missingAPIKey(provider.id)
             }
-            return ResolvedTurnCredentials(
-                baseURL: resolved.engineBaseURL,
-                apiKey: stored,
-                useExactRequestURL: resolved.useExactRequestURL
-            )
+            return (resolved.engineBaseURL, stored)
         }
-        return ResolvedTurnCredentials(
-            baseURL: resolved.engineBaseURL,
-            apiKey: try? keyStore.readKey(for: provider),
-            useExactRequestURL: resolved.useExactRequestURL
-        )
+        return (resolved.engineBaseURL, try? keyStore.readKey(forProvider: provider.id))
     }
 
     // swiftlint:disable:next function_parameter_count
