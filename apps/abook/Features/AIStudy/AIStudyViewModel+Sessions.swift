@@ -156,13 +156,7 @@ extension AIStudyViewModel {
             oldestTranscriptEntryId = snap.oldestEntryId
             isSessionInterrupted = snap.interrupted || (session.interruptedTurn != nil)
             if !isStreaming {
-                spoilerGuardEnabled = session.spoilerGuardEnabled
-                if let pending = pendingInitialPreset {
-                    selectedPreset = pending
-                    pendingInitialPreset = nil
-                } else if let preset = StudyPromptPresetID(rawValue: session.presetId) {
-                    selectedPreset = preset
-                }
+                applyLoadedSessionPreferences(session)
             }
             refreshAttachmentStatus()
             loadedTranscriptSessionId = sessionId
@@ -171,6 +165,18 @@ extension AIStudyViewModel {
             loadedTranscriptSessionId = nil
             spoilerGuardEnabled = true
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func applyLoadedSessionPreferences(_ session: StudySessionSummary) {
+        spoilerGuardEnabled = session.spoilerGuardEnabled
+        if let pending = pendingInitialPreset {
+            selectedPreset = pending
+            if !isBooting, !pendingSessionRefresh {
+                pendingInitialPreset = nil
+            }
+        } else if let preset = StudyPromptPresetID(rawValue: session.presetId) {
+            selectedPreset = preset
         }
     }
 

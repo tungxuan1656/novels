@@ -27,44 +27,17 @@ final class AIStudyAndSettingsTests: XCTestCase {
         let quiz1 = StudyQuizPresentation(sessionId: 7, quizId: "q-1", questions: [])
         let quizOld = StudyQuizPresentation(sessionId: 7, quizId: "q-older", questions: [])
         let quizLive = StudyQuizPresentation(sessionId: 7, quizId: "q-live", questions: [])
-
-        let items: [StudyTranscriptItem] = [
+        func quizItem(_ id: Int, err: Bool, presented: Bool, dup: Bool) -> StudyTranscriptItem {
             StudyTranscriptItem(
-                id: 10,
-                kind: .tool,
-                text: "{}",
-                thinking: "",
-                toolName: "study_present_quiz",
-                isError: true,
-                errorMessage: "err",
-                quizId: "q-1",
-                quizPresented: false,
-                quizDuplicate: false
-            ),
-            StudyTranscriptItem(
-                id: 11,
-                kind: .tool,
-                text: "{}",
-                thinking: "",
-                toolName: "study_present_quiz",
-                isError: false,
-                errorMessage: nil,
-                quizId: "q-1",
-                quizPresented: true,
-                quizDuplicate: false
-            ),
-            StudyTranscriptItem(
-                id: 12,
-                kind: .tool,
-                text: "{}",
-                thinking: "",
-                toolName: "study_present_quiz",
-                isError: false,
-                errorMessage: nil,
-                quizId: "q-1",
-                quizPresented: true,
-                quizDuplicate: true
-            ),
+                id: id, kind: .tool, text: "{}", thinking: "", toolName: "study_present_quiz",
+                isError: err, errorMessage: err ? "err" : nil,
+                quizId: "q-1", quizPresented: presented, quizDuplicate: dup
+            )
+        }
+        let items = [
+            quizItem(10, err: true, presented: false, dup: false),
+            quizItem(11, err: false, presented: true, dup: false),
+            quizItem(12, err: false, presented: true, dup: true),
         ]
 
         // While older pages remain unloaded, q-older must NOT render as a bottom fallback
@@ -447,6 +420,37 @@ extension AIStudyAndSettingsTests {
         await create2.value
         XCTAssertFalse(vm.isCreatingSession)
         XCTAssertEqual(coordinator.listCalls, 2)
+    }
+
+    func testGuidedStudyPresetSurvivesBootAndQueuedRefreshDrain() async {
+        let importId = UUID().uuidString
+        let coordinator = GatedStudyCoordinator()
+        coordinator.sessions = [
+            StudySessionSummary(
+                id: 1, bookKey: "pdf:book-1", importId: importId, title: "Q&A",
+                createdAt: 1, lastActiveAt: 1, spoilerGuardEnabled: true,
+                presetId: StudyPromptPresetID.qaTutor.rawValue,
+                modelProvider: "openai", modelId: "gpt-test", interruptedTurn: nil
+            ),
+        ]
+        let vm = AIStudyViewModel(
+            format: .pdf, slug: "book-1", importId: importId, bookTitle: "Book 1",
+            committedSpoilerUnitProvider: { 0 },
+            coordinator: coordinator, settingsStore: settingsStore, keyStore: keyStore,
+            notificationCenter: center
+        )
+        vm.selectPresetForNextOpen(.guidedStudy)
+        coordinator.gateList = true
+        let boot = Task { await vm.onPanelOpened() }
+        await coordinator.waitForListStart()
+        center.post(name: .abookStudySessionsDidChange, object: nil, userInfo: ["sessionId": 99])
+        coordinator.gateList = false
+        coordinator.releaseList()
+        await boot.value
+        XCTAssertEqual(coordinator.listCalls, 2)
+        XCTAssertEqual(vm.selectedPreset, .guidedStudy)
+        await vm.selectSession(1)
+        XCTAssertEqual(vm.selectedPreset, .qaTutor)
     }
 
     func testSourceJumpResolverRequiresExactLiveRevisionAndAllowsDetachedLiveBook() throws {

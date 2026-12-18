@@ -322,9 +322,9 @@ final class AIStudyViewModel {
         isBooting = true
         errorMessage = nil
         await performPanelBoot()
-        pendingInitialPreset = nil
         isBooting = false
         await drainPendingSessionRefreshIfIdle()
+        pendingInitialPreset = nil
     }
 
     private func performPanelBoot() async {
