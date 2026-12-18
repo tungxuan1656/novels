@@ -878,6 +878,92 @@ test("concurrent session creations share one in-flight writable recovery without
 	rmSync(testDir, { recursive: true, force: true });
 });
 
+test("in-flight read-only transcript load drains cleanly before concurrent writable recovery closes the old store", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-read-before-recovery-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+
+	// Seed one existing session on disk
+	const seedRuntime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+	});
+	const seeded = await seedRuntime.createSession({
+		bookKey: "epub:seeded",
+		importId: "imp-1",
+		title: "Seeded Session",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await seedRuntime.closeHarness();
+
+	// Reopen read-only with a controllable gate on the read-only schema query
+	let schemaQueryReached;
+	const schemaReached = new Promise((resolve) => {
+		schemaQueryReached = resolve;
+	});
+	let releaseSchemaQuery;
+	const waitSchemaQuery = new Promise((resolve) => {
+		releaseSchemaQuery = resolve;
+	});
+	let gateArmed = false;
+
+	const runtime = new StudyEngineRuntime({
+		generation: 2,
+		openDatabase: async (_gen, mode) => {
+			const rawDb = openSqliteWithMode(dbPath, mode);
+			if (mode !== "readOnly" || !rawDb) return rawDb;
+			return {
+				get: async (sql, ...args) => {
+					if (gateArmed && sql.includes("sqlite_master")) {
+						gateArmed = false;
+						schemaQueryReached();
+						await waitSchemaQuery;
+					}
+					return rawDb.get(sql, ...args);
+				},
+				all: (...args) => rawDb.all(...args),
+				run: (...args) => rawDb.run(...args),
+				exec: (...args) => rawDb.exec(...args),
+				transaction: (...args) => rawDb.transaction(...args),
+				close: () => rawDb.close(),
+			};
+		},
+		providers: providerConfig,
+	});
+	await runtime.openReadOnly();
+
+	// Window A starts getTranscript and suspends inside read-only schema query
+	gateArmed = true;
+	const readA = runtime.getTranscript(seeded.id);
+	await schemaReached;
+
+	// Window B starts createSession -> triggers writable recovery while Window A is still reading!
+	const createB = runtime.createSession({
+		bookKey: "epub:second",
+		importId: "imp-2",
+		title: "Second Session",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	// Window C arrives after recovery started -> must wait for recovery rather than starving it
+	const listC = runtime.listSessions();
+	await Promise.resolve();
+
+	// Release Window A -> A drains cleanly, then recovery closes read-only DB, B creates, C lists both!
+	releaseSchemaQuery();
+	const [transcriptA, createdB, sessionsC] = await Promise.all([readA, createB, listC]);
+	assert.equal(transcriptA.session?.id, seeded.id);
+	assert.equal(createdB.bookKey, "epub:second");
+	assert.equal(sessionsC.length >= 1, true);
+	assert.equal((await runtime.listSessions()).length, 2);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 	rmSync(sessionsModulePath, { force: true });

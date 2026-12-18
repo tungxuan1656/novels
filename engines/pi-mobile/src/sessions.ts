@@ -113,6 +113,8 @@ export class StudyEngineRuntime {
 	private writableRecoveryPromise: Promise<RecoverySummary> | null = null;
 	private reservedTurnId: string | null = null;
 	private activeHarnessOps = 0;
+	private activeReadCount = 0;
+	private readDrainResolvers: Array<() => void> = [];
 	private isDeleting = false;
 	private cancelledTurnIds = new Set<string>();
 	private activeTurn: ActiveTurnContext | null = null;
@@ -196,6 +198,14 @@ export class StudyEngineRuntime {
 	}
 
 	private async performWritableRecovery(): Promise<RecoverySummary> {
+		// Drain any already-admitted read-only/harness reads BEFORE closing the old DB/harness.
+		// New reads see `writableRecoveryPromise !== null` and wait for recovery instead of starving it.
+		if (this.activeReadCount > 0) {
+			await new Promise<void>((resolve) => {
+				this.readDrainResolvers.push(resolve);
+			});
+		}
+
 		this.activeTurn = null;
 		await this.closeHarness();
 
@@ -279,21 +289,40 @@ export class StudyEngineRuntime {
 		};
 	}
 
-	async listSessions(bookKey?: string): Promise<StudySessionMeta[]> {
+	private async withReadBarrier<T>(fn: () => Promise<T>): Promise<T> {
 		if (this.isDeleting) {
 			throw new Error("Study history deletion is in progress");
 		}
-		this.activeHarnessOps += 1;
-		try {
-			if (this.writableRecoveryPromise) {
-				await this.writableRecoveryPromise;
+		while (this.writableRecoveryPromise) {
+			await this.writableRecoveryPromise;
+			if (this.isDeleting) {
+				throw new Error("Study history deletion is in progress");
 			}
-			const sessions = await this.readSessionsFromCurrentStore();
-			const projected = this.projectInterruptedState(sessions);
-			return bookKey ? projected.filter((s) => s.bookKey === bookKey) : projected;
-		} finally {
-			this.activeHarnessOps -= 1;
 		}
+		this.activeHarnessOps += 1;
+		this.activeReadCount += 1;
+		try {
+			return await fn();
+		} finally {
+			this.activeReadCount -= 1;
+			this.activeHarnessOps -= 1;
+			if (this.activeReadCount === 0 && this.readDrainResolvers.length > 0) {
+				const resolvers = this.readDrainResolvers.splice(0);
+				for (const resolve of resolvers) {
+					resolve();
+				}
+			}
+		}
+	}
+
+	private async listSessionsInternal(bookKey?: string): Promise<StudySessionMeta[]> {
+		const sessions = await this.readSessionsFromCurrentStore();
+		const projected = this.projectInterruptedState(sessions);
+		return bookKey ? projected.filter((s) => s.bookKey === bookKey) : projected;
+	}
+
+	async listSessions(bookKey?: string): Promise<StudySessionMeta[]> {
+		return this.withReadBarrier(() => this.listSessionsInternal(bookKey));
 	}
 
 	async getTranscript(sessionId: number): Promise<{
@@ -301,15 +330,8 @@ export class StudyEngineRuntime {
 		items: TranscriptItem[];
 		interrupted: boolean;
 	}> {
-		if (this.isDeleting) {
-			throw new Error("Study history deletion is in progress");
-		}
-		this.activeHarnessOps += 1;
-		try {
-			if (this.writableRecoveryPromise) {
-				await this.writableRecoveryPromise;
-			}
-			const sessions = await this.listSessions();
+		return this.withReadBarrier(async () => {
+			const sessions = await this.listSessionsInternal();
 			const session = sessions.find((s) => s.id === sessionId) ?? null;
 			if (!session) {
 				return { session: null, items: [], interrupted: false };
@@ -343,9 +365,7 @@ export class StudyEngineRuntime {
 			}
 			const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
 			return { session, items: transcriptOf(entries), interrupted };
-		} finally {
-			this.activeHarnessOps -= 1;
-		}
+		});
 	}
 
 	async createSession(params: {
