@@ -1,6 +1,6 @@
 # Task: ABook Phase 5 — Offline Highlights & Notes
 
-- **Status:** active
+- **Status:** done
 - **Owner:** agent (lean design reviewed with `pi` at `--effort medium` via `ctx_e9540ddc51f0`)
 - **Depends on:** Phase 4b (`PR #69`)
 - **Canonical docs:** [library-and-reading.md](../docs/abook/product/library-and-reading.md), [domain-model.md](../docs/abook/product/domain-model.md), [local-data.md](../docs/abook/contracts/local-data.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [task-abook-post-v1-roadmap.md](task-abook-post-v1-roadmap.md)
@@ -27,11 +27,11 @@
 
 ## Acceptance Criteria
 
-- [ ] `AnnotationStore` serializes revision checks and read-modify-write under the repository root lock, rejects stale/missing revisions without creating folders, preserves corrupt/unreadable sidecars, and exports clean Markdown.
-- [ ] EPUB selection projects exact UTF-16 locators across inline elements/collapsed whitespace, paints/unwraps `<mark class="abook-hl">` cleanly, and supports tap-to-edit + exact-duplicate/overlap handling.
-- [ ] PDF validates single-page contiguous ranges with round-trip verification, shows a clear cue on cross-page selection, and renders/cleans up in-memory multiline `PDFAnnotation` highlights without mutating `book.pdf`.
-- [ ] Jumping from `AnnotationsSheet` uses the non-committing peek path, and `"Hỏi AI"` on a saved future-unit highlight+note neither advances Spoiler Guard nor leaks quote/note into `draftText` or outbound requests while blocked.
-- [ ] Full `./init.sh` passes with lean focused tests and independent `pi` (`--effort medium`) review approves before merge.
+- [x] `AnnotationStore` serializes revision checks and read-modify-write under the repository root lock, rejects stale/missing revisions without creating folders, preserves corrupt/unreadable sidecars, and exports clean Markdown.
+- [x] EPUB selection projects exact UTF-16 locators across inline elements/collapsed whitespace, paints/unwraps `<mark class="abook-hl">` cleanly, and supports tap-to-edit + exact-duplicate/overlap handling.
+- [x] PDF validates single-page contiguous ranges with round-trip verification, shows a clear cue on cross-page selection, and renders/cleans up in-memory multiline `PDFAnnotation` highlights without mutating `book.pdf`.
+- [x] Jumping from `AnnotationsSheet` uses the non-committing peek path, and `"Hỏi AI"` on a saved future-unit highlight+note neither advances Spoiler Guard nor leaks quote/note into `draftText` or outbound requests while blocked.
+- [x] Full `./init.sh` passes with lean focused tests and independent `pi` (`--effort medium`) review approves before merge.
 
 ## Non-Goals
 
@@ -39,4 +39,9 @@
 
 ## Evidence
 
-*(To be filled upon verification and independent `pi` review.)*
+- **Independent `pi` design & code reviews (`--effort medium`):**
+  - Design review: `ctx_e9540ddc51f0` (`/tmp/abook-phase5-design-review.md`).
+  - Code review round 1: `ctx_d84959989217` (`/tmp/abook-phase5-review-report.md` — 4 P2 + 1 P3 found and fixed in `218a387`: Vietnamese `Localizable.xcstrings` destructive warnings, stale new-note conflict protection, UTF-16 surrogate-safe witness/quote slicing, decoded sidecar locator/overflow validation, standalone inline whitespace `<mark>` painting).
+  - Re-review round 2: `ctx_6ed211740a0e` (`/tmp/abook-phase5-rereview-report.md` — **APPROVE**, 0 remaining blockers).
+- **Full verification (`./init.sh` at `218a387`):** Passed all checks — SwiftFormat, strict SwiftLint across `apps/` (0 violations), `pi-mobile` typecheck + 10/10 Node tests (unchanged), iPhone 17 Pro (`iOS 26.5`) + iPad (`iPadOS 26.2`) + unsigned macOS builds for both `novels` and `abook`, `novelsTests`, and `abookTests` (including all 4 focused Phase 5 tests: `testAnnotationStoreTransactionsRevisionLockCorruptSidecarAndMarkdownExport`, `testPDFHighlightRangeExtractionAndCrossPageRejection`, `testSavedFutureHighlightWithNoteRespectsSpoilerGuardWithoutLeakingDraft`, and `testEPUBHighlightBridgeProjectsInlineNodesAndRendersMarks`).
+- **Coverage limits:** Simulator and unsigned macOS checks do not prove `iOS/macOS 26.0` minimum-OS runtime, signed Finder/"Open With" sandboxing, live-network EPUB isolation, signed macOS Data Protection Keychain, live cloud/LAN providers, or manual interactive multiwindow / rotated-cropped PDF visual smoke checks (note: `pi` independently ran a macOS PDFKit paint probe on 0/90/180/270° rotated offset-cropBox pages).

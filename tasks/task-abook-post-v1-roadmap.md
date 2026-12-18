@@ -1,6 +1,6 @@
 # Task: ABook Locked Post-v1 Roadmap (Step 0 & Phases 4–7)
 
-- **Status:** active (Step 0, Phase 4a & Phase 4b done; Phase 5 active; Phases 6–7 queued in order)
+- **Status:** active (Step 0, Phase 4a, Phase 4b & Phase 5 done; Phases 6–7 queued in order)
 - **Owner:** agent (architectural sign-off with `pi` via `task_638447c606d6`, `task_ea9409a38d62`, `task_e494f84088cd`)
 - **Depends on:** PR #58–#64 (`task-abook-settings-and-display-names.md`)
 - **Canonical docs:** [overview.md](../docs/abook/product/overview.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md), [SECURITY.md](../SECURITY.md)
@@ -26,7 +26,7 @@
    - Attach/detach up to 5 active books per conversation with per-book committed Spoiler Guard & revision pinning; explicitly disclose that detaching stops future tool access without redacting prior history.
    - Scope `book_outline`, `book_read`, `book_search` by explicit `bookId` with practical output caps + shared per-turn evidence cap + cross-book `codemode` queries (keeping upstream `pi-durable` 128K+ model defaults; no small-model `contextWindow` Settings UI per owner decision).
    - Native **"Đã dựa trên" (`Drew on`)** tappable chips derived strictly from verified tool outputs (direct + nested `codemode`) & vetted user passages, jumping via non-persisting peek without moving committed reading progress or `activeSession`.
-4. **Phase 5 (`active`) — Offline Highlights & Notes:**
+4. **Phase 5 (`done`) — Offline Highlights & Notes:**
    - Tracked in [task-abook-phase-5.md](task-abook-phase-5.md).
    - Single-color highlight + optional plain note per book revision (`annotations.json` under the book folder, serialized under repository root lock with atomic writes, EPUB UTF-16 DOM-verified locator, PDF single-page contiguous range with clear cue for cross-page selection, peek jump, Markdown export, Spoiler-safe Ask AI).
 5. **Phase 6 (`todo`) — `LearnHarness` Guided Study Loop (`Measure → Plan → Teach → Practice`):**
@@ -36,4 +36,4 @@
 
 ## Next Action
 
-Complete Phase 5 (Offline Highlights & Notes), then start Phase 6 (`LearnHarness` Guided Study Loop) when approved by the user.
+Start Phase 6 (`LearnHarness` Guided Study Loop) when approved by the user.
