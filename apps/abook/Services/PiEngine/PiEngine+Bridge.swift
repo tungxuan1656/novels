@@ -14,17 +14,17 @@ extension PiEngine {
     func armServicesForTurn(
         capability: TurnCapability,
         sessionId: Int,
-        context: TurnBookContext?,
+        contexts: [TurnBookContext],
         baseURL: URL,
         apiKey: String?,
         provider: AIProviderConfig
     ) throws {
-        if let context {
-            try bookToolService.arm(capability: capability, context: context)
+        if !contexts.isEmpty {
+            try bookToolService.arm(capability: capability, contexts: contexts)
         } else {
             bookToolService.disarm()
         }
-        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: context?.bookKey ?? "")
+        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: contexts.first?.bookKey ?? "")
         netProxy.arm(ArmedProviderTransport(
             capability: capability,
             baseURL: baseURL,
@@ -74,7 +74,8 @@ extension PiEngine {
         sessionId: Int,
         turnId: String,
         capabilityToken: String,
-        context: TurnBookContext?,
+        contexts: [TurnBookContext],
+        userSources: [StudySourceReference] = [],
         text: String?,
         continueInterrupted: Bool,
         presetId: StudyPromptPresetID,
@@ -82,30 +83,33 @@ extension PiEngine {
         model: ActiveModelSelection,
         thinkingLevel: AIThinkingLevel = .off
     ) -> [String: Any] {
+        let booksPayload: [[String: Any]] = contexts.enumerated().map { index, context in
+            let alias = context.attachmentAlias?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return [
+                "alias": (alias?.isEmpty == false ? alias! : "b\(index + 1)"),
+                "bookKey": context.bookKey,
+                "importId": context.importId,
+                "title": context.bookTitle,
+                "format": context.format.rawValue,
+                "committedUnitIndex": context.maxAllowedUnit,
+                "spoilerGuardEnabled": context.spoilerGuardEnabled,
+                "maxAllowedUnit": context.maxAllowedUnit,
+            ]
+        }
         var params: [String: Any] = [
             "sessionId": sessionId,
             "turnId": turnId,
             "requestId": UUID().uuidString,
             "capabilityToken": capabilityToken,
             "continueInterrupted": continueInterrupted,
-            "spoilerGuardEnabled": context?.spoilerGuardEnabled ?? true,
-            "maxAllowedUnit": context?.maxAllowedUnit ?? 0,
+            "books": booksPayload,
             "presetId": presetId.rawValue,
             "presetPrompt": presetPrompt,
             "model": ["provider": model.providerId, "modelId": model.modelId],
             "thinkingLevel": thinkingLevel.rawValue,
         ]
-        if let context {
-            params["bookKey"] = context.bookKey
-            params["importId"] = context.importId
-            params["bookFormat"] = context.format.rawValue
-            params["committedUnitIndex"] = context.maxAllowedUnit
-            if let alias = context.attachmentAlias {
-                params["attachmentAlias"] = alias
-            }
-        } else {
-            params["bookKey"] = NSNull()
-            params["importId"] = NSNull()
+        if !userSources.isEmpty {
+            params["userSources"] = userSources.map { $0.toEngineDictionary() }
         }
         if let text {
             params["text"] = text
@@ -327,7 +331,7 @@ extension PiEngine {
         activeTurnId = nil
         activeEventTurnId = nil
         activeSessionId = nil
-        activeBookKey = nil
+        activeBookKeys = []
         releaseAllTurnWaiters()
         isOpened = false
         disarmAllServices()

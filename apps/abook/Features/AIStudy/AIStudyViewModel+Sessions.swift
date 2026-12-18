@@ -196,7 +196,7 @@ extension AIStudyViewModel {
             }
             spoilerGuardEnabled = true
             let created = try await coordinator.createSession(
-                context: makeTurnContext(forSessionCreation: true),
+                context: makeTurnContexts(forSessionCreation: true).first,
                 bookTitle: bookTitle,
                 title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
                 presetId: selectedPreset,
@@ -260,7 +260,7 @@ extension AIStudyViewModel {
         hasMoreOlderTranscript = false
         oldestTranscriptEntryId = nil
         isSessionInterrupted = false
-        activeAttachmentStatus = .none
+        attachmentStatuses = []
         if resetSpoiler {
             spoilerGuardEnabled = true
         }
@@ -317,20 +317,36 @@ extension AIStudyViewModel {
             let newImportId = notification.userInfo?["importId"] as? String
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let relevantKey = self.bookKey
-                guard !relevantKey.isEmpty, changedKey == relevantKey else { return }
+                self.libraryVersion += 1
+                let attachedKeys = Set(self.selectedSession?.attachments.map(\.bookKey) ?? [])
+                let matchesReaderBook = !self.isStandaloneMode && !self.bookKey.isEmpty && changedKey == self.bookKey
+                let matchesAttachment = changedKey.map { attachedKeys.contains($0) } ?? false
+                guard matchesReaderBook || matchesAttachment else { return }
                 if action == "deleted" {
-                    // Independent conversations survive book deletion: preserve sessions, transcript & quizzes.
-                    if !self.isStandaloneMode {
+                    if matchesReaderBook {
                         self.isBookDeleted = true
                     }
-                    self.attachedPassage = nil
-                    self.pendingSpoilerPassage = nil
+                    if self.attachedPassage?.bookKey == changedKey {
+                        self.attachedPassage = nil
+                    }
+                    if self.pendingSpoilerPassage?.bookKey == changedKey {
+                        self.pendingSpoilerPassage = nil
+                    }
                     self.refreshAttachmentStatus()
                 } else if action == "overwritten" {
-                    if !self.isStandaloneMode, newImportId == nil || newImportId != self.currentImportId {
+                    if matchesReaderBook, newImportId == nil || newImportId != self.currentImportId {
                         self.isBookRevisionStale = true
+                    }
+                    if let passage = self.attachedPassage,
+                       passage.bookKey == changedKey,
+                       newImportId == nil || newImportId != passage.importId
+                    { // swiftlint:disable:this opening_brace
                         self.attachedPassage = nil
+                    }
+                    if let pending = self.pendingSpoilerPassage,
+                       pending.bookKey == changedKey,
+                       newImportId == nil || newImportId != pending.importId
+                    { // swiftlint:disable:this opening_brace
                         self.pendingSpoilerPassage = nil
                     }
                     self.refreshAttachmentStatus()

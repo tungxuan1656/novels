@@ -12,6 +12,7 @@ struct AppRoot: View {
     @State private var router: Router
     @State private var libraryViewModel: LibraryViewModel
     @State private var settingsStore: SettingsStore
+    @State private var activeSourcePeek: StudySourcePeekRequest?
 
     init() {
         let router = Router()
@@ -47,7 +48,19 @@ struct AppRoot: View {
         .environment(router)
         .environment(router.toast)
         .environment(settingsStore)
+        .environment(\.openStudySource) { request in
+            activeSourcePeek = request
+        }
         .toast(center: router.toast)
+        .sheet(item: $activeSourcePeek) { request in
+            StudySourcePreviewSheet(
+                request: request,
+                epubRepository: router.epubRepository,
+                pdfRepository: router.pdfRepository,
+                settingsStore: settingsStore,
+                onClose: { activeSourcePeek = nil }
+            )
+        }
         .onOpenURL { url in
             selectedTab = .library
             handleOpenURL(url)

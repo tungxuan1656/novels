@@ -254,6 +254,7 @@ nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, I
 }
 
 nonisolated struct BookAttachment: Codable, Equatable, Hashable, Sendable, Identifiable {
+    static let maxPerConversation = 5
     let alias: String
     let bookKey: String
     let importId: String
@@ -290,6 +291,7 @@ nonisolated struct TurnBookContext: Equatable, Sendable {
     /// Un-committed search peeks MUST NOT advance this value.
     let maxAllowedUnit: Int
     let attachmentAlias: String?
+    let bookTitle: String
 
     init(
         format: BookFormat,
@@ -297,7 +299,8 @@ nonisolated struct TurnBookContext: Equatable, Sendable {
         importId: String,
         spoilerGuardEnabled: Bool,
         maxAllowedUnit: Int,
-        attachmentAlias: String? = nil
+        attachmentAlias: String? = nil,
+        bookTitle: String = ""
     ) {
         self.format = format
         self.slug = slug
@@ -305,6 +308,7 @@ nonisolated struct TurnBookContext: Equatable, Sendable {
         self.spoilerGuardEnabled = spoilerGuardEnabled
         self.maxAllowedUnit = maxAllowedUnit
         self.attachmentAlias = attachmentAlias
+        self.bookTitle = bookTitle
     }
 
     var bookKey: String {
@@ -450,6 +454,7 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
     let quizId: String?
     let quizPresented: Bool
     let quizDuplicate: Bool
+    let sources: [StudySourceReference]
 
     init(
         id: Int,
@@ -461,7 +466,8 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
         errorMessage: String?,
         quizId: String? = nil,
         quizPresented: Bool = false,
-        quizDuplicate: Bool = false
+        quizDuplicate: Bool = false,
+        sources: [StudySourceReference] = []
     ) {
         self.id = id
         self.kind = kind
@@ -473,6 +479,7 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
         self.quizId = quizId
         self.quizPresented = quizPresented
         self.quizDuplicate = quizDuplicate
+        self.sources = sources
     }
 }
 

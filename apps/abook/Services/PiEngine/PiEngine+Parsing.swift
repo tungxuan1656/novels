@@ -89,7 +89,8 @@ extension PiEngine {
                 errorMessage: dict["error"] as? String,
                 quizId: dict["quizId"] as? String,
                 quizPresented: dict["quizPresented"] as? Bool ?? false,
-                quizDuplicate: dict["quizDuplicate"] as? Bool ?? false
+                quizDuplicate: dict["quizDuplicate"] as? Bool ?? false,
+                sources: parseSources(dict["sources"])
             )
         }
     }
@@ -153,6 +154,25 @@ extension PiEngine {
             explanation: explanation,
             citation: dict["citation"] as? String
         )
+    }
+
+    private static func parseSources(_ raw: Any?) -> [StudySourceReference] {
+        guard let list = raw as? [[String: Any]] else { return [] }
+        return list.compactMap { dict in
+            guard let bookKey = dict["bookKey"] as? String, !bookKey.isEmpty,
+                  let importId = dict["importId"] as? String, !importId.isEmpty,
+                  let unitIndex = dict["unitIndex"] as? Int, unitIndex >= 0
+            else { return nil }
+            let format = (dict["format"] as? String).flatMap(BookFormat.init(rawValue:))
+            return StudySourceReference(
+                bookKey: bookKey,
+                importId: importId,
+                unitIndex: unitIndex,
+                title: dict["title"] as? String,
+                bookTitle: dict["bookTitle"] as? String,
+                format: format
+            )
+        }
     }
 }
 

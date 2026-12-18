@@ -59,21 +59,20 @@ protocol StudyEngineControlling: AnyObject {
         presetId: StudyPromptPresetID,
         model: ActiveModelSelection
     ) async throws -> StudySessionSummary
-    // swiftlint:disable:next function_parameter_count
-    func updateAttachment(
+    func updateAttachments(
         sessionId: Int,
-        expectedAlias: String?,
+        expectedAliases: [String],
         expectedNextAliasIndex: Int,
-        oldBookKey: String?,
-        newContext: TurnBookContext?,
-        newBookTitle: String
+        fencedBookKeys: Set<String>,
+        action: StudyAttachmentMutationAction
     ) async throws -> StudySessionSummary
     func deleteSession(sessionId: Int) async throws
     // swiftlint:disable:next function_parameter_count
     func sendTurn(
         ownerId: UUID,
         sessionId: Int,
-        context: TurnBookContext?,
+        contexts: [TurnBookContext],
+        userSources: [StudySourceReference],
         text: String?,
         continueInterrupted: Bool,
         presetId: StudyPromptPresetID,
@@ -98,5 +97,35 @@ extension StudyEngineControlling {
         model: ActiveModelSelection
     ) async throws -> StudySessionSummary {
         try await createSession(context: context, bookTitle: "", title: title, presetId: presetId, model: model)
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func sendTurn(
+        ownerId: UUID,
+        sessionId: Int,
+        context: TurnBookContext?,
+        text: String?,
+        continueInterrupted: Bool,
+        presetId: StudyPromptPresetID,
+        presetPrompt: String,
+        model: ActiveModelSelection,
+        provider: AIProviderConfig,
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel
+    ) async throws -> PiTurnResult {
+        try await sendTurn(
+            ownerId: ownerId,
+            sessionId: sessionId,
+            contexts: context.map { [$0] } ?? [],
+            userSources: [],
+            text: text,
+            continueInterrupted: continueInterrupted,
+            presetId: presetId,
+            presetPrompt: presetPrompt,
+            model: model,
+            provider: provider,
+            providers: providers,
+            thinkingLevel: thinkingLevel
+        )
     }
 }

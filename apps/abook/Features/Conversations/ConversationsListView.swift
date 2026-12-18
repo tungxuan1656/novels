@@ -206,7 +206,7 @@ private extension ConversationsListView {
                             .foregroundStyle(.orange)
                     }
                 }
-                attachmentSubtitle(row.attachmentStatus)
+                attachmentSubtitle(for: row)
             }
         }
         #if os(iOS)
@@ -235,6 +235,34 @@ private extension ConversationsListView {
         }
     }
     #endif
+
+    @ViewBuilder
+    func attachmentSubtitle(for row: ConversationsListViewModel.Row) -> some View {
+        if row.attachmentStatuses.count > 1 {
+            let hasIssue = row.attachmentStatuses.contains(where: \.isReadOnly)
+            let titles = row.attachmentStatuses
+                .map(\.displayTitle)
+                .filter { !$0.isEmpty }
+                .joined(separator: ", ")
+            HStack(spacing: 6) {
+                badgePill(
+                    String(
+                        localized: "conversations.badge.multiBooks",
+                        defaultValue: "\(row.attachmentStatuses.count) sách"
+                    ),
+                    color: hasIssue ? .orange : DesignTokens.accent
+                )
+                if !titles.isEmpty {
+                    Text(titles)
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(DesignTokens.muted)
+                        .lineLimit(1)
+                }
+            }
+        } else {
+            attachmentSubtitle(row.attachmentStatus)
+        }
+    }
 
     @ViewBuilder
     func attachmentSubtitle(_ status: StudyAttachmentStatus) -> some View {

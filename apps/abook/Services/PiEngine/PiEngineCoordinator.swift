@@ -21,7 +21,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
 
     private var engine: PiEngine?
     private var activeTurnOwnerId: UUID?
-    private var activeTurnBookKey: String?
+    private var activeTurnBookKeys: Set<String> = []
     private var activeTurnSessionId: Int?
     private var activeAttemptId: UUID?
     private var cancelledAttemptIds: Set<UUID> = []
@@ -189,14 +189,12 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         return created
     }
 
-    // swiftlint:disable:next function_parameter_count
-    func updateAttachment(
+    func updateAttachments(
         sessionId: Int,
-        expectedAlias: String?,
+        expectedAliases: [String],
         expectedNextAliasIndex: Int,
-        oldBookKey: String?,
-        newContext: TurnBookContext?,
-        newBookTitle: String
+        fencedBookKeys: Set<String>,
+        action: StudyAttachmentMutationAction
     ) async throws -> StudySessionSummary {
         guard !isDeletingStudyData, !isUpdatingAttachment else {
             throw StudyCoordinatorError.bookMutationInProgress
@@ -204,21 +202,25 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         guard activeTurnOwnerId == nil else {
             throw StudyCoordinatorError.anotherTurnActive
         }
-        let fencedKeys = Set([oldBookKey, newContext?.bookKey].compactMap { $0 }.filter { !$0.isEmpty })
-        for key in fencedKeys where mutatingBookKeys.contains(key) {
+        let nonEmptyKeys = fencedBookKeys.filter { !$0.isEmpty }
+        for key in nonEmptyKeys where mutatingBookKeys.contains(key) {
             throw StudyCoordinatorError.bookMutationInProgress
         }
-        if let newContext {
-            try verifyLiveBookRevision(for: newContext)
+        if case let .attach(context, _) = action {
+            try verifyLiveBookRevision(for: context)
+        } else if case let .upgradeRevision(_, newImportId, _, _) = action,
+                  let targetKey = nonEmptyKeys.first
+        { // swiftlint:disable:this opening_brace
+            try verifyLiveBookRevision(bookKey: targetKey, expectedImportId: newImportId)
         }
 
         isUpdatingAttachment = true
-        for key in fencedKeys {
+        for key in nonEmptyKeys {
             inFlightAttachmentBookKeys[key, default: 0] += 1
         }
         defer {
             isUpdatingAttachment = false
-            for key in fencedKeys {
+            for key in nonEmptyKeys {
                 let remaining = inFlightAttachmentBookKeys[key, default: 1] - 1
                 if remaining <= 0 {
                     inFlightAttachmentBookKeys.removeValue(forKey: key)
@@ -229,12 +231,11 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         }
 
         let activeEngine = try resolveOrCreateEngine()
-        let updated = try await activeEngine.updateAttachment(
+        let updated = try await activeEngine.updateAttachments(
             sessionId: sessionId,
-            expectedAlias: expectedAlias,
+            expectedAliases: expectedAliases,
             expectedNextAliasIndex: expectedNextAliasIndex,
-            context: newContext,
-            bookTitle: newBookTitle
+            action: action
         )
         postSessionsDidChange(sessionId: updated.id)
         return updated
@@ -298,7 +299,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         created.onContentProcessTerminated = { [weak self] snapshot in
             guard let self else { return }
             self.activeTurnOwnerId = nil
-            self.activeTurnBookKey = nil
+            self.activeTurnBookKeys = []
             self.activeTurnSessionId = nil
             self.activeAttemptId = nil
             for handler in self.terminationHandlers.values {
@@ -345,7 +346,7 @@ extension PiEngineCoordinator {
     }
 
     func invalidateActiveTurn(forBookKey bookKey: String) async {
-        guard activeTurnBookKey == bookKey else { return }
+        guard activeTurnBookKeys.contains(bookKey) else { return }
         if let attemptId = activeAttemptId {
             cancelledAttemptIds.insert(attemptId)
         }
@@ -356,7 +357,8 @@ extension PiEngineCoordinator {
     func sendTurn(
         ownerId: UUID,
         sessionId: Int,
-        context: TurnBookContext?,
+        contexts: [TurnBookContext],
+        userSources: [StudySourceReference] = [],
         text: String?,
         continueInterrupted: Bool,
         presetId: StudyPromptPresetID,
@@ -369,10 +371,11 @@ extension PiEngineCoordinator {
         guard !isDeletingStudyData, !isUpdatingAttachment else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
-        if let context {
-            guard !mutatingBookKeys.contains(context.bookKey) else {
-                throw StudyCoordinatorError.bookMutationInProgress
-            }
+        let bookKeys = Set(contexts.map(\.bookKey))
+        guard mutatingBookKeys.isDisjoint(with: bookKeys) else {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+        for context in contexts {
             try verifyLiveBookRevision(for: context)
         }
         guard activeTurnOwnerId == nil else {
@@ -387,7 +390,7 @@ extension PiEngineCoordinator {
         }
         let attemptId = UUID()
         activeTurnOwnerId = ownerId
-        activeTurnBookKey = context?.bookKey
+        activeTurnBookKeys = bookKeys
         activeTurnSessionId = sessionId
         activeAttemptId = attemptId
         defer { finishTurnAttempt(attemptId: attemptId, ownerId: ownerId) }
@@ -397,11 +400,12 @@ extension PiEngineCoordinator {
         if cancelledAttemptIds.contains(attemptId) {
             return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
         }
-        try validatePostSyncAdmission(provider: provider, context: context, ownerId: ownerId)
+        try validatePostSyncAdmission(provider: provider, bookKeys: bookKeys, ownerId: ownerId)
 
         let result = try await activeEngine.sendTurn(
             sessionId: sessionId,
-            context: context,
+            contexts: contexts,
+            userSources: userSources,
             text: text,
             continueInterrupted: continueInterrupted,
             presetId: presetId,
@@ -412,9 +416,8 @@ extension PiEngineCoordinator {
             expectedAPIKey: .some(expectedAPIKey),
             shouldAbortBeforeAdmission: { [weak self] in
                 guard let self else { return true }
-                let bookMutating = context.map { self.mutatingBookKeys.contains($0.bookKey) } ?? false
                 return self.cancelledAttemptIds.contains(attemptId)
-                    || bookMutating
+                    || !self.mutatingBookKeys.isDisjoint(with: bookKeys)
                     || self.activeTurnOwnerId != ownerId
             }
         )
@@ -426,7 +429,7 @@ extension PiEngineCoordinator {
 private extension PiEngineCoordinator {
     func validatePostSyncAdmission(
         provider: AIProviderConfig,
-        context: TurnBookContext?,
+        bookKeys: Set<String>,
         ownerId: UUID
     ) throws {
         if let pending = pendingProvidersToSync {
@@ -438,10 +441,7 @@ private extension PiEngineCoordinator {
                 throw PiEngineError.credentialChanged
             }
         }
-        if let context, mutatingBookKeys.contains(context.bookKey) {
-            throw StudyCoordinatorError.bookMutationInProgress
-        }
-        guard activeTurnOwnerId == ownerId else {
+        guard mutatingBookKeys.isDisjoint(with: bookKeys), activeTurnOwnerId == ownerId else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
     }
@@ -470,30 +470,28 @@ private extension PiEngineCoordinator {
         cancelledAttemptIds.remove(attemptId)
         guard activeAttemptId == attemptId, activeTurnOwnerId == ownerId else { return }
         activeTurnOwnerId = nil
-        activeTurnBookKey = nil
+        activeTurnBookKeys = []
         activeTurnSessionId = nil
         activeAttemptId = nil
         if let deferred = pendingProvidersToSync {
             pendingProvidersToSync = nil
-            Task { @MainActor [weak self] in
-                await self?.syncProvidersIfIdle(deferred)
-            }
+            Task { @MainActor [weak self] in await self?.syncProvidersIfIdle(deferred) }
         }
         if hasPendingPurgesToFlush {
-            Task { @MainActor [weak self] in
-                try? await self?.flushPendingPurgesIfIdle()
-            }
+            Task { @MainActor [weak self] in try? await self?.flushPendingPurgesIfIdle() }
         }
     }
 
     func verifyLiveBookRevision(for context: TurnBookContext) throws {
-        // swiftlint:disable switch_case_alignment
-        let liveImportId: UUID? = switch context.format {
-            case .epub: try epubRepository.book(slug: context.slug)?.importId
-            case .pdf: try pdfRepository.book(slug: context.slug)?.importId
-        }
-        // swiftlint:enable switch_case_alignment
-        guard let liveImportId else { throw BookToolError.bookNotFound }
-        guard liveImportId.uuidString == context.importId else { throw BookToolError.revisionMismatch }
+        try verifyLiveBookRevision(bookKey: context.bookKey, expectedImportId: context.importId)
+    }
+
+    func verifyLiveBookRevision(bookKey: String, expectedImportId: String) throws {
+        let parts = bookKey.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let format = BookFormat(rawValue: parts[0]) else { throw BookToolError.bookNotFound }
+        let liveId = format == .epub ? try epubRepository.book(slug: parts[1])?.importId
+            : try pdfRepository.book(slug: parts[1])?.importId
+        guard let liveId else { throw BookToolError.bookNotFound }
+        guard liveId.uuidString == expectedImportId else { throw BookToolError.revisionMismatch }
     }
 }

@@ -331,6 +331,8 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     var isTurnActive = false
     var sessions: [StudySessionSummary] = []
     var sendTurnCalls = 0
+    var lastSentContexts: [TurnBookContext] = []
+    var lastSentUserSources: [StudySourceReference] = []
     var listCalls = 0
     private var nextSessionId = 1
     var gateCreate = false
@@ -440,10 +442,12 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         return summary
     }
 
-    // swiftlint:disable:next function_parameter_count
-    func updateAttachment(
-        sessionId: Int, expectedAlias: String?, expectedNextAliasIndex: Int,
-        oldBookKey: String?, newContext: TurnBookContext?, newBookTitle: String
+    func updateAttachments(
+        sessionId: Int,
+        expectedAliases: [String],
+        expectedNextAliasIndex: Int,
+        fencedBookKeys: Set<String>,
+        action: StudyAttachmentMutationAction
     ) async throws -> StudySessionSummary {
         guard let existing = sessions.first(where: { $0.id == sessionId }) else { throw BookToolError.bookNotFound }
         return existing
@@ -451,12 +455,14 @@ final class GatedStudyCoordinator: StudyEngineControlling {
 
     // swiftlint:disable:next function_parameter_count
     func sendTurn(
-        ownerId: UUID, sessionId: Int, context: TurnBookContext?, text: String?,
-        continueInterrupted: Bool, presetId: StudyPromptPresetID, presetPrompt: String,
+        ownerId: UUID, sessionId: Int, contexts: [TurnBookContext], userSources: [StudySourceReference],
+        text: String?, continueInterrupted: Bool, presetId: StudyPromptPresetID, presetPrompt: String,
         model: ActiveModelSelection, provider: AIProviderConfig,
         providers: [AIProviderConfig], thinkingLevel: AIThinkingLevel
     ) async throws -> PiTurnResult {
         sendTurnCalls += 1
+        lastSentContexts = contexts
+        lastSentUserSources = userSources
         return PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)
     }
 }

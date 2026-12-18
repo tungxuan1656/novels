@@ -9,6 +9,10 @@ struct PDFReaderView: View {
     let onOutline: (PDFBook, Int) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openStudySource) private var openStudySource
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var viewModel: PDFReaderViewModel
     @State private var settingsStore: SettingsStore
     @State private var showThemeSheet = false
@@ -69,6 +73,7 @@ struct PDFReaderView: View {
                         SearchReturnBar(
                             originLabel: origin.label,
                             theme: theme,
+                            isSourcePeekOnly: viewModel.isSourcePeek,
                             onReturn: { viewModel.returnToSearchOrigin() },
                             onResults: { showSearch = true },
                             onStay: { viewModel.confirmStayAtCurrentLocation() }
@@ -112,6 +117,7 @@ struct PDFReaderView: View {
                     AIStudyPanelView(
                         viewModel: studyVM,
                         settingsStore: settingsStore,
+                        onOpenSource: { handleOpenStudySource($0) },
                         onClose: { showAIPanel = false }
                     )
                     .inspectorColumnWidth(min: 300, ideal: 360, max: 460)
@@ -328,6 +334,33 @@ private extension PDFReaderView {
         guard let vm = ensureStudyViewModel() else { return }
         vm.requestAskAI(passage: passage)
         showAIPanel = true
+    }
+
+    func handleOpenStudySource(_ request: StudySourcePeekRequest) {
+        if request.format == .pdf,
+           request.slug == bookId,
+           let book = viewModel.book,
+           book.importId == request.importId
+        { // swiftlint:disable:this opening_brace
+            viewModel.peekSourceUnit(pageIndex: request.unitIndex, expectedImportId: request.importId)
+            #if os(iOS)
+            if horizontalSizeClass == .compact {
+                showAIPanel = false
+            }
+            #endif
+        } else {
+            #if os(iOS)
+            if horizontalSizeClass == .compact, showAIPanel {
+                showAIPanel = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    openStudySource?(request)
+                }
+                return
+            }
+            #endif
+            openStudySource?(request)
+        }
     }
 
     var pdfSearchSource: BookSearchSource? {

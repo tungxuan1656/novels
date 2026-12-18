@@ -12,7 +12,8 @@ Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split 
 - PR 4 (Phase 3b): [ABook adaptive AI Study UI, Settings, `"Hỏi AI"`, book-delete cleanup, and docs cleanup](task-abook-ai-study-ui.md).
 - PR #58–#63: [Display names (`Truyện`/`Sách`), OpenAI-compatible provider config, Thinking/Effort & Settings redesign](task-abook-settings-and-display-names.md).
 - Step 0 (`done`, PR #65): [Upgrade `pi-mobile` to upstream `pi v1.10.0` + portable `pi-codemode` (`quickjs.wasm`)](task-abook-pi-v1-10-codemode.md).
-- Phase 4a (`active`): [Independent conversations (0–1 book), two-tab root & core fixes](task-abook-phase-4a.md).
+- Phase 4a (`done`, PR #66/#68): [Independent conversations (0–1 book), two-tab root & core fixes](task-abook-phase-4a.md).
+- Phase 4b (`active`): [Multi-book conversations (cap 5), scoped tools, cross-book `codemode` & `Drew on` source jumps](task-abook-phase-4b.md).
 - Post-v1 Roadmap (`active`): [Locked Phases 4a → 7 (independent multi-book conversations, `Drew on`, annotations, `LearnHarness` loop, reading aids)](task-abook-post-v1-roadmap.md).
 
 ## Novels — Platforms and Sync

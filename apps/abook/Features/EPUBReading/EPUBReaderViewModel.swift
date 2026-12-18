@@ -5,6 +5,9 @@ import Observation
 @Observable
 final class EPUBReaderViewModel {
     let bookId: String
+    let isPreviewOnly: Bool
+    let previewImportId: UUID?
+    let previewSpineIndex: Int?
     private let repository: any EPUBBookRepository
     let progressStore: EPUBProgressStore
     private let settingsStore: SettingsStore
@@ -23,6 +26,8 @@ final class EPUBReaderViewModel {
     var scrollToFragmentRequest: (id: UUID, fragment: String)?
     var liveLandingRequest: EPUBLandingRequest?
     var searchOrigin: EPUBSearchOrigin?
+    var isSourcePeek = false
+    @ObservationIgnored var suppressNextReadyPersist = false
     var isLoading = true
     var errorMessage: String?
     var chapterLoadError: String?
@@ -30,7 +35,7 @@ final class EPUBReaderViewModel {
     @ObservationIgnored var liveProgressSampler: EPUBProgressSampler?
 
     var isSearchPeeking: Bool {
-        searchOrigin != nil
+        searchOrigin != nil || isPreviewOnly
     }
 
     var latestScrollProgress: Double = 0
@@ -43,9 +48,15 @@ final class EPUBReaderViewModel {
         repository: (any EPUBBookRepository)? = nil,
         progressStore: EPUBProgressStore? = nil,
         settingsStore: SettingsStore? = nil,
-        isMac: Bool? = nil
+        isMac: Bool? = nil,
+        isPreviewOnly: Bool = false,
+        previewImportId: UUID? = nil,
+        previewSpineIndex: Int? = nil
     ) {
         self.bookId = bookId
+        self.isPreviewOnly = isPreviewOnly
+        self.previewImportId = previewImportId
+        self.previewSpineIndex = previewSpineIndex
         self.repository = repository ?? FileEPUBRepository()
         self.progressStore = progressStore ?? .shared
         self.settingsStore = settingsStore ?? .shared
@@ -114,6 +125,17 @@ final class EPUBReaderViewModel {
                 isLoading = false
                 return
             }
+            if isPreviewOnly {
+                guard let expectedImportId = previewImportId,
+                      loaded.importId == expectedImportId,
+                      let targetSpine = previewSpineIndex,
+                      loaded.spine.indices.contains(targetSpine)
+                else {
+                    errorMessage = BookToolError.revisionMismatch.localizedDescription
+                    isLoading = false
+                    return
+                }
+            }
             let epubURL = try repository.archiveURL(slug: bookId)
             let openedArchive = try EPUBArchive(url: epubURL)
             book = loaded
@@ -121,14 +143,19 @@ final class EPUBReaderViewModel {
 
             let initialIndex: Int
             let initialProgress: Double
-            if let saved = progressStore.position(for: loaded) {
+            if isPreviewOnly, let targetSpine = previewSpineIndex {
+                initialIndex = targetSpine
+                initialProgress = 0
+                lastCommittedSpineIndex = 0
+            } else if let saved = progressStore.position(for: loaded) {
                 initialIndex = saved.spineIndex
                 initialProgress = saved.scrollProgress
+                lastCommittedSpineIndex = max(0, initialIndex)
             } else {
                 initialIndex = loaded.linearSpineIndices.first ?? 0
                 initialProgress = 0
+                lastCommittedSpineIndex = max(0, initialIndex)
             }
-            lastCommittedSpineIndex = max(0, initialIndex)
             beginDocumentLoad(
                 spineIndex: initialIndex,
                 restoreProgress: initialProgress,
@@ -170,60 +197,6 @@ final class EPUBReaderViewModel {
         scrollToBottomTrigger += 1
     }
 
-    func handleBridgeReady(generation: Int, progress: Double? = nil) {
-        guard generation == loadGeneration else { return }
-        chapterLoadError = nil
-        isRestoring = false
-        pendingRestoreFragment = nil
-        pendingRestoreSearchLocator = nil
-        if let progress {
-            latestScrollProgress = min(max(0, progress), 1)
-        }
-        if let book, !isSearchPeeking {
-            persistPosition(for: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
-            lastSavedProgress = latestScrollProgress
-            hasUnsavedScrollProgress = false
-        }
-    }
-
-    func handleChapterLoadFailure(generation: Int, message: String) {
-        guard generation == loadGeneration else { return }
-        chapterLoadError = message
-    }
-
-    func retryCurrentChapter() {
-        guard book != nil else { return }
-        beginDocumentLoad(
-            spineIndex: spineIndex,
-            restoreProgress: latestScrollProgress,
-            restoreFragment: pendingRestoreFragment,
-            restoreSearchLocator: pendingRestoreSearchLocator
-        )
-    }
-
-    func handleBridgeScroll(generation: Int, progress: Double) {
-        guard generation == loadGeneration, !isRestoring else { return }
-        let clamped = min(max(0, progress), 1)
-        if clamped == lastSavedProgress {
-            debounceTask?.cancel()
-            debounceTask = nil
-            latestScrollProgress = clamped
-            hasUnsavedScrollProgress = false
-            return
-        }
-        if hasUnsavedScrollProgress, clamped == latestScrollProgress {
-            return
-        }
-        latestScrollProgress = clamped
-        hasUnsavedScrollProgress = true
-        scheduleDebouncedSave()
-    }
-
-    func handleBridgeSwipeBlocked(generation: Int, isBlocked: Bool) {
-        guard generation == loadGeneration else { return }
-        isHorizontalSwipeBlocked = isBlocked
-    }
-
     /// Synchronously flushes the last unsaved scroll progress received from WebKit without changing `loadGeneration`.
     func flushProgress() {
         debounceTask?.cancel()
@@ -255,6 +228,7 @@ final class EPUBReaderViewModel {
     // MARK: - Private
 
     func persistPosition(for book: EPUBBook, spineIndex: Int, scrollProgress: Double) {
+        guard !isPreviewOnly else { return }
         guard (try? repository.book(slug: book.id)?.importId) == book.importId else { return }
         progressStore.savePosition(
             book: book,
@@ -292,7 +266,7 @@ final class EPUBReaderViewModel {
         isHorizontalSwipeBlocked = false
     }
 
-    private func scheduleDebouncedSave() {
+    func scheduleDebouncedSave() {
         guard !isSearchPeeking else { return }
         debounceTask?.cancel()
         let capturedGeneration = loadGeneration
@@ -316,6 +290,65 @@ final class EPUBReaderViewModel {
                 self.hasUnsavedScrollProgress = false
             }
         }
+    }
+}
+
+extension EPUBReaderViewModel {
+    func handleBridgeReady(generation: Int, progress: Double? = nil) {
+        guard generation == loadGeneration else { return }
+        chapterLoadError = nil
+        isRestoring = false
+        pendingRestoreFragment = nil
+        pendingRestoreSearchLocator = nil
+        if let progress {
+            latestScrollProgress = min(max(0, progress), 1)
+        }
+        let shouldSuppressPersist = suppressNextReadyPersist
+        suppressNextReadyPersist = false
+        if let book, !isSearchPeeking, !shouldSuppressPersist {
+            persistPosition(for: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
+            lastSavedProgress = latestScrollProgress
+            hasUnsavedScrollProgress = false
+        } else if shouldSuppressPersist {
+            lastSavedProgress = latestScrollProgress
+            hasUnsavedScrollProgress = false
+        }
+    }
+
+    func handleChapterLoadFailure(generation: Int, message: String) {
+        guard generation == loadGeneration else { return }
+        chapterLoadError = message
+    }
+
+    func retryCurrentChapter() {
+        guard book != nil else { return }
+        beginDocumentLoad(
+            spineIndex: spineIndex,
+            restoreProgress: latestScrollProgress,
+            restoreFragment: pendingRestoreFragment,
+            restoreSearchLocator: pendingRestoreSearchLocator
+        )
+    }
+
+    func handleBridgeScroll(generation: Int, progress: Double) {
+        guard generation == loadGeneration, !isRestoring else { return }
+        let clamped = min(max(0, progress), 1)
+        if clamped == lastSavedProgress {
+            cancelPendingScrollSave()
+            latestScrollProgress = clamped
+            return
+        }
+        if hasUnsavedScrollProgress, clamped == latestScrollProgress {
+            return
+        }
+        latestScrollProgress = clamped
+        hasUnsavedScrollProgress = true
+        scheduleDebouncedSave()
+    }
+
+    func handleBridgeSwipeBlocked(generation: Int, isBlocked: Bool) {
+        guard generation == loadGeneration else { return }
+        isHorizontalSwipeBlocked = isBlocked
     }
 }
 

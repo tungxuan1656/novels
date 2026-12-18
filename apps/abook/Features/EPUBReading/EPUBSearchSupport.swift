@@ -1,6 +1,13 @@
 import Foundation
 import WebKit
 
+struct EPUBContentsSelection: Equatable, Sendable {
+    let id = UUID()
+    let importId: UUID
+    let spineIndex: Int
+    let fragment: String?
+}
+
 nonisolated struct EPUBSearchOrigin: Equatable, Sendable {
     let spineIndex: Int
     let scrollProgress: Double
@@ -281,17 +288,45 @@ extension EPUBReaderViewModel {
         }
     }
 
+    /// Non-persisting source peek for exact-revision AI source chips. Never writes progress or offers Stay.
+    func peekSourceUnit(spineIndex target: Int, expectedImportId: UUID) {
+        guard !isPreviewOnly,
+              let book,
+              book.importId == expectedImportId,
+              book.spine.indices.contains(target)
+        else { return }
+        cancelPendingScrollSave()
+        if searchOrigin == nil {
+            searchOrigin = EPUBSearchOrigin(
+                spineIndex: spineIndex,
+                scrollProgress: latestScrollProgress,
+                label: originReturnLabel(for: book, spineIndex: spineIndex)
+            )
+        }
+        isSourcePeek = true
+        if target == spineIndex {
+            liveLandingRequest = EPUBLandingRequest(id: UUID(), action: .progress(0))
+        } else {
+            beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: nil)
+        }
+    }
+
     func returnToSearchOrigin() {
         guard let origin = searchOrigin, let book, book.spine.indices.contains(origin.spineIndex) else { return }
+        let wasSourcePeek = isSourcePeek
+        isSourcePeek = false
         searchOrigin = nil
         if origin.spineIndex == spineIndex {
             let clamped = min(max(0, origin.scrollProgress), 1)
             latestScrollProgress = clamped
             liveLandingRequest = EPUBLandingRequest(id: UUID(), action: .progress(clamped))
-            persistPosition(for: book, spineIndex: spineIndex, scrollProgress: clamped)
+            if !wasSourcePeek {
+                persistPosition(for: book, spineIndex: spineIndex, scrollProgress: clamped)
+            }
             lastSavedProgress = clamped
             hasUnsavedScrollProgress = false
         } else {
+            suppressNextReadyPersist = wasSourcePeek
             beginDocumentLoad(
                 spineIndex: origin.spineIndex,
                 restoreProgress: origin.scrollProgress,
@@ -301,7 +336,7 @@ extension EPUBReaderViewModel {
     }
 
     func confirmStayAtCurrentLocation() async {
-        guard searchOrigin != nil else { return }
+        guard searchOrigin != nil, !isSourcePeek, !isPreviewOnly else { return }
         searchOrigin = nil
         lastSavedProgress = nil
         hasUnsavedScrollProgress = true
@@ -312,9 +347,14 @@ extension EPUBReaderViewModel {
     func navigateFromTOC(spineIndex target: Int, fragment: String?) {
         guard let book, book.spine.indices.contains(target) else { return }
         let normalizedFragment = fragment.flatMap { $0.isEmpty ? nil : $0 }
+        if isPreviewOnly {
+            beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: normalizedFragment)
+            return
+        }
         if target == spineIndex {
             let wasPeeking = isSearchPeeking
             searchOrigin = nil
+            isSourcePeek = false
             pendingRestoreSearchLocator = nil
             liveLandingRequest = nil
             if wasPeeking {
@@ -341,6 +381,7 @@ extension EPUBReaderViewModel {
         // Flush while `isSearchPeeking` still protects the pre-search origin.
         flushProgress()
         searchOrigin = nil
+        isSourcePeek = false
         beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: normalizedFragment)
     }
 

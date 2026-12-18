@@ -150,28 +150,19 @@ final class PiEngineCodemodeE2ETests: XCTestCase {
         XCTAssertEqual(requests.count, 2)
         guard requests.count >= 2 else { return }
 
-        // Parse ONLY `role: "tool"` messages so assertions cannot falsely match the assistant's script text.
         let toolText = try extractToolMessagesText(from: requests[1].body)
-        XCTAssertTrue(
-            toolText.contains("cơ bản về độ phức tạp O(n log n)"),
-            "Actual Page 1 book_read text must appear in role:tool message; got: \(toolText)"
-        )
-        XCTAssertTrue(
-            toolText.contains("【1/2】 Trang 1"),
-            "Actual book_search match title must appear in role:tool message; got: \(toolText)"
-        )
-        XCTAssertTrue(
-            toolText.contains("spoiler_blocked") && toolText.contains("\\\"maxAllowedUnit\\\":0"),
-            "Next-page read inside codemode must report exact spoiler_blocked rejection; got: \(toolText)"
-        )
-        XCTAssertFalse(
-            toolText.contains("SECRET_FUTURE_CHAPTER_SPOILER_TEXT"),
-            "Uncommitted next-page text must NEVER leak through codemode"
-        )
-        XCTAssertTrue(
-            toolText.contains("\"quizExposed\": false") || toolText.contains("\"quizExposed\":false"),
-            "study_present_quiz must remain model-only outside codemode; got: \(toolText)"
-        )
+        XCTAssertTrue(toolText.contains("cơ bản về độ phức tạp O(n log n)"))
+        XCTAssertTrue(toolText.contains("【1/2】 Trang 1"))
+        XCTAssertTrue(toolText.contains("spoiler_blocked") && toolText.contains("\\\"maxAllowedUnit\\\":0"))
+        XCTAssertFalse(toolText.contains("SECRET_FUTURE_CHAPTER_SPOILER_TEXT"))
+        XCTAssertTrue(toolText.contains("\"quizExposed\": false") || toolText.contains("\"quizExposed\":false"))
+
+        // Verify persisted transcript projects verified Drew on sources for page 0 only (never blocked page 1)
+        let snap = try await fixture.engine.transcript(sessionId: session.id, limit: 50, beforeEntryId: nil)
+        let cmItem = try XCTUnwrap(snap.items.first { $0.kind == .tool && $0.toolName == "codemode" })
+        XCTAssertEqual(cmItem.sources.map(\.unitIndex), [0])
+        XCTAssertEqual(cmItem.sources.first?.bookKey, fixture.context.bookKey)
+        XCTAssertEqual(cmItem.sources.first?.importId, fixture.context.importId)
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 struct SearchReturnBar: View {
     let originLabel: String
     let theme: ReadingTheme
+    var isSourcePeekOnly = false
     let onReturn: () -> Void
     let onResults: () -> Void
     let onStay: () -> Void
@@ -21,33 +22,35 @@ struct SearchReturnBar: View {
                 action: onReturn
             )
 
-            barDivider
+            if !isSourcePeekOnly {
+                barDivider
 
-            barButton(
-                symbol: "magnifyingglass",
-                title: String(localized: "search.return.results", defaultValue: "Kết quả"),
-                tint: theme.textPrimary,
-                identifier: "searchReturnResultsButton",
-                accessibilityLabel: String(
-                    localized: "search.return.resultsLabel",
-                    defaultValue: "Mở lại kết quả tìm kiếm"
-                ),
-                action: onResults
-            )
+                barButton(
+                    symbol: "magnifyingglass",
+                    title: String(localized: "search.return.results", defaultValue: "Kết quả"),
+                    tint: theme.textPrimary,
+                    identifier: "searchReturnResultsButton",
+                    accessibilityLabel: String(
+                        localized: "search.return.resultsLabel",
+                        defaultValue: "Mở lại kết quả tìm kiếm"
+                    ),
+                    action: onResults
+                )
 
-            barDivider
+                barDivider
 
-            barButton(
-                symbol: "checkmark",
-                title: String(localized: "search.return.stay", defaultValue: "Ở lại đây"),
-                tint: theme.textPrimary,
-                identifier: "searchReturnStayButton",
-                accessibilityLabel: String(
-                    localized: "search.return.stayLabel",
-                    defaultValue: "Ở lại vị trí hiện tại"
-                ),
-                action: onStay
-            )
+                barButton(
+                    symbol: "checkmark",
+                    title: String(localized: "search.return.stay", defaultValue: "Ở lại đây"),
+                    tint: theme.textPrimary,
+                    identifier: "searchReturnStayButton",
+                    accessibilityLabel: String(
+                        localized: "search.return.stayLabel",
+                        defaultValue: "Ở lại vị trí hiện tại"
+                    ),
+                    action: onStay
+                )
+            }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)

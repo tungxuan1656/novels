@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AIStudyTranscriptListView: View {
     @Bindable var viewModel: AIStudyViewModel
+    var onOpenSource: ((StudySourcePeekRequest) -> Void)?
     @State private var isPinnedToBottom = true
     @State private var hasUnreadStreamingOutput = false
 
@@ -226,55 +227,78 @@ private extension AIStudyTranscriptListView {
     func transcriptRow(_ item: StudyTranscriptItem) -> some View {
         switch item.kind {
             case .user:
-                HStack {
-                    Spacer(minLength: 28)
-                    Text(item.text)
-                        .font(.subheadline)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(DesignTokens.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-                }
+                userTranscriptRow(item)
             case .assistant:
-                VStack(alignment: .leading, spacing: 6) {
-                    if !item.thinking.isEmpty {
-                        DisclosureGroup(
-                            String(localized: "ai.thinking.label", defaultValue: "Quá trình suy nghĩ")
-                        ) {
-                            Text(item.thinking)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .font(.caption.weight(.medium))
-                    }
-                    if !item.text.isEmpty {
-                        StudyMarkdownBlockView(source: item.text)
-                            .textSelection(.enabled)
-                    }
-                    if let err = item.errorMessage, !err.isEmpty {
-                        Text(err)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                assistantTranscriptRow(item)
             case .tool:
-                HStack(spacing: 6) {
-                    Image(systemName: item.isError ? "exclamationmark.circle" : "wrench.and.screwdriver")
-                        .font(.caption2)
-                        .foregroundStyle(item.isError ? .red : .secondary)
-                    Text(toolLabel(name: item.toolName, isError: item.isError))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.secondary.opacity(0.08), in: Capsule())
+                toolTranscriptRow(item)
             case .compaction:
                 Text(item.text)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .italic()
+        }
+    }
+
+    func userTranscriptRow(_ item: StudyTranscriptItem) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack {
+                Spacer(minLength: 28)
+                Text(item.text)
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(DesignTokens.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+            }
+            if !item.sources.isEmpty {
+                sourceChipsStrip(for: item.sources, alignment: .trailing)
+            }
+        }
+    }
+
+    func assistantTranscriptRow(_ item: StudyTranscriptItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !item.thinking.isEmpty {
+                DisclosureGroup(
+                    String(localized: "ai.thinking.label", defaultValue: "Quá trình suy nghĩ")
+                ) {
+                    Text(item.thinking)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.caption.weight(.medium))
+            }
+            if !item.text.isEmpty {
+                StudyMarkdownBlockView(source: item.text)
+                    .textSelection(.enabled)
+            }
+            if let err = item.errorMessage, !err.isEmpty {
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func toolTranscriptRow(_ item: StudyTranscriptItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: item.isError ? "exclamationmark.circle" : "wrench.and.screwdriver")
+                    .font(.caption2)
+                    .foregroundStyle(item.isError ? .red : .secondary)
+                Text(toolLabel(name: item.toolName, isError: item.isError))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.secondary.opacity(0.08), in: Capsule())
+
+            if !item.isError, !item.sources.isEmpty {
+                sourceChipsStrip(for: item.sources, alignment: .leading)
+            }
         }
     }
 
@@ -325,6 +349,83 @@ private extension AIStudyTranscriptListView {
             return "\(base) (\(String(localized: "ai.tool.blocked", defaultValue: "bị giới hạn")))"
         }
         return base
+    }
+
+    @ViewBuilder
+    func sourceChipsStrip(for sources: [StudySourceReference], alignment: HorizontalAlignment) -> some View {
+        let showBookPrefix = viewModel.isStandaloneMode
+            || (viewModel.selectedSession?.attachments.count ?? 0) > 1
+            || sources.contains { $0.bookKey != viewModel.bookKey }
+        VStack(alignment: alignment, spacing: 4) {
+            Text(String(localized: "ai.sources.drewOn", defaultValue: "Đã dựa trên"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(sources) { source in
+                        sourceChipButton(source: source, showBookPrefix: showBookPrefix)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("aiSourceChipsStrip")
+    }
+
+    @ViewBuilder
+    func sourceChipButton(source: StudySourceReference, showBookPrefix: Bool) -> some View {
+        let jump = viewModel.resolveSourceJump(for: source)
+        let label = sourceChipLabel(source: source, showBookPrefix: showBookPrefix)
+        if let jump, let onOpenSource {
+            Button {
+                onOpenSource(jump)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: source.resolvedFormat == .pdf ? "doc.text" : "book.pages")
+                        .font(.caption2)
+                    Text(label)
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                .foregroundStyle(DesignTokens.accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(DesignTokens.accent.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("aiSourceChip.\(source.unitIndex)")
+        } else {
+            HStack(spacing: 4) {
+                Image(systemName: "lock")
+                    .font(.caption2)
+                Text(label)
+                    .font(.caption2)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.secondary.opacity(0.1), in: Capsule())
+            .accessibilityIdentifier("aiSourceChipDisabled.\(source.unitIndex)")
+        }
+    }
+
+    func sourceChipLabel(source: StudySourceReference, showBookPrefix: Bool) -> String {
+        let unitLabel = source.resolvedFormat == .pdf
+            ? String(localized: "ai.sources.page", defaultValue: "Trang \(source.unitIndex + 1)")
+            : String(localized: "ai.sources.chapter", defaultValue: "Chương \(source.unitIndex + 1)")
+        let trimmedUnitTitle = source.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let unitPart = trimmedUnitTitle.isEmpty ? unitLabel : "\(unitLabel) · \(trimmedUnitTitle)"
+        if showBookPrefix,
+           let rawBook = source.bookTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawBook.isEmpty
+        { // swiftlint:disable:this opening_brace
+            let shortBook = rawBook.count > 24 ? "\(rawBook.prefix(24))…" : rawBook
+            return "\(shortBook) · \(unitPart)"
+        }
+        return unitPart
     }
 }
 

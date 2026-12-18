@@ -448,6 +448,47 @@ extension AIStudyAndSettingsTests {
         XCTAssertFalse(vm.isCreatingSession)
         XCTAssertEqual(coordinator.listCalls, 2)
     }
+
+    func testSourceJumpResolverRequiresExactLiveRevisionAndAllowsDetachedLiveBook() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("src-jump-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let pdfURL = tempDir.appendingPathComponent("notes.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Notes", pages: ["P1", "P2"], outlineTitles: [])
+        let pdfRepo = FilePDFRepository(root: tempDir.appendingPathComponent("pdfs", isDirectory: true))
+        let epubRepo = FileEPUBRepository(root: tempDir.appendingPathComponent("epubs", isDirectory: true))
+        let stagedV1 = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(stagedV1)
+
+        let liveRef = StudySourceReference(
+            bookKey: stagedV1.book.bookKey,
+            importId: stagedV1.book.importId.uuidString,
+            unitIndex: 1,
+            title: "Trang 2",
+            bookTitle: "Notes",
+            format: .pdf
+        )
+        let validJump = StudyAttachmentResolver.resolveSourceJump(
+            for: liveRef, epubRepository: epubRepo, pdfRepository: pdfRepo
+        )
+        XCTAssertEqual(validJump?.unitIndex, 1)
+        XCTAssertEqual(validJump?.importId, stagedV1.book.importId)
+
+        let oobRef = StudySourceReference(
+            bookKey: stagedV1.book.bookKey, importId: stagedV1.book.importId.uuidString,
+            unitIndex: 5, title: nil, bookTitle: "Notes", format: .pdf
+        )
+        XCTAssertNil(StudyAttachmentResolver.resolveSourceJump(
+            for: oobRef, epubRepository: epubRepo, pdfRepository: pdfRepo
+        ))
+
+        // Overwrite with v2 -> v1 source MUST return nil (never substitute newer revision)
+        let stagedV2 = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(stagedV2)
+        XCTAssertNil(StudyAttachmentResolver.resolveSourceJump(
+            for: liveRef, epubRepository: epubRepo, pdfRepository: pdfRepo
+        ))
+    }
 }
 
 // swiftlint:enable trailing_comma

@@ -129,6 +129,67 @@ final class PDFReaderAndSearchTests: XCTestCase {
         XCTAssertEqual(store.pdfPosition(for: staged.book)?.pageIndex, 2)
     }
 
+    func testSourcePeekAndColdPreviewNeverWriteProgressAndRejectStaleRevision() throws {
+        let pdfURL = tempDir.appendingPathComponent("peek.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Peek", pages: ["P1", "P2", "P3"], outlineTitles: [])
+        let repo = FilePDFRepository(root: tempDir.appendingPathComponent("pdfs", isDirectory: true))
+        let staged = try repo.stageImport(from: pdfURL)
+        try repo.commitImport(staged)
+
+        let suiteName = "abook-test-source-peek-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = EPUBProgressStore(defaults: defaults, pdfRepository: repo)
+
+        // 1. In-reader source peek: ZERO writes to progressStore and Stay is refused
+        let vm = PDFReaderViewModel(bookId: staged.book.id, repository: repo, progressStore: store)
+        vm.loadBookIfNeeded()
+        vm.markRestoreCompleted()
+        XCTAssertNil(store.pdfPosition(for: staged.book))
+
+        vm.peekSourceUnit(pageIndex: 2, expectedImportId: staged.book.importId)
+        XCTAssertTrue(vm.isSourcePeek)
+        XCTAssertEqual(vm.currentPageIndex, 2)
+        vm.handleViewportChanged(pageIndex: 2, verticalOffset: 0.7)
+        vm.confirmStayAtCurrentLocation()
+        vm.flushProgress()
+        XCTAssertNil(store.pdfPosition(for: staged.book), "Source peek must never persist or promote via Stay")
+
+        vm.returnToSearchOrigin()
+        XCTAssertFalse(vm.isSourcePeek)
+        XCTAssertEqual(vm.currentPageIndex, 0)
+        XCTAssertNil(store.pdfPosition(for: staged.book), "Returning from source peek must not write progress")
+
+        // 2. Cold preview: opens at target page without writing progress, rejects stale importId
+        let previewVM = PDFReaderViewModel(
+            bookId: staged.book.id,
+            repository: repo,
+            progressStore: store,
+            isPreviewOnly: true,
+            previewImportId: staged.book.importId,
+            previewPageIndex: 1
+        )
+        previewVM.loadBookIfNeeded()
+        XCTAssertNil(previewVM.errorMessage)
+        XCTAssertEqual(previewVM.currentPageIndex, 1)
+        previewVM.markRestoreCompleted()
+        previewVM.handleViewportChanged(pageIndex: 2, verticalOffset: 0.5)
+        previewVM.flushProgress()
+        XCTAssertNil(store.pdfPosition(for: staged.book))
+
+        let stalePreview = PDFReaderViewModel(
+            bookId: staged.book.id,
+            repository: repo,
+            progressStore: store,
+            isPreviewOnly: true,
+            previewImportId: UUID(),
+            previewPageIndex: 1
+        )
+        stalePreview.loadBookIfNeeded()
+        XCTAssertNotNil(stalePreview.errorMessage)
+        XCTAssertNil(stalePreview.book)
+    }
+
     private func collectPDFMatches(
         source: BookSearchSource,
         query: String,
