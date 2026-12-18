@@ -450,7 +450,7 @@ private extension LibraryView {
                             localized: "library.overwrite.corrupt",
                             defaultValue: """
                             Thư mục sách “\(staged.book.title)” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh \
-                            viễn dữ liệu và ghi chú cũ. Bạn có muốn tiếp tục không?
+                            viễn dữ liệu, đánh dấu và ghi chú cũ. Bạn có muốn tiếp tục không?
                             """
                         )
                     case .none:
@@ -476,7 +476,7 @@ private extension LibraryView {
                             localized: "library.overwrite.corrupt",
                             defaultValue: """
                             Thư mục sách “\(staged.book.title)” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh \
-                            viễn dữ liệu và ghi chú cũ. Bạn có muốn tiếp tục không?
+                            viễn dữ liệu, đánh dấu và ghi chú cũ. Bạn có muốn tiếp tục không?
                             """
                         )
                     case .none:

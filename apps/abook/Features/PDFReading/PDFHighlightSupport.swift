@@ -88,9 +88,7 @@ nonisolated enum PDFHighlightMath {
             return .nonContiguous(pageIndex: pageIndex, text: capped)
         }
 
-        let rawSlice = pageString.substring(with: combinedRange)
-        let witnessLen = min(rawSlice.utf16.count, 64)
-        let witness = pageString.substring(with: NSRange(location: combinedRange.location, length: witnessLen))
+        let witness = safeWitness(in: pageString, range: combinedRange)
         let locator = AnnotationLocator(
             unitIndex: pageIndex,
             utf16Start: combinedRange.location,
@@ -99,6 +97,14 @@ nonisolated enum PDFHighlightMath {
             quote: capped
         )
         return .valid(pageIndex: pageIndex, text: capped, locator: locator)
+    }
+
+    private static func safeWitness(in pageString: NSString, range: NSRange) -> String {
+        var witnessLen = min(range.length, 64)
+        if witnessLen > 1, UTF16.isLeadSurrogate(pageString.character(at: range.location + witnessLen - 1)) {
+            witnessLen -= 1
+        }
+        return pageString.substring(with: NSRange(location: range.location, length: witnessLen))
     }
 
     static func matchesProgrammaticSelection(_ candidate: PDFSelection, _ programmatic: PDFSelection) -> Bool {
@@ -156,8 +162,8 @@ extension PDFKitViewCoordinator {
                   let page = document.page(at: item.unitIndex),
                   let pageStr = page.string as NSString?
             else { continue }
-            let end = item.utf16Start + item.utf16Length
-            guard item.utf16Start >= 0, item.utf16Length > 0, end <= pageStr.length else { continue }
+            let (end, overflow) = item.utf16Start.addingReportingOverflow(item.utf16Length)
+            guard !overflow, item.utf16Start >= 0, item.utf16Length > 0, end <= pageStr.length else { continue }
             let witnessLen = min(item.utf16Length, item.witness.utf16.count)
             guard witnessLen > 0,
                   pageStr.substring(with: NSRange(location: item.utf16Start, length: witnessLen)) == item.witness

@@ -350,7 +350,7 @@ let epubBridgeUserScript = """
               return;
             }
             const raw = String(sel.toString() || '').trim();
-            const capped = raw.length > 2000 ? raw.slice(0, 2000) : raw;
+            const capped = safeSliceUTF16(raw, 2000);
             const projected = projectSelectionRange(sel.getRangeAt(0));
             const payload = { type: 'selection', generation: activeGen, text: projected ? projected.quote : capped };
             if (projected) {

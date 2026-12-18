@@ -37,12 +37,13 @@ nonisolated struct AnnotationStore: Sendable {
         now: Date = Date()
     ) throws -> HighlightUpsertResult {
         let trimmedQuote = locator.quote.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard locator.unitIndex >= 0,
-              locator.utf16Start >= 0,
-              locator.utf16Length > 0,
-              !locator.witness.isEmpty,
-              !trimmedQuote.isEmpty
-        else {
+        guard Self.isValidLocator(
+            unitIndex: locator.unitIndex,
+            utf16Start: locator.utf16Start,
+            utf16Length: locator.utf16Length,
+            witness: locator.witness,
+            quote: trimmedQuote
+        ) else {
             throw AnnotationStoreError.invalidLocator
         }
         let cappedQuote = trimmedQuote.count > Self.maxQuoteChars
@@ -190,7 +191,41 @@ nonisolated struct AnnotationStore: Sendable {
         guard decoded.importId == expectedImportId else {
             throw AnnotationStoreError.revisionMismatch
         }
+        var seenIds = Set<UUID>()
+        for item in decoded.items {
+            guard seenIds.insert(item.id).inserted,
+                  isValidLocator(
+                      unitIndex: item.unitIndex,
+                      utf16Start: item.utf16Start,
+                      utf16Length: item.utf16Length,
+                      witness: item.witness,
+                      quote: item.quote
+                  )
+            else {
+                throw AnnotationStoreError.corruptSidecar
+            }
+        }
         return decoded.items.sorted(by: sortOrder)
+    }
+
+    private static func isValidLocator(
+        unitIndex: Int,
+        utf16Start: Int,
+        utf16Length: Int,
+        witness: String,
+        quote: String
+    ) -> Bool {
+        guard unitIndex >= 0,
+              utf16Start >= 0,
+              utf16Length > 0,
+              !witness.isEmpty,
+              witness.utf16.count <= utf16Length,
+              !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return false
+        }
+        let (_, overflow) = utf16Start.addingReportingOverflow(utf16Length)
+        return !overflow
     }
 
     private static func writeSidecar(_ items: [BookAnnotation], importId: UUID, to url: URL) throws {

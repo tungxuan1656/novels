@@ -125,15 +125,17 @@ final class BookAnnotationsModel {
                 switch result {
                     case let .created(_, all):
                         annotations = all
-                    case let .existing(existing, _):
-                        let outcome = try store.updateNote(
-                            format: format,
-                            slug: slug,
-                            expectedImportId: importId,
-                            id: existing.id,
-                            note: draftNote
+                    case let .existing(_, all):
+                        annotations = all
+                        loadError = nil
+                        editorError = String(
+                            localized: "annotations.error.conflictExisting",
+                            defaultValue: """
+                            Đoạn này đã được đánh dấu ở cửa sổ khác. Đã cập nhật danh sách — vui lòng sao chép ghi \
+                            chú nếu cần và mở lại mục đã lưu để chỉnh sửa.
+                            """
                         )
-                        annotations = outcome.all
+                        return false
                 }
                 // swiftlint:enable switch_case_alignment
             } else {

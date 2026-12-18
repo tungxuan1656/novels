@@ -228,6 +228,13 @@ extension PDFReaderAndSearchTests {
             format: .pdf, slug: slug, expectedImportId: v1Id, id: second.id, note: "Ý 2"
         )
         XCTAssertEqual(updated.note, "Ý 2")
+        let staleModel = BookAnnotationsModel(store: storeA)
+        staleModel.beginAddNote(for: loc2)
+        staleModel.draftNote = "Draft mới"
+        XCTAssertFalse(staleModel.saveNoteEditor(format: .pdf, slug: slug, importId: v1Id))
+        XCTAssertNotNil(staleModel.editorError)
+        XCTAssertEqual(staleModel.draftNote, "Draft mới")
+        XCTAssertEqual(staleModel.annotations.first { $0.id == second.id }?.note, "Ý 2")
         let md = try AnnotationMarkdownExporter.export(
             bookTitle: "Sách Ghi Chú",
             format: .pdf,
@@ -241,22 +248,43 @@ extension PDFReaderAndSearchTests {
             format: .pdf, slug: slug, expectedImportId: v1Id, id: first.id, note: "Revive"
         )) { XCTAssertEqual($0 as? AnnotationStoreError, .annotationNotFound) }
 
+        try assertSidecarFailClosedAndRevisionLock(
+            store: storeA, repo: repo, pdfURL: pdfURL, book: stagedV1.book, loc: loc1
+        )
+    }
+
+    private func assertSidecarFailClosedAndRevisionLock(
+        store: AnnotationStore,
+        repo: FilePDFRepository,
+        pdfURL: URL,
+        book: PDFBook,
+        loc: AnnotationLocator
+    ) throws {
+        let slug = book.id
+        let v1Id = book.importId
         let sidecarURL = pdfsRoot.appendingPathComponent(slug).appendingPathComponent("annotations.json")
-        let corruptBytes = Data("{corrupt".utf8)
-        try corruptBytes.write(to: sidecarURL, options: .atomic)
-        XCTAssertThrowsError(try storeA.upsertHighlight(
-            format: .pdf, slug: slug, expectedImportId: v1Id, locator: loc1
-        )) { XCTAssertEqual($0 as? AnnotationStoreError, .corruptSidecar) }
-        XCTAssertEqual(try Data(contentsOf: sidecarURL), corruptBytes)
+        let overflowSidecar = try JSONEncoder().encode(BookAnnotationFile(
+            version: 1,
+            importId: v1Id,
+            items: [BookAnnotation(
+                id: UUID(), unitIndex: 0, utf16Start: Int.max, utf16Length: 1,
+                witness: "x", quote: "x", note: nil, createdAt: Date(), updatedAt: Date()
+            )]
+        ))
+        try overflowSidecar.write(to: sidecarURL, options: .atomic)
+        XCTAssertThrowsError(try store.load(format: .pdf, slug: slug, expectedImportId: v1Id)) {
+            XCTAssertEqual($0 as? AnnotationStoreError, .corruptSidecar)
+        }
+        XCTAssertEqual(try Data(contentsOf: sidecarURL), overflowSidecar)
 
         let stagedV2 = try repo.stageImport(from: pdfURL)
         try repo.commitImport(stagedV2)
-        XCTAssertThrowsError(try storeA.load(format: .pdf, slug: slug, expectedImportId: v1Id)) {
+        XCTAssertThrowsError(try store.load(format: .pdf, slug: slug, expectedImportId: v1Id)) {
             XCTAssertEqual($0 as? AnnotationStoreError, .revisionMismatch)
         }
         try repo.deleteBook(slug: slug, expectedImportId: stagedV2.book.importId)
-        XCTAssertThrowsError(try storeA.upsertHighlight(
-            format: .pdf, slug: slug, expectedImportId: stagedV2.book.importId, locator: loc1
+        XCTAssertThrowsError(try store.upsertHighlight(
+            format: .pdf, slug: slug, expectedImportId: stagedV2.book.importId, locator: loc
         )) { XCTAssertEqual($0 as? AnnotationStoreError, .bookNotFound) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: pdfsRoot.appendingPathComponent(slug).path))
     }

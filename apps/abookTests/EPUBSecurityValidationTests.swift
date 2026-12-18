@@ -320,7 +320,13 @@ final class EPUBSecurityValidationTests: XCTestCase {
 
 extension EPUBSecurityValidationTests {
     func testEPUBHighlightBridgeProjectsInlineNodesAndRendersMarks() async throws {
-        let html = "<!doctype html><html><body><p>Alpha   <em>be</em>ta\n  gamma</p></body></html>"
+        let prefix63 = String(repeating: "a", count: 63)
+        let html = """
+        <!doctype html><html><body>\
+        <p><em>alpha</em> <strong>beta</strong></p>\
+        <p>\(prefix63)😀 tail</p>\
+        </body></html>
+        """
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         let nav = EPUBBridgeNavDelegate()
         webView.navigationDelegate = nav
@@ -330,26 +336,38 @@ extension EPUBSecurityValidationTests {
         (function() {
           \(epubSearchBridgeScript)
           \(epubHighlightBridgeScript)
-          var p = document.querySelector('p');
-          var emText = p.querySelector('em').firstChild;
-          var afterText = emText.parentNode.nextSibling;
-          var range = document.createRange();
-          range.setStart(p.firstChild, 0);
-          range.setEnd(afterText, 2);
-          var proj = projectSelectionRange(range);
-          applyHighlightsInternal([{
-            id: 'h1', utf16Start: proj.utf16Start, utf16Length: proj.utf16Length, witness: proj.witness
-          }]);
-          var marks = Array.prototype.map.call(document.querySelectorAll('mark.abook-hl'), function(m) {
-            return m.textContent;
-          });
+          var ps = document.querySelectorAll('p');
+          var r1 = document.createRange();
+          r1.selectNodeContents(ps[0]);
+          var p1 = projectSelectionRange(r1);
+          var r2 = document.createRange();
+          r2.selectNodeContents(ps[1]);
+          var p2 = projectSelectionRange(r2);
+          var rCross = document.createRange();
+          rCross.setStart(ps[0].querySelector('strong').firstChild, 0);
+          rCross.setEnd(ps[1].firstChild, 4);
+          var pCross = projectSelectionRange(rCross);
+          applyHighlightsInternal([
+            { id: 'h1', utf16Start: p1.utf16Start, utf16Length: p1.utf16Length, witness: p1.witness },
+            { id: 'h2', utf16Start: p2.utf16Start, utf16Length: p2.utf16Length, witness: p2.witness }
+          ]);
+          function markText(id) {
+            var nodes = document.querySelectorAll('mark.abook-hl[data-hl-id="' + id + '"]');
+            return Array.prototype.map.call(nodes, function(m) { return m.textContent; }).join('');
+          }
+          var h1Text = markText('h1');
+          var h2Count = document.querySelectorAll('mark.abook-hl[data-hl-id="h2"]').length;
+          applyHighlightsInternal([
+            { id: 'hc', utf16Start: pCross.utf16Start, utf16Length: pCross.utf16Length, witness: pCross.witness }
+          ]);
+          var crossMarks = markText('hc');
           var projAfter = buildProjectedMap().fullText;
           unwrapAppHighlights();
           return {
-            start: proj.utf16Start,
-            length: proj.utf16Length,
-            witness: proj.witness,
-            marks: marks.join(''),
+            h1Text: h1Text,
+            h2Witness: p2.witness,
+            h2Count: h2Count,
+            crossMarks: crossMarks,
             projectedText: projAfter,
             marksAfterUnwrap: document.querySelectorAll('mark.abook-hl').length
           };
@@ -358,9 +376,10 @@ extension EPUBSecurityValidationTests {
         let raw = try await webView.evaluateJavaScript(script)
         let dict = try XCTUnwrap(raw as? [String: Any])
         XCTAssertEqual(dict["projectedText"] as? String, EPUBTextProjection.projectHTMLString(html))
-        XCTAssertEqual(dict["start"] as? Int, 0)
-        XCTAssertEqual(dict["witness"] as? String, "Alpha beta")
-        XCTAssertEqual(dict["marks"] as? String, "Alpha   beta")
+        XCTAssertEqual(dict["h1Text"] as? String, "alpha beta")
+        XCTAssertEqual(dict["h2Witness"] as? String, prefix63)
+        XCTAssertEqual(dict["h2Count"] as? Int, 1)
+        XCTAssertEqual(dict["crossMarks"] as? String, "betaaaaa")
         XCTAssertEqual(dict["marksAfterUnwrap"] as? Int, 0)
     }
 }

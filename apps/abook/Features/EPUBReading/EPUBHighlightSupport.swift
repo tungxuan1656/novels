@@ -25,15 +25,33 @@ nonisolated struct EPUBTextSelection: Equatable, Sendable {
 }
 
 let epubHighlightBridgeScript = """
+  function safeSliceUTF16(str, maxUnits) {
+    if (!str || str.length <= maxUnits) { return str || ''; }
+    let end = maxUnits;
+    if (end > 1) {
+      const last = str.charCodeAt(end - 1);
+      if (last >= 0xD800 && last <= 0xDBFF) { end -= 1; }
+    }
+    return str.slice(0, end);
+  }
+
   function buildProjectedMap() {
     let projectedPos = 0;
     let pendingSpace = false;
+    let pendingSpaceFromBlock = false;
+    let pendingSpaceSlices = [];
     const chunks = [];
     const runs = [];
+    const sepRuns = [];
 
     function flushPendingSpace() {
       if (!pendingSpace) { return; }
+      if (!pendingSpaceFromBlock && pendingSpaceSlices.length > 0) {
+        sepRuns.push({ projPos: projectedPos, slices: pendingSpaceSlices });
+      }
       pendingSpace = false;
+      pendingSpaceFromBlock = false;
+      pendingSpaceSlices = [];
       chunks.push(' ');
       projectedPos += 1;
     }
@@ -43,14 +61,23 @@ let epubHighlightBridgeScript = """
       if (node.nodeType === 1) {
         if (SEARCH_SKIP_TAGS.has(node.tagName)) { return; }
         const isBlock = SEARCH_BLOCK_TAGS.has(node.tagName);
-        if (isBlock && projectedPos > 0) { pendingSpace = true; }
+        if (isBlock && projectedPos > 0) {
+          pendingSpace = true;
+          pendingSpaceFromBlock = true;
+          pendingSpaceSlices = [];
+        }
         for (let child = node.firstChild; child; child = child.nextSibling) {
           walk(child);
         }
-        if (isBlock && projectedPos > 0) { pendingSpace = true; }
+        if (isBlock && projectedPos > 0) {
+          pendingSpace = true;
+          pendingSpaceFromBlock = true;
+          pendingSpaceSlices = [];
+        }
       } else if (node.nodeType === 3) {
         const s = node.nodeValue || '';
         let runStart = -1;
+        let wsStart = -1;
         for (let i = 0; i < s.length; i += 1) {
           const code = s.charCodeAt(i);
           if (isProjectionWhitespace(code)) {
@@ -62,13 +89,25 @@ let epubHighlightBridgeScript = """
               runs.push({ node: node, rawStart: runStart, rawEnd: i, projStart: projStart, projEnd: projectedPos });
               runStart = -1;
             }
-            if (projectedPos > 0) { pendingSpace = true; }
+            if (projectedPos > 0) {
+              pendingSpace = true;
+              if (!pendingSpaceFromBlock && wsStart < 0) { wsStart = i; }
+            }
           } else {
+            if (wsStart >= 0) {
+              if (!pendingSpaceFromBlock) {
+                pendingSpaceSlices.push({ node: node, rawStart: wsStart, rawEnd: i });
+              }
+              wsStart = -1;
+            }
             if (runStart < 0) {
               flushPendingSpace();
               runStart = i;
             }
           }
+        }
+        if (wsStart >= 0 && !pendingSpaceFromBlock) {
+          pendingSpaceSlices.push({ node: node, rawStart: wsStart, rawEnd: s.length });
         }
         if (runStart >= 0) {
           const slice = s.slice(runStart);
@@ -81,7 +120,7 @@ let epubHighlightBridgeScript = """
     }
 
     walk(document.body || document.documentElement);
-    return { fullText: chunks.join(''), runs: runs };
+    return { fullText: chunks.join(''), runs: runs, sepRuns: sepRuns };
   }
 
   function projectSelectionRange(range) {
@@ -118,8 +157,8 @@ let epubHighlightBridgeScript = """
     return {
       utf16Start: firstProj,
       utf16Length: lastProj - firstProj,
-      witness: slice.slice(0, Math.min(slice.length, 64)),
-      quote: slice.length > 2000 ? slice.slice(0, 2000) : slice
+      witness: safeSliceUTF16(slice, 64),
+      quote: safeSliceUTF16(slice, 2000)
     };
   }
 
@@ -169,6 +208,15 @@ let epubHighlightBridgeScript = """
     if (!nonOverlapping.length) { return; }
 
     const opsByNode = new Map();
+    function addNodeOp(node, rawStart, rawEnd, id) {
+      let list = opsByNode.get(node);
+      if (!list) {
+        list = [];
+        opsByNode.set(node, list);
+      }
+      list.push({ rawStart: rawStart, rawEnd: rawEnd, id: id });
+    }
+
     for (let i = 0; i < nonOverlapping.length; i += 1) {
       const hl = nonOverlapping[i];
       const hlStart = hl.utf16Start;
@@ -180,25 +228,21 @@ let epubHighlightBridgeScript = """
         const overlapStart = Math.max(r.projStart, hlStart);
         const overlapEnd = Math.min(r.projEnd, hlEnd);
         if (overlapStart < overlapEnd) {
-          const nodeVal = r.node.nodeValue || '';
-          let rawStart = r.rawStart + (overlapStart - r.projStart);
-          let rawEnd = r.rawStart + (overlapEnd - r.projStart);
-          if (overlapStart === r.projStart && overlapStart > hlStart) {
-            while (rawStart > 0 && isProjectionWhitespace(nodeVal.charCodeAt(rawStart - 1))) {
-              rawStart -= 1;
-            }
-          }
-          if (overlapEnd === r.projEnd && overlapEnd < hlEnd) {
-            while (rawEnd < nodeVal.length && isProjectionWhitespace(nodeVal.charCodeAt(rawEnd))) {
-              rawEnd += 1;
-            }
-          }
-          let list = opsByNode.get(r.node);
-          if (!list) {
-            list = [];
-            opsByNode.set(r.node, list);
-          }
-          list.push({ rawStart: rawStart, rawEnd: rawEnd, id: hl.id });
+          addNodeOp(
+            r.node,
+            r.rawStart + (overlapStart - r.projStart),
+            r.rawStart + (overlapEnd - r.projStart),
+            hl.id
+          );
+        }
+      }
+      for (let j = 0; j < map.sepRuns.length; j += 1) {
+        const sep = map.sepRuns[j];
+        if (sep.projPos < hlStart) { continue; }
+        if (sep.projPos >= hlEnd) { break; }
+        for (let k = 0; k < sep.slices.length; k += 1) {
+          const sl = sep.slices[k];
+          addNodeOp(sl.node, sl.rawStart, sl.rawEnd, hl.id);
         }
       }
     }
