@@ -764,6 +764,13 @@ test("study_propose_lesson requires bookId on multi-book turns and anchors commi
 				{ id: rwTool?.lessonProposalId, presented: rwTool?.lessonPresented, dup: rwTool?.lessonDuplicate, sources: rwTool?.sources },
 				{ id: roTool?.lessonProposalId, presented: roTool?.lessonPresented, dup: roTool?.lessonDuplicate, sources: roTool?.sources },
 			);
+			const byBook = await rt2.deleteSessionsForBook("pdf:b1", { deferClearPending: true });
+			assert.deepEqual(byBook.deletedSessionIds, [s.id]);
+			const stillPending = await rt2.flushPendingPurges({ deferClearPending: true });
+			assert.deepEqual(stillPending.purgedSessionIds, [s.id]);
+			await rt2.confirmPurged([s.id]);
+			const cleared = await rt2.flushPendingPurges({ deferClearPending: true });
+			assert.deepEqual(cleared.purgedSessionIds, []);
 		} finally {
 			await rt2.closeHarness();
 		}

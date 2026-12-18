@@ -45,6 +45,7 @@ extension AIStudyViewModel {
             await loadTranscript(sessionId: first.id)
         } else {
             selectedSessionId = nil
+            pendingInitialPreset = nil
             invalidatePendingConsentAndPassages()
             clearLoadedSessionState(resetSpoiler: hadSelectedSession)
         }
@@ -100,6 +101,7 @@ extension AIStudyViewModel {
 
     func selectSession(_ sessionId: Int) async {
         guard !isStandaloneMode, !isStreaming, !isCreatingSession, !isUpdatingAttachment else { return }
+        pendingInitialPreset = nil
         selectedSessionId = sessionId
         loadedTranscriptSessionId = nil
         // Fail closed until the selected session's saved Spoiler Guard finishes loading.
@@ -155,7 +157,10 @@ extension AIStudyViewModel {
             isSessionInterrupted = snap.interrupted || (session.interruptedTurn != nil)
             if !isStreaming {
                 spoilerGuardEnabled = session.spoilerGuardEnabled
-                if let preset = StudyPromptPresetID(rawValue: session.presetId) {
+                if let pending = pendingInitialPreset {
+                    selectedPreset = pending
+                    pendingInitialPreset = nil
+                } else if let preset = StudyPromptPresetID(rawValue: session.presetId) {
                     selectedPreset = preset
                 }
             }

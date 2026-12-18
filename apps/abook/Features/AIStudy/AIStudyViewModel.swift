@@ -37,6 +37,7 @@ final class AIStudyViewModel {
     @ObservationIgnored var transcriptLoadGeneration = 0
     @ObservationIgnored var sessionListGeneration = 0
     @ObservationIgnored var pendingSessionRefresh = false
+    @ObservationIgnored var pendingInitialPreset: StudyPromptPresetID?
 
     var sessions: [StudySessionSummary] = []
     var selectedSessionId: Int?
@@ -58,7 +59,14 @@ final class AIStudyViewModel {
     var didDeletePinnedSession = false
 
     var spoilerGuardEnabled = true
-    var selectedPreset: StudyPromptPresetID = .qaTutor
+    var selectedPreset: StudyPromptPresetID = .qaTutor {
+        didSet {
+            if selectedPreset != pendingInitialPreset {
+                pendingInitialPreset = nil
+            }
+        }
+    }
+
     var draftText = ""
     var attachedPassage: PassageSelection?
     var pendingSpoilerPassage: PassageSelection?
@@ -314,6 +322,7 @@ final class AIStudyViewModel {
         isBooting = true
         errorMessage = nil
         await performPanelBoot()
+        pendingInitialPreset = nil
         isBooting = false
         await drainPendingSessionRefreshIfIdle()
     }
@@ -346,6 +355,12 @@ extension AIStudyViewModel {
                 self?.refreshSavedProposalKeys()
             }
         }
+    }
+
+    func selectPresetForNextOpen(_ preset: StudyPromptPresetID) {
+        guard !isStreaming else { return }
+        pendingInitialPreset = preset
+        selectedPreset = preset
     }
 
     func canSaveLessonProposal(_ proposal: StudyLessonProposal) -> Bool {

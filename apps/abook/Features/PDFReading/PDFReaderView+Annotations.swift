@@ -242,9 +242,7 @@ extension PDFReaderView {
     func openPDFGuidedAI() {
         showStudyLoop = false
         guard let vm = ensureStudyViewModel() else { return }
-        if !vm.isStreaming {
-            vm.selectedPreset = .guidedStudy
-        }
+        vm.selectPresetForNextOpen(.guidedStudy)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(250))
             showAIPanel = true

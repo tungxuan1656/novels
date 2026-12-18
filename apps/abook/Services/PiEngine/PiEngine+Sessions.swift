@@ -128,10 +128,19 @@ extension PiEngine {
         if let activeSessionId, ids.contains(activeSessionId) {
             await stopActiveTurn(sessionId: activeSessionId)
         }
-        let raw = try await sendCommand("session.deleteForBook", params: ["bookKey": bookKey])
-        try studyToolService.deletePresentations(forSessionIds: ids)
+        let raw = try await sendCommand(
+            "session.deleteForBook",
+            params: ["bookKey": bookKey, "deferClearPending": true]
+        )
+        let dict = raw as? [String: Any] ?? [:]
+        let deletedIds = dict["deletedSessionIds"] as? [Int] ?? Array(ids)
+        let idSet = Set(deletedIds).union(ids)
+        try studyToolService.deletePresentations(forSessionIds: idSet)
         try await sqliteService.purgeReadOnlySnapshots()
-        return (raw as? [String: Any])?["deletedCount"] as? Int ?? ids.count
+        if !deletedIds.isEmpty {
+            _ = try await sendCommand("session.confirmPurged", params: ["sessionIds": deletedIds])
+        }
+        return dict["deletedCount"] as? Int ?? deletedIds.count
     }
 }
 

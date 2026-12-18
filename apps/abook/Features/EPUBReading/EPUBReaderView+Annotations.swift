@@ -219,9 +219,7 @@ extension EPUBReaderView {
     func openEPUBGuidedAI() {
         showStudyLoop = false
         guard let vm = ensureStudyViewModel() else { return }
-        if !vm.isStreaming {
-            vm.selectedPreset = .guidedStudy
-        }
+        vm.selectPresetForNextOpen(.guidedStudy)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(250))
             showAIPanel = true

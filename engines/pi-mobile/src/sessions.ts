@@ -836,7 +836,10 @@ export class StudyEngineRuntime {
 		}
 	}
 
-	async deleteSessionsForBook(bookKey: string): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
+	async deleteSessionsForBook(
+		bookKey: string,
+		options?: { deferClearPending?: boolean },
+	): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
 		if (this.isDeleting) {
 			throw new Error("Another study history deletion is already in progress");
 		}
@@ -880,7 +883,9 @@ export class StudyEngineRuntime {
 			}
 			if (deletedIds.length > 0) {
 				await this.purgeDurableConversations(deletedIds);
-				await this.clearPendingPurges(deletedIds);
+				if (!options?.deferClearPending) {
+					await this.clearPendingPurges(deletedIds);
+				}
 			}
 			return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
 		} finally {

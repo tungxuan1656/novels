@@ -45,7 +45,9 @@ extension StudyToolService {
     }
 
     func proposeLesson(params: [String: Any], armed: ArmedTurn) -> [String: Any] {
-        if let requestedSessionId = Self.exactInt(params["sessionId"]), requestedSessionId != armed.sessionId {
+        guard let requestedSessionId = Self.exactInt(params["sessionId"]),
+              requestedSessionId == armed.sessionId
+        else {
             return ["presented": false, "error": "session_mismatch"]
         }
         guard let book = Self.resolveBookScope(rawBookId: params["bookId"], armedBooks: armed.armedBooks) else {
@@ -135,7 +137,9 @@ extension StudyToolService {
             guard unitIndex >= 0, unitIndex < book.totalUnits else {
                 return ["presented": false, "error": "unit_out_of_range", "totalUnits": book.totalUnits]
             }
-            if book.spoilerGuardEnabled, unitIndex > book.maxAllowedUnit {
+        }
+        if book.spoilerGuardEnabled {
+            for unitIndex in unitIndices where unitIndex > book.maxAllowedUnit {
                 return ["presented": false, "error": "spoiler_blocked", "maxAllowedUnit": book.maxAllowedUnit]
             }
         }
@@ -233,17 +237,10 @@ extension StudyToolService {
     }
 
     private static func exactInt(_ raw: Any?) -> Int? {
-        guard let raw else { return nil }
-        if type(of: raw) == Bool.self {
-            return nil
-        }
+        guard let raw, type(of: raw) != Bool.self else { return nil }
         if let number = raw as? NSNumber {
             guard CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-            let doubleVal = number.doubleValue
-            guard doubleVal.isFinite, floor(doubleVal) == doubleVal,
-                  doubleVal >= Double(Int.min), doubleVal <= Double(Int.max)
-            else { return nil }
-            return Int(doubleVal)
+            return CFNumberIsFloatType(number) ? Int(exactly: number.doubleValue) : Int(exactly: number)
         }
         return raw as? Int
     }

@@ -187,16 +187,29 @@ extension EPUBRepositoryTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: repoRoot.appendingPathComponent(slug).path))
     }
 
-    private func lessonParams(bookId: String?, stepUnit: Int, goal: String = "Mục tiêu") -> [String: Any] {
+    private func lessonParams(
+        bookId: String?,
+        stepUnit: Int,
+        goal: String = "Mục tiêu",
+        practiceUnit: Any? = nil,
+        sessionId: Any? = 9
+    ) -> [String: Any] {
         let capDict: [String: Any] = ["generation": 1, "turnId": "t1", "providerId": "openai", "capabilityToken": "tok"]
+        var practice: [String: Any] = ["id": "p1", "prompt": "P?", "rationale": "RP"]
+        if let practiceUnit {
+            practice["unitIndex"] = practiceUnit
+        }
         var dict: [String: Any] = [
-            "capability": capDict, "sessionId": 9, "proposalId": "prop-1", "goal": goal,
+            "capability": capDict, "proposalId": "prop-1", "goal": goal,
             "steps": [
                 ["id": "s1", "title": "T1", "checkQuestion": "Q1?", "rationale": "R1", "unitIndex": stepUnit],
                 ["id": "s2", "title": "T2", "checkQuestion": "Q2?", "rationale": "R2"],
             ],
-            "practicePrompt": ["id": "p1", "prompt": "P?", "rationale": "RP"],
+            "practicePrompt": practice,
         ]
+        if let sessionId {
+            dict["sessionId"] = sessionId
+        }
         if let bookId {
             dict["bookId"] = bookId
         }
@@ -217,31 +230,28 @@ extension EPUBRepositoryTests {
         )
         service.arm(capability: cap, sessionId: 9, bookKey: "epub:a", armedBooks: [scopeB1, scopeB2])
 
+        func err(_ params: [String: Any]) throws -> String? {
+            try service.handle(method: "study_propose_lesson", params: params)["error"] as? String
+        }
+        XCTAssertEqual(try err(lessonParams(bookId: nil, stepUnit: 0)), "book_id_required")
+        XCTAssertEqual(try err(lessonParams(bookId: "b1", stepUnit: 2)), "spoiler_blocked")
+        XCTAssertEqual(try err(lessonParams(bookId: "b2", stepUnit: 2)), "unit_out_of_range")
         XCTAssertEqual(
-            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: nil, stepUnit: 0))["error"]
-                as? String,
-            "book_id_required"
+            try err(lessonParams(bookId: "b1", stepUnit: 0, practiceUnit: NSNumber(value: Double(Int.max)))),
+            "invalid_lesson_payload"
         )
-        XCTAssertEqual(
-            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 2))["error"]
-                as? String,
-            "spoiler_blocked"
-        )
-        XCTAssertEqual(
-            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b2", stepUnit: 2))["error"]
-                as? String,
-            "unit_out_of_range"
-        )
+        XCTAssertEqual(try err(lessonParams(bookId: "b1", stepUnit: 0, sessionId: nil)), "session_mismatch")
+        XCTAssertEqual(try err(lessonParams(bookId: "b1", stepUnit: 2, practiceUnit: 5)), "unit_out_of_range")
 
         let ok = try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1))
         XCTAssertEqual(ok["presented"] as? Bool, true)
         XCTAssertEqual(ok["duplicate"] as? Bool, false)
         let replay = try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1))
         XCTAssertEqual(replay["duplicate"] as? Bool, true)
-        let conflict = try service.handle(
-            method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1, goal: "Khác")
+        XCTAssertEqual(
+            try err(lessonParams(bookId: "b1", stepUnit: 1, goal: "Khác")),
+            "conflicting_proposal_id"
         )
-        XCTAssertEqual(conflict["error"] as? String, "conflicting_proposal_id")
 
         // Same proposalId targeting a different revision MUST conflict
         let scopeB1V2 = StudyArmedBookScope(
@@ -249,20 +259,13 @@ extension EPUBRepositoryTests {
             spoilerGuardEnabled: true
         )
         service.arm(capability: cap, sessionId: 9, bookKey: "epub:a", armedBooks: [scopeB1V2])
-        let revConflict = try service.handle(
-            method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1)
-        )
-        XCTAssertEqual(revConflict["error"] as? String, "conflicting_proposal_id")
+        XCTAssertEqual(try err(lessonParams(bookId: "b1", stepUnit: 1)), "conflicting_proposal_id")
 
         let lessonURL = sessionsDir.appendingPathComponent("presented_lessons.json")
         let corrupt = Data("{bad-lessons".utf8)
         try corrupt.write(to: lessonURL, options: .atomic)
         XCTAssertTrue(service.lessons(forSessionId: 9).isEmpty)
-        XCTAssertEqual(
-            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1))["error"]
-                as? String,
-            "store_unreadable"
-        )
+        XCTAssertEqual(try err(lessonParams(bookId: "b1", stepUnit: 1)), "store_unreadable")
         XCTAssertEqual(try Data(contentsOf: lessonURL), corrupt)
     }
 }
