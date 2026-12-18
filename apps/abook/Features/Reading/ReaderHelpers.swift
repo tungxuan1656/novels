@@ -72,6 +72,7 @@ struct ReaderIconButton: View {
     let theme: ReadingTheme
     var size: CGFloat = 28
     var iconSize: CGFloat = 12
+    var showsBackground = true
     let action: () -> Void
 
     var body: some View {
@@ -80,7 +81,7 @@ struct ReaderIconButton: View {
                 .font(.system(size: iconSize, weight: .semibold))
                 .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
                 .frame(width: size, height: size)
-                .background(theme.chipBackground, in: Circle())
+                .background(showsBackground ? theme.chipBackground : .clear, in: Circle())
                 .contentShape(Circle())
         }
         #if os(macOS)
@@ -88,6 +89,40 @@ struct ReaderIconButton: View {
         #else
         .a11yHitTarget()
         #endif
+    }
+}
+
+struct ReaderHeaderPillButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+
+    let symbol: String
+    let theme: ReadingTheme
+    var isNavigation = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: isNavigation ? 10 : 12, weight: isNavigation ? .bold : .semibold))
+                .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
+                .frame(width: 22, height: 28)
+            #if os(iOS)
+                .frame(minHeight: 44)
+            #endif
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    func readerHeaderPill(theme: ReadingTheme) -> some View {
+        padding(.horizontal, 2)
+            .background {
+                Capsule()
+                    .fill(theme.chipBackground)
+                    .frame(height: 28)
+            }
     }
 }
 
@@ -111,15 +146,29 @@ struct ReaderBottomFloatingBar: View {
                 #endif
             }
 
-            VStack(spacing: 4) {
-                ReaderIconButton(symbol: "graduationcap", theme: theme, size: 34, iconSize: 12, action: onStudy)
-                    .accessibilityIdentifier("\(format.rawValue)StudyLoopButton")
-                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
+            VStack(spacing: 0) {
+                ReaderIconButton(
+                    symbol: "graduationcap",
+                    theme: theme,
+                    size: 34,
+                    showsBackground: false,
+                    action: onStudy
+                )
+                .accessibilityIdentifier("\(format.rawValue)StudyLoopButton")
+                .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
 
-                ReaderIconButton(symbol: "sparkles", theme: theme, size: 34, iconSize: 12, action: onAI)
+                ReaderIconButton(symbol: "sparkles", theme: theme, size: 34, showsBackground: false, action: onAI)
                     .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
                     .accessibilityIdentifier("\(format.rawValue)AIStudyButton")
                     .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
+            }
+            .background {
+                Capsule()
+                    .fill(theme.chipBackground)
+                    .frame(width: 34)
+                #if os(iOS)
+                    .padding(.vertical, 5)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }

@@ -335,22 +335,25 @@ private extension EPUBReaderView {
 
                 Spacer()
 
-                HStack(spacing: 0) {
-                    ReaderIconButton(symbol: "note.text", theme: theme) {
-                        loadAnnotationsIfReady()
-                        showAnnotations = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("epubAnnotationsButton")
-                    .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
+                HStack(spacing: 4) {
+                    HStack(spacing: 2) {
+                        ReaderHeaderPillButton(symbol: "note.text", theme: theme) {
+                            loadAnnotationsIfReady()
+                            showAnnotations = true
+                        }
+                        .disabled(viewModel.book == nil)
+                        .accessibilityIdentifier("epubAnnotationsButton")
+                        .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
 
-                    ReaderIconButton(symbol: "magnifyingglass", theme: theme) {
-                        showSearch = true
+                        ReaderHeaderPillButton(symbol: "magnifyingglass", theme: theme) {
+                            showSearch = true
+                        }
+                        .disabled(viewModel.book == nil)
+                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                        .accessibilityIdentifier("epubSearchButton")
+                        .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
                     }
-                    .disabled(viewModel.book == nil)
-                    .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
-                    .accessibilityIdentifier("epubSearchButton")
-                    .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
+                    .readerHeaderPill(theme: theme)
 
                     ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 12) {
                         showSheet = true
@@ -359,19 +362,22 @@ private extension EPUBReaderView {
                     .accessibilityIdentifier("epubTypographyButton")
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
-                    ReaderIconButton(symbol: "chevron.left", theme: theme) {
-                        viewModel.goPrev()
-                    }
-                    .disabled(!viewModel.canGoPrev)
-                    .accessibilityIdentifier("epubPrevButton")
-                    .accessibilityLabel(String(localized: "reader.previousChapter", defaultValue: "Chương trước"))
+                    HStack(spacing: 2) {
+                        ReaderHeaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
+                            viewModel.goPrev()
+                        }
+                        .disabled(!viewModel.canGoPrev)
+                        .accessibilityIdentifier("epubPrevButton")
+                        .accessibilityLabel(String(localized: "reader.previousChapter", defaultValue: "Chương trước"))
 
-                    ReaderIconButton(symbol: "chevron.right", theme: theme) {
-                        viewModel.goNext()
+                        ReaderHeaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
+                            viewModel.goNext()
+                        }
+                        .disabled(!viewModel.canGoNext)
+                        .accessibilityIdentifier("epubNextButton")
+                        .accessibilityLabel(String(localized: "reader.nextChapter", defaultValue: "Chương sau"))
                     }
-                    .disabled(!viewModel.canGoNext)
-                    .accessibilityIdentifier("epubNextButton")
-                    .accessibilityLabel(String(localized: "reader.nextChapter", defaultValue: "Chương sau"))
+                    .readerHeaderPill(theme: theme)
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme) {
                         openContents()

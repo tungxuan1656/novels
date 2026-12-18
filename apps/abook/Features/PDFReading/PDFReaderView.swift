@@ -258,22 +258,25 @@ private extension PDFReaderView {
 
                 Spacer()
 
-                HStack(spacing: 2) {
-                    ReaderIconButton(symbol: "note.text", theme: theme) {
-                        loadAnnotationsIfReady()
-                        showAnnotations = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("pdfAnnotationsButton")
-                    .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
+                HStack(spacing: 4) {
+                    HStack(spacing: 2) {
+                        ReaderHeaderPillButton(symbol: "note.text", theme: theme) {
+                            loadAnnotationsIfReady()
+                            showAnnotations = true
+                        }
+                        .disabled(viewModel.book == nil)
+                        .accessibilityIdentifier("pdfAnnotationsButton")
+                        .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
 
-                    ReaderIconButton(symbol: "magnifyingglass", theme: theme) {
-                        showSearch = true
+                        ReaderHeaderPillButton(symbol: "magnifyingglass", theme: theme) {
+                            showSearch = true
+                        }
+                        .disabled(viewModel.book == nil)
+                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                        .accessibilityIdentifier("pdfSearchButton")
+                        .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
                     }
-                    .disabled(viewModel.book == nil)
-                    .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
-                    .accessibilityIdentifier("pdfSearchButton")
-                    .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
+                    .readerHeaderPill(theme: theme)
 
                     ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 13) {
                         showThemeSheet = true
@@ -282,19 +285,22 @@ private extension PDFReaderView {
                     .accessibilityIdentifier("pdfAppearanceButton")
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
-                    ReaderIconButton(symbol: "chevron.left", theme: theme) {
-                        viewModel.goPrevPage()
-                    }
-                    .disabled(!viewModel.canGoPrev)
-                    .accessibilityIdentifier("pdfPrevPageButton")
-                    .accessibilityLabel(String(localized: "pdf.previousPage", defaultValue: "Trang trước"))
+                    HStack(spacing: 2) {
+                        ReaderHeaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
+                            viewModel.goPrevPage()
+                        }
+                        .disabled(!viewModel.canGoPrev)
+                        .accessibilityIdentifier("pdfPrevPageButton")
+                        .accessibilityLabel(String(localized: "pdf.previousPage", defaultValue: "Trang trước"))
 
-                    ReaderIconButton(symbol: "chevron.right", theme: theme) {
-                        viewModel.goNextPage()
+                        ReaderHeaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
+                            viewModel.goNextPage()
+                        }
+                        .disabled(!viewModel.canGoNext)
+                        .accessibilityIdentifier("pdfNextPageButton")
+                        .accessibilityLabel(String(localized: "pdf.nextPage", defaultValue: "Trang sau"))
                     }
-                    .disabled(!viewModel.canGoNext)
-                    .accessibilityIdentifier("pdfNextPageButton")
-                    .accessibilityLabel(String(localized: "pdf.nextPage", defaultValue: "Trang sau"))
+                    .readerHeaderPill(theme: theme)
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme) {
                         guard let pinnedBook = viewModel.book else { return }
