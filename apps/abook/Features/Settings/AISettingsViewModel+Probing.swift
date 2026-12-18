@@ -129,11 +129,8 @@ extension AISettingsViewModel {
     }
 
     func updatePrompt(_ text: String, for preset: StudyPromptPresetID) {
-        let clamped = text.count > StudyPromptPresetID.maxCustomChars
-            ? String(text.prefix(StudyPromptPresetID.maxCustomChars))
-            : text
-        promptTexts[preset] = clamped
-        settingsStore.setPromptText(clamped, for: preset)
+        settingsStore.setPromptText(text, for: preset)
+        promptTexts[preset] = settingsStore.promptText(for: preset)
         settingsStore.notifySettingsDidChange()
     }
 
@@ -144,11 +141,8 @@ extension AISettingsViewModel {
     }
 
     func updateGuidedPhasePrompt(_ text: String, for phase: GuidedStudyPhase) {
-        let clamped = text.count > GuidedStudyPhase.maxCustomChars
-            ? String(text.prefix(GuidedStudyPhase.maxCustomChars))
-            : text
-        guidedPhasePrompts[phase] = clamped
-        settingsStore.setGuidedPhasePrompt(clamped, for: phase)
+        settingsStore.setGuidedPhasePrompt(text, for: phase)
+        guidedPhasePrompts[phase] = settingsStore.guidedPhasePrompt(for: phase)
         settingsStore.notifySettingsDidChange()
     }
 

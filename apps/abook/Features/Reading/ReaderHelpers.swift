@@ -66,6 +66,8 @@ enum ReaderFontMapper {
 }
 
 struct ReaderIconButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+
     let symbol: String
     let theme: ReadingTheme
     var size: CGFloat = 28
@@ -76,7 +78,7 @@ struct ReaderIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(theme.iconTint)
+                .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
                 .frame(width: size, height: size)
                 .background(theme.chipBackground, in: Circle())
                 .contentShape(Circle())
@@ -91,28 +93,37 @@ struct ReaderIconButton: View {
 
 struct ReaderBottomFloatingBar: View {
     let theme: ReadingTheme
-    let toBottomIdentifier: String
-    let typographyIdentifier: String
-    let onScrollToBottom: () -> Void
-    let onTypography: () -> Void
+    let format: BookFormat
+    let isActive: Bool
+    let onStudy: () -> Void
+    let onAI: () -> Void
+    var onScrollToBottom: (() -> Void)?
 
     var body: some View {
-        HStack {
-            Spacer()
-            ReaderIconButton(symbol: "arrow.down", theme: theme, size: 24, action: onScrollToBottom)
-                .accessibilityIdentifier(toBottomIdentifier)
-                .accessibilityLabel(String(localized: "reader.scrollToBottom", defaultValue: "Cuộn xuống cuối"))
-            #if os(iOS)
-                .offset(y: 12)
-            #endif
-            Spacer()
+        ZStack(alignment: .bottom) {
+            if let onScrollToBottom {
+                ReaderIconButton(symbol: "arrow.down", theme: theme, size: 24, iconSize: 12, action: onScrollToBottom)
+                    .opacity(0.5)
+                    .accessibilityIdentifier("epubToBottomButton")
+                    .accessibilityLabel(String(localized: "reader.scrollToBottom", defaultValue: "Cuộn xuống cuối"))
+                #if os(iOS)
+                    .offset(y: 12)
+                #endif
+            }
+
+            VStack(spacing: 4) {
+                ReaderIconButton(symbol: "graduationcap", theme: theme, size: 34, iconSize: 12, action: onStudy)
+                    .accessibilityIdentifier("\(format.rawValue)StudyLoopButton")
+                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
+
+                ReaderIconButton(symbol: "sparkles", theme: theme, size: 34, iconSize: 12, action: onAI)
+                    .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
+                    .accessibilityIdentifier("\(format.rawValue)AIStudyButton")
+                    .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .overlay(alignment: .trailing) {
-            ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 13, action: onTypography)
-                .accessibilityIdentifier(typographyIdentifier)
-                .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
-        }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 8)
         #if os(macOS)
             .padding(.bottom, 12)
         #else

@@ -80,7 +80,8 @@ struct AIStudyTranscriptListView: View {
                         .frame(height: 1)
                         .id("bottom-anchor")
                 }
-                .padding(DesignTokens.spacing12)
+                .padding(.horizontal, DesignTokens.sidePadding)
+                .padding(.vertical, DesignTokens.spacing12)
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 let maxOffsetY = max(0, geometry.contentSize.height - geometry.containerSize.height)
@@ -214,30 +215,39 @@ struct AIStudyTranscriptListView: View {
 
 private extension AIStudyTranscriptListView {
     var emptyPromptView: some View {
-        VStack(spacing: DesignTokens.spacing8) {
-            Image(systemName: "sparkles")
-                .font(.title2)
-                .foregroundStyle(DesignTokens.accent)
+        VStack(alignment: .leading, spacing: DesignTokens.spacing12) {
+            Image(systemName: "book.pages")
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 40, height: 40)
+                .background(DesignTokens.accent.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
+                .accessibilityHidden(true)
             Text(
                 String(
                     localized: "ai.empty.title",
                     defaultValue: "Hỏi đáp, phân tích chương hoặc tạo câu hỏi ôn tập"
                 )
             )
-            .font(.subheadline.weight(.medium))
-            .multilineTextAlignment(.center)
+            .font(.system(.title3, design: .serif).weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
             Text(
                 String(
                     localized: "ai.empty.subtitle",
                     defaultValue: "Bôi đen đoạn văn trong sách để chọn “Hỏi AI” hoặc nhập câu hỏi bên dưới."
                 )
             )
-            .font(.caption)
+            .font(.footnote)
             .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
+        }
+        .padding(DesignTokens.spacing16)
+        .frame(maxWidth: 420, alignment: .leading)
+        .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusLarge))
+        .overlay {
+            RoundedRectangle(cornerRadius: DesignTokens.radiusLarge)
+                .strokeBorder(DesignTokens.border)
+                .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 28)
     }
 
     @ViewBuilder

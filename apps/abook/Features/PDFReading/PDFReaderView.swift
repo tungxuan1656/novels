@@ -66,9 +66,7 @@ struct PDFReaderView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            if viewModel.book != nil,
-               viewModel.searchOrigin != nil || selectedPassage != nil || selectionHint != nil
-            { // swiftlint:disable:this opening_brace
+            if viewModel.book != nil {
                 VStack(spacing: DesignTokens.spacing8) {
                     Spacer()
                     if let hint = selectionHint {
@@ -97,8 +95,17 @@ struct PDFReaderView: View {
                         )
                         .padding(.horizontal, DesignTokens.spacing16)
                     }
+                    ReaderBottomFloatingBar(
+                        theme: theme,
+                        format: .pdf,
+                        isActive: isActive,
+                        onStudy: {
+                            loadStudyLoopIfReady()
+                            showStudyLoop = true
+                        },
+                        onAI: { toggleAIPanel() }
+                    )
                 }
-                .padding(.bottom, DesignTokens.spacing16)
             }
         }
         .background(theme.background)
@@ -156,7 +163,6 @@ struct PDFReaderView: View {
                         onClose: { showAIPanel = false }
                     )
                     .inspectorColumnWidth(min: 300, ideal: 360, max: 460)
-                    .presentationDetents([.medium, .large])
                 }
             }
             .onChange(of: viewModel.book?.importId) { _, newImportId in
@@ -252,7 +258,15 @@ private extension PDFReaderView {
 
                 Spacer()
 
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
+                    ReaderIconButton(symbol: "note.text", theme: theme) {
+                        loadAnnotationsIfReady()
+                        showAnnotations = true
+                    }
+                    .disabled(viewModel.book == nil)
+                    .accessibilityIdentifier("pdfAnnotationsButton")
+                    .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
+
                     ReaderIconButton(symbol: "magnifyingglass", theme: theme) {
                         showSearch = true
                     }
@@ -261,45 +275,26 @@ private extension PDFReaderView {
                     .accessibilityIdentifier("pdfSearchButton")
                     .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
 
-                    HStack(spacing: 2) {
-                        Button {
-                            viewModel.goPrevPage()
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(
-                                    viewModel.canGoPrev
-                                        ? theme.iconTint
-                                        : theme.iconTint.opacity(theme.disabledIconOpacity)
-                                )
-                                .frame(width: 22, height: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(!viewModel.canGoPrev)
-                        .accessibilityIdentifier("pdfPrevPageButton")
-                        .accessibilityLabel(String(localized: "pdf.previousPage", defaultValue: "Trang trước"))
-
-                        Button {
-                            viewModel.goNextPage()
-                        } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(
-                                    viewModel.canGoNext
-                                        ? theme.iconTint
-                                        : theme.iconTint.opacity(theme.disabledIconOpacity)
-                                )
-                                .frame(width: 22, height: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(!viewModel.canGoNext)
-                        .accessibilityIdentifier("pdfNextPageButton")
-                        .accessibilityLabel(String(localized: "pdf.nextPage", defaultValue: "Trang sau"))
+                    ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 13) {
+                        showThemeSheet = true
                     }
-                    .padding(.horizontal, 2)
-                    .frame(height: 28)
-                    .background(theme.chipBackground)
-                    .clipShape(Capsule())
+                    .disabled(viewModel.book == nil)
+                    .accessibilityIdentifier("pdfAppearanceButton")
+                    .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
+
+                    ReaderIconButton(symbol: "chevron.left", theme: theme) {
+                        viewModel.goPrevPage()
+                    }
+                    .disabled(!viewModel.canGoPrev)
+                    .accessibilityIdentifier("pdfPrevPageButton")
+                    .accessibilityLabel(String(localized: "pdf.previousPage", defaultValue: "Trang trước"))
+
+                    ReaderIconButton(symbol: "chevron.right", theme: theme) {
+                        viewModel.goNextPage()
+                    }
+                    .disabled(!viewModel.canGoNext)
+                    .accessibilityIdentifier("pdfNextPageButton")
+                    .accessibilityLabel(String(localized: "pdf.nextPage", defaultValue: "Trang sau"))
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme) {
                         guard let pinnedBook = viewModel.book else { return }
@@ -309,37 +304,6 @@ private extension PDFReaderView {
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("pdfOutlineButton")
                     .accessibilityLabel(String(localized: "reader.contents", defaultValue: "Mục lục"))
-
-                    ReaderIconButton(symbol: "textformat.size", theme: theme) {
-                        showThemeSheet = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("pdfAppearanceButton")
-                    .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
-
-                    ReaderIconButton(symbol: "note.text", theme: theme) {
-                        loadAnnotationsIfReady()
-                        showAnnotations = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("pdfAnnotationsButton")
-                    .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
-
-                    ReaderIconButton(symbol: "graduationcap", theme: theme) {
-                        loadStudyLoopIfReady()
-                        showStudyLoop = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("pdfStudyLoopButton")
-                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
-
-                    ReaderIconButton(symbol: "sparkles", theme: theme) {
-                        toggleAIPanel()
-                    }
-                    .disabled(viewModel.book == nil)
-                    .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
-                    .accessibilityIdentifier("pdfAIStudyButton")
-                    .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
                 }
             }
             .padding(.horizontal, 8)

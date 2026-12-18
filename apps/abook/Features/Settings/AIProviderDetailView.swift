@@ -37,8 +37,9 @@ struct AIProviderDetailView: View {
 
             if let provider {
                 generalInfoSection
-                connectionSection(provider: provider)
+                connectionSection
                 modelsSection(provider: provider)
+                connectionTestSection(provider: provider)
                 deleteSection(provider: provider)
             }
         }
@@ -174,7 +175,7 @@ private extension AIProviderDetailView {
         }
     }
 
-    func connectionSection(provider: AIProviderConfig) -> some View {
+    var connectionSection: some View {
         Section {
             Toggle(isOn: $viewModel.draftUseExactRequestURL) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -194,7 +195,13 @@ private extension AIProviderDetailView {
             }
 
             finalRequestURLRow
+        } header: {
+            Text(String(localized: "settings.ai.connectionHeader", defaultValue: "Kết nối"))
+        }
+    }
 
+    func connectionTestSection(provider: AIProviderConfig) -> some View {
+        Section {
             if !provider.models.isEmpty {
                 Picker(
                     String(localized: "settings.ai.testModel", defaultValue: "Mô hình kiểm tra"),
@@ -213,9 +220,9 @@ private extension AIProviderDetailView {
                 }
             }
 
-            testConnectionRow
+            testConnectionRow(hasModels: !provider.models.isEmpty)
         } header: {
-            Text(String(localized: "settings.ai.connectionHeader", defaultValue: "Kết nối"))
+            Text(String(localized: "settings.ai.testConnection", defaultValue: "Kiểm tra kết nối"))
         }
     }
 
@@ -250,7 +257,7 @@ private extension AIProviderDetailView {
     }
 
     @ViewBuilder
-    var testConnectionRow: some View {
+    func testConnectionRow(hasModels: Bool) -> some View {
         Button {
             focusedField = nil
             Task { await viewModel.testConnectionForSelectedProvider() }
@@ -266,7 +273,7 @@ private extension AIProviderDetailView {
                 }
             }
         }
-        .disabled(viewModel.isTestingConnection)
+        .disabled(!hasModels || viewModel.isTestingConnection)
 
         if let status = viewModel.probeStatusMessage {
             Label(status, systemImage: "checkmark.circle.fill")

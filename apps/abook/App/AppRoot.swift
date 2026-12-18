@@ -99,6 +99,7 @@ struct AppRoot: View {
                     }
                     #else
                     destination(for: route)
+                        .toolbarVisibility(.hidden, for: .tabBar)
                     #endif
                 }
         }
@@ -124,6 +125,9 @@ struct AppRoot: View {
                         conversationsPath.removeAll { $0 == sessionId }
                     }
                 )
+                #if os(iOS)
+                .toolbarVisibility(.hidden, for: .tabBar)
+                #endif
             }
         }
     }

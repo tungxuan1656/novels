@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct AIStudyPanelView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @FocusState private var isComposerFocused: Bool
     @Bindable var viewModel: AIStudyViewModel
     let settingsStore: SettingsStore
     var showsCloseButton = true
@@ -9,16 +12,24 @@ struct AIStudyPanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            panelHeader
-            Divider()
-            controlsStrip
+            VStack(spacing: DesignTokens.spacing8) {
+                panelHeader
+                controlsStrip
+            }
+            .padding(.horizontal, DesignTokens.sidePadding)
+            .padding(
+                .top,
+                showsCloseButton && horizontalSizeClass == .compact ? DesignTokens.spacing24 : DesignTokens.spacing8
+            )
+            .padding(.bottom, DesignTokens.spacing12)
+            .background(DesignTokens.surface)
             Divider()
             bannersSection
             AIStudyTranscriptListView(viewModel: viewModel, onOpenSource: onOpenSource)
-            Divider()
             composerArea
         }
         .background(DesignTokens.backgroundWhite)
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .task {
             await viewModel.onPanelOpened()
         }
@@ -134,8 +145,11 @@ struct AIStudyPanelView: View {
 
 private extension AIStudyPanelView {
     var controlsStrip: some View {
-        VStack(spacing: DesignTokens.spacing8) {
-            HStack(spacing: DesignTokens.spacing8) {
+        let scopeLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.spacing8))
+            : AnyLayout(HStackLayout(spacing: DesignTokens.spacing8))
+        return VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
+            scopeLayout {
                 if viewModel.selectedSession == nil, !viewModel.isStandaloneMode {
                     Toggle(isOn: $viewModel.spoilerGuardEnabled) {
                         Label(
@@ -147,7 +161,8 @@ private extension AIStudyPanelView {
                         .font(.caption.weight(.medium))
                     }
                     .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .controlSize(.small)
+                    .tint(DesignTokens.accent)
                     .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
                     .accessibilityIdentifier("aiSpoilerGuardToggle")
                 } else {
@@ -181,7 +196,9 @@ private extension AIStudyPanelView {
                         .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
                         .accessibilityIdentifier("aiAddBookButton")
                     }
-                    Spacer()
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 0)
+                    }
                 }
 
                 Menu {
@@ -204,15 +221,16 @@ private extension AIStudyPanelView {
                         Text(viewModel.thinkingLevel.displayName)
                             .font(.caption2.weight(.medium))
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        viewModel.thinkingLevel == .off
-                            ? Color.secondary.opacity(0.1)
-                            : DesignTokens.accent.opacity(0.16),
-                        in: Capsule()
-                    )
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, DesignTokens.spacing8)
+                    .padding(.vertical, 6)
+                    .background(.primary.opacity(0.06), in: Capsule())
+                    .frame(minHeight: 32)
+                    .contentShape(.rect)
                 }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .tint(.primary)
                 .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
                 .accessibilityLabel(String(localized: "ai.thinking.menuLabel", defaultValue: "Mức suy luận"))
                 .accessibilityIdentifier("aiThinkingLevelMenu")
@@ -222,20 +240,25 @@ private extension AIStudyPanelView {
                 attachedBooksStrip
             }
 
-            Picker(
-                String(localized: "ai.preset.label", defaultValue: "Chế độ học"),
-                selection: $viewModel.selectedPreset
-            ) {
-                ForEach(StudyPromptPresetID.allCases) { preset in
-                    Text(preset.shortName).tag(preset)
-                }
+            if dynamicTypeSize.isAccessibilitySize {
+                presetPicker.pickerStyle(.menu)
+            } else {
+                presetPicker.pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
-            .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
-            .accessibilityIdentifier("aiPresetPicker")
         }
-        .padding(.horizontal, DesignTokens.spacing12)
-        .padding(.vertical, DesignTokens.spacing8)
+    }
+
+    var presetPicker: some View {
+        Picker(
+            String(localized: "ai.preset.label", defaultValue: "Chế độ học"),
+            selection: $viewModel.selectedPreset
+        ) {
+            ForEach(StudyPromptPresetID.allCases) { preset in
+                Text(preset.shortName).tag(preset)
+            }
+        }
+        .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
+        .accessibilityIdentifier("aiPresetPicker")
     }
 
     @ViewBuilder
@@ -257,8 +280,7 @@ private extension AIStudyPanelView {
                 }
                 .font(.caption.weight(.semibold))
             }
-            .padding(DesignTokens.spacing8)
-            .background(Color.orange.opacity(0.12))
+            .modifier(StudyBannerStyle(color: .orange))
             .accessibilityIdentifier("aiUnconfiguredBanner")
         }
 
@@ -285,8 +307,7 @@ private extension AIStudyPanelView {
                 .font(.caption.weight(.semibold))
                 .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
             }
-            .padding(DesignTokens.spacing8)
-            .background(Color.secondary.opacity(0.12))
+            .modifier(StudyBannerStyle(color: .secondary))
             .accessibilityIdentifier("aiMissingBookBanner")
         } else if viewModel.isSelectedSessionReadOnly {
             HStack(spacing: 8) {
@@ -321,8 +342,7 @@ private extension AIStudyPanelView {
                     .font(.caption.weight(.semibold))
                 }
             }
-            .padding(DesignTokens.spacing8)
-            .background(Color.secondary.opacity(0.12))
+            .modifier(StudyBannerStyle(color: .secondary))
             .accessibilityIdentifier("aiReadOnlyBanner")
         }
 
@@ -347,8 +367,7 @@ private extension AIStudyPanelView {
                 }
                 .font(.caption)
             }
-            .padding(DesignTokens.spacing8)
-            .background(Color.orange.opacity(0.12))
+            .modifier(StudyBannerStyle(color: .orange))
             .accessibilityIdentifier("aiInterruptedBanner")
         }
 
@@ -365,8 +384,7 @@ private extension AIStudyPanelView {
                 }
                 .font(.caption)
             }
-            .padding(DesignTokens.spacing8)
-            .background(Color.red.opacity(0.12))
+            .modifier(StudyBannerStyle(color: .red))
         }
     }
 
@@ -400,11 +418,11 @@ private extension AIStudyPanelView {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(8)
-                .background(DesignTokens.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .padding(DesignTokens.spacing12)
+                .background(DesignTokens.accent.opacity(0.10), in: .rect(cornerRadius: DesignTokens.radiusMedium))
             }
 
-            HStack(alignment: .bottom, spacing: DesignTokens.spacing8) {
+            HStack(alignment: .bottom, spacing: DesignTokens.spacing4) {
                 TextField(
                     viewModel.hasActiveBookAttachment
                         ? String(localized: "ai.composer.placeholder", defaultValue: "Hỏi AI về cuốn sách...")
@@ -416,7 +434,12 @@ private extension AIStudyPanelView {
                     axis: .vertical
                 )
                 .lineLimit(1 ... 5)
-                .textFieldStyle(.roundedBorder)
+                .font(.body)
+                .textFieldStyle(.plain)
+                .focused($isComposerFocused)
+                .padding(.leading, DesignTokens.spacing16)
+                .padding(.vertical, DesignTokens.spacing12)
+                .frame(minHeight: 44)
                 .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
                 .accessibilityIdentifier("aiComposerTextField")
 
@@ -424,9 +447,7 @@ private extension AIStudyPanelView {
                     Button {
                         Task { await viewModel.stopStreaming() }
                     } label: {
-                        Image(systemName: "stop.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.red)
+                        panelActionIcon("stop.fill", background: DesignTokens.error, foreground: .white)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "ai.composer.stop", defaultValue: "Dừng"))
@@ -435,9 +456,11 @@ private extension AIStudyPanelView {
                     Button {
                         Task { await viewModel.sendDraft() }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(viewModel.canSendDraft ? DesignTokens.accent : .secondary)
+                        panelActionIcon(
+                            "arrow.up",
+                            background: viewModel.canSendDraft ? DesignTokens.accent : .primary.opacity(0.08),
+                            foreground: viewModel.canSendDraft ? .white : .secondary
+                        )
                     }
                     .buttonStyle(.plain)
                     .disabled(!viewModel.canSendDraft)
@@ -445,7 +468,28 @@ private extension AIStudyPanelView {
                     .accessibilityIdentifier("aiSendButton")
                 }
             }
+            .padding(DesignTokens.spacing4)
+            .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusSheet))
+            .overlay {
+                RoundedRectangle(cornerRadius: DesignTokens.radiusSheet)
+                    .strokeBorder(isComposerFocused ? DesignTokens.accent : DesignTokens.border)
+                    .allowsHitTesting(false)
+            }
         }
-        .padding(DesignTokens.spacing12)
+        .padding(.horizontal, DesignTokens.sidePadding)
+        .padding(.vertical, DesignTokens.spacing8)
+    }
+}
+
+private struct StudyBannerStyle: ViewModifier {
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(DesignTokens.spacing12)
+            .background(color.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
+            .padding(.horizontal, DesignTokens.sidePadding)
+            .padding(.top, DesignTokens.spacing8)
     }
 }
