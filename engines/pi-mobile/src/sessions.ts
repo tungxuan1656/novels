@@ -801,47 +801,53 @@ export class StudyEngineRuntime {
 		try {
 			await purgeDb.transaction(async (tx) => {
 				for (const convId of conversationIds) {
-					await tx.run(
-						`DELETE FROM document_revisions WHERE document_id IN (
-							SELECT id FROM documents WHERE (scope_kind = 'conversation' AND owner_id = ?)
-							OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))
-						)`,
-						convId,
-						convId,
-					);
-					await tx.run(
-						`DELETE FROM documents WHERE (scope_kind = 'conversation' AND owner_id = ?)
+					// Capture exact document IDs BEFORE deleting documents/tasks so post-delete verification
+					// checks directly against the captured IDs (cannot be fooled by already-deleted parent rows).
+					const docRows = await tx.all<{ id: number }>(
+						`SELECT id FROM documents WHERE (scope_kind = 'conversation' AND owner_id = ?)
 						OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))`,
 						convId,
 						convId,
 					);
+					const capturedDocIds = docRows.map((r) => Number(r.id));
+
+					if (capturedDocIds.length > 0) {
+						const placeholders = capturedDocIds.map(() => "?").join(", ");
+						await tx.run(`DELETE FROM document_revisions WHERE document_id IN (${placeholders})`, ...capturedDocIds);
+						await tx.run(`DELETE FROM documents WHERE id IN (${placeholders})`, ...capturedDocIds);
+					}
 					await tx.run("DELETE FROM entries WHERE conversation_id = ?", convId);
 					await tx.run("DELETE FROM submissions WHERE conversation_id = ?", convId);
 					await tx.run("DELETE FROM tasks WHERE conversation_id = ?", convId);
 					await tx.run("DELETE FROM conversations WHERE id = ?", convId);
 
-					const tables = [
-						{ table: "entries", sql: "SELECT COUNT(*) AS cnt FROM entries WHERE conversation_id = ?" },
-						{ table: "submissions", sql: "SELECT COUNT(*) AS cnt FROM submissions WHERE conversation_id = ?" },
-						{ table: "tasks", sql: "SELECT COUNT(*) AS cnt FROM tasks WHERE conversation_id = ?" },
-						{ table: "conversations", sql: "SELECT COUNT(*) AS cnt FROM conversations WHERE id = ?" },
+					const tables: Array<{ table: string; sql: string; args: number[] }> = [
+						{ table: "entries", sql: "SELECT COUNT(*) AS cnt FROM entries WHERE conversation_id = ?", args: [convId] },
 						{
-							table: "documents",
-							sql: `SELECT COUNT(*) AS cnt FROM documents WHERE (scope_kind = 'conversation' AND owner_id = ?)
-								OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))`,
-							args: [convId, convId],
+							table: "submissions",
+							sql: "SELECT COUNT(*) AS cnt FROM submissions WHERE conversation_id = ?",
+							args: [convId],
 						},
-						{
-							table: "document_revisions",
-							sql: `SELECT COUNT(*) AS cnt FROM document_revisions WHERE document_id IN (
-								SELECT id FROM documents WHERE (scope_kind = 'conversation' AND owner_id = ?)
-								OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))
-							)`,
-							args: [convId, convId],
-						},
+						{ table: "tasks", sql: "SELECT COUNT(*) AS cnt FROM tasks WHERE conversation_id = ?", args: [convId] },
+						{ table: "conversations", sql: "SELECT COUNT(*) AS cnt FROM conversations WHERE id = ?", args: [convId] },
 					];
+					if (capturedDocIds.length > 0) {
+						const placeholders = capturedDocIds.map(() => "?").join(", ");
+						tables.push(
+							{
+								table: "documents",
+								sql: `SELECT COUNT(*) AS cnt FROM documents WHERE id IN (${placeholders})`,
+								args: capturedDocIds,
+							},
+							{
+								table: "document_revisions",
+								sql: `SELECT COUNT(*) AS cnt FROM document_revisions WHERE document_id IN (${placeholders})`,
+								args: capturedDocIds,
+							},
+						);
+					}
 					for (const { table, sql, args } of tables) {
-						const check = await tx.get<{ cnt: number }>(sql, ...(args ?? [convId]));
+						const check = await tx.get<{ cnt: number }>(sql, ...args);
 						if ((check?.cnt ?? 0) !== 0) {
 							throw new Error(`Durable purge verification failed (${table}) for session ${convId}`);
 						}
@@ -872,12 +878,30 @@ export class StudyEngineRuntime {
 		const storage = await SqliteStorage.open(db);
 		const registry = createRegistry();
 		const studyExtension = createStudyExtension(() => this.activeTurn);
+		const maxNestedCalls = this.codemodeOptions?.maxNestedCalls ?? 24;
 		const sandbox = new BoundedInlineCodemodeSandbox({
 			isArmed: () => this.activeTurn !== null,
 			loadWasm: this.codemodeOptions?.loadWasm ?? (() => loadBundledQuickJSWasm(this.codemodeOptions?.wasmUrl)),
 			interruptBudget: this.codemodeOptions?.interruptBudget,
 			memoryLimitBytes: this.codemodeOptions?.memoryLimitBytes,
 			maxWallClockMs: this.codemodeOptions?.maxWallClockMs,
+			maxNestedCalls,
+			onRunStart: () => {
+				if (this.activeTurn) {
+					this.activeTurn.admittedNestedCalls = Math.max(
+						this.activeTurn.admittedNestedCalls ?? 0,
+						this.activeTurn.bookToolCalls ?? 0,
+					);
+				}
+			},
+			tryAdmitNestedCall: () => {
+				const turn = this.activeTurn;
+				if (!turn) return false;
+				const used = turn.admittedNestedCalls ?? 0;
+				if (used >= maxNestedCalls) return false;
+				turn.admittedNestedCalls = used + 1;
+				return true;
+			},
 		});
 		const codemodeExtension = createCodemodeExtension({
 			sandbox,

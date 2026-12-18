@@ -316,21 +316,43 @@ test("codemode executes parallel book_search/book_read, enforces Spoiler Guard, 
 		);
 		assert.ok(toolOutputText.includes("merge-sort-secret-state"), "codemode store/load must work within script");
 
-		// Confirm codemode store persisted in SQLite before deletion, then verify explicit delete purges it completely.
+		// Confirm codemode store persisted in SQLite before deletion, capture exact doc IDs, then verify explicit delete purges all captured docs & revisions.
+		let capturedDocIds = [];
 		{
 			const probe = new DatabaseSync(dbPath, { readOnly: true });
 			const storeDocs = probe.prepare("SELECT COUNT(*) AS cnt FROM documents WHERE kind LIKE '%codemode%'").get();
+			const rows = probe
+				.prepare(
+					`SELECT id FROM documents
+					 WHERE (scope_kind = 'conversation' AND owner_id = ?)
+						OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))`,
+				)
+				.all(session.id, session.id);
+			capturedDocIds = rows.map((row) => row.id);
+			const placeholders = capturedDocIds.map(() => "?").join(", ");
+			const revCountBefore =
+				capturedDocIds.length > 0
+					? probe
+							.prepare(`SELECT COUNT(*) AS cnt FROM document_revisions WHERE document_id IN (${placeholders})`)
+							.get(...capturedDocIds)
+					: { cnt: 0 };
 			probe.close();
 			assert.ok((storeDocs?.cnt ?? 0) >= 1, "Expected persisted codemode document before delete");
+			assert.ok(capturedDocIds.length >= 1, "Expected captured conversation/task document IDs before delete");
+			assert.ok((revCountBefore?.cnt ?? 0) >= 1, "Expected document_revisions for captured IDs before delete");
 		}
 
 		await runtime.deleteSession(session.id);
 
 		{
 			const probe = new DatabaseSync(dbPath, { readOnly: true });
-			const remainingDocs = probe
-				.prepare("SELECT COUNT(*) AS cnt FROM documents WHERE owner_id = ? AND scope_kind = 'conversation'")
-				.get(session.id);
+			const placeholders = capturedDocIds.map(() => "?").join(", ");
+			const remainingCapturedDocs = probe
+				.prepare(`SELECT COUNT(*) AS cnt FROM documents WHERE id IN (${placeholders})`)
+				.get(...capturedDocIds);
+			const remainingCapturedRevs = probe
+				.prepare(`SELECT COUNT(*) AS cnt FROM document_revisions WHERE document_id IN (${placeholders})`)
+				.get(...capturedDocIds);
 			const remainingCodemode = probe
 				.prepare("SELECT COUNT(*) AS cnt FROM documents WHERE kind LIKE '%codemode%'")
 				.get();
@@ -338,7 +360,12 @@ test("codemode executes parallel book_search/book_read, enforces Spoiler Guard, 
 				.prepare("SELECT COUNT(*) AS cnt FROM document_revisions WHERE content LIKE '%merge-sort-secret-state%'")
 				.get();
 			probe.close();
-			assert.equal(remainingDocs?.cnt ?? 0, 0);
+			assert.equal(remainingCapturedDocs?.cnt ?? 0, 0, "All captured document IDs must be deleted");
+			assert.equal(
+				remainingCapturedRevs?.cnt ?? 0,
+				0,
+				"All document_revisions for captured document IDs must be deleted (no orphans)",
+			);
 			assert.equal(remainingCodemode?.cnt ?? 0, 0, "All codemode docs (store/run/journal) must be purged on delete");
 			assert.equal(remainingContent?.cnt ?? 0, 0, "No codemode store revision data may remain after delete");
 		}
@@ -522,9 +549,187 @@ test("codemode enforces interruptBudget on tight loops, host wall-clock cap on s
 	}
 });
 
-test("abrupt crash mid-codemode (committed journal + pending child tool) replays ZERO VM/tool/provider calls on reopen and purges cleanly", async () => {
+test("codemode enforces nested-call cap before Durable task admission and returns valid JSON when evidence budget overflows", async () => {
+	const capDbPath = join(workDir, "codemode_nested_cap_admission.sqlite");
+	const budgetDbPath = join(workDir, "codemode_evidence_budget_json.sqlite");
+
+	// Part A: 25 nested calls in one turn -> at most 24 native calls AND at most 24 Durable child tasks admitted in SQLite.
+	let capNativeCalls = 0;
+	const restoreCapBridge = installNativeBridgeMock(async ({ method, params }) => {
+		if (method === "book_read") {
+			capNativeCalls += 1;
+			return { unitIndex: params.unitIndex, text: "ok", hasMore: false };
+		}
+		return {};
+	});
+
+	let capFetch = 0;
+	let capToolMessage = "";
+	const capScript = [
+		"const results = [];",
+		"for (let i = 0; i < 25; i += 1) {",
+		"  results.push(await tools.book_read({ unitIndex: 0 }));",
+		"}",
+		"return { count: results.length };",
+	].join("\n");
+
+	const capRuntime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(capDbPath, mode),
+		providers: providerConfig,
+		codemode: { loadWasm: loadNodeQuickJSWasm },
+		customFetch: async (_input, init) => {
+			capFetch += 1;
+			if (capFetch === 1) {
+				return sseToolCalls([{ id: "call_cap25", name: "codemode", argumentsJSON: JSON.stringify({ code: capScript }) }]);
+			}
+			const parsed = JSON.parse(String(init?.body ?? "{}"));
+			capToolMessage = parsed.messages
+				.filter((m) => m.role === "tool")
+				.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+				.join("\n");
+			return sseText("Summarized within nested call cap.");
+		},
+	});
+
+	try {
+		await capRuntime.openReadOnly();
+		const session = await capRuntime.createSession({
+			bookKey: "pdf:cap25",
+			importId: "imp-1",
+			title: "Cap 25",
+			spoilerGuardEnabled: true,
+			presetId: "qa_tutor",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		const turn = await capRuntime.sendTurn({
+			sessionId: session.id,
+			turnId: "turn-cap25",
+			requestId: "req-cap25",
+			capabilityToken: "cap-cap25",
+			text: "Read 25 times",
+			bookKey: "pdf:cap25",
+			importId: "imp-1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 0,
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(turn.status, "done");
+		assert.equal(capNativeCalls, 24, "Exactly 24 native book_read calls should run before the 25th is blocked");
+		assert.ok(
+			capToolMessage.includes("nested tool call limit reached (24)"),
+			`Expected clear nested call cap error; got: ${capToolMessage}`,
+		);
+
+		const probe = new DatabaseSync(capDbPath, { readOnly: true });
+		const allTasks = probe
+			.prepare("SELECT id, kind, record FROM tasks WHERE conversation_id = ?")
+			.all(session.id);
+		probe.close();
+		const bookReadTasks = allTasks.filter(
+			(row) => row.kind !== "agent_turn" && String(row.record).includes('"book_read"'),
+		);
+		assert.equal(
+			bookReadTasks.length,
+			24,
+			`25th nested call must NOT admit a 25th Durable child task into SQLite; got ${bookReadTasks.length} book_read tasks out of ${allTasks.length} total (${allTasks.map((t) => t.kind).join(", ")})`,
+		);
+	} finally {
+		await capRuntime.closeHarness();
+		restoreCapBridge();
+	}
+
+	// Part B: Sequential reads crossing 64,000-char evidence budget -> 3rd read returns valid JSON error (never sliced invalid JSON).
+	const bigChunk = "A".repeat(25_000);
+	const restoreBudgetBridge = installNativeBridgeMock(async ({ method, params }) => {
+		if (method === "book_read") {
+			return { unitIndex: params.unitIndex, text: bigChunk, hasMore: true };
+		}
+		return {};
+	});
+
+	let budgetFetch = 0;
+	let budgetToolMessage = "";
+	const budgetScript = [
+		"const r1 = JSON.parse(await tools.book_read({ unitIndex: 0 }));",
+		"const r2 = JSON.parse(await tools.book_read({ unitIndex: 0 }));",
+		"let r3Error = null;",
+		"try {",
+		"  await tools.book_read({ unitIndex: 0 });",
+		"} catch (err) {",
+		"  r3Error = JSON.parse(String(err.message || err));",
+		"}",
+		"return { len1: r1.text.length, len2: r2.text.length, r3Error };",
+	].join("\n");
+
+	const budgetRuntime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(budgetDbPath, mode),
+		providers: providerConfig,
+		codemode: { loadWasm: loadNodeQuickJSWasm },
+		customFetch: async (_input, init) => {
+			budgetFetch += 1;
+			if (budgetFetch === 1) {
+				return sseToolCalls([{ id: "call_budget", name: "codemode", argumentsJSON: JSON.stringify({ code: budgetScript }) }]);
+			}
+			const parsed = JSON.parse(String(init?.body ?? "{}"));
+			budgetToolMessage = parsed.messages
+				.filter((m) => m.role === "tool")
+				.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+				.join("\n");
+			return sseText("Handled evidence budget cleanly.");
+		},
+	});
+
+	try {
+		await budgetRuntime.openReadOnly();
+		const session = await budgetRuntime.createSession({
+			bookKey: "pdf:budget",
+			importId: "imp-1",
+			title: "Evidence Budget",
+			spoilerGuardEnabled: true,
+			presetId: "qa_tutor",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		const turn = await budgetRuntime.sendTurn({
+			sessionId: session.id,
+			turnId: "turn-budget",
+			requestId: "req-budget",
+			capabilityToken: "cap-budget",
+			text: "Read large chunks",
+			bookKey: "pdf:budget",
+			importId: "imp-1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 0,
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(turn.status, "done");
+		assert.ok(
+			budgetToolMessage.includes('"len1": 25000') || budgetToolMessage.includes('"len1":25000'),
+			`Expected first read to succeed with full 25000 chars; got: ${budgetToolMessage}`,
+		);
+		assert.ok(
+			budgetToolMessage.includes('"len2": 25000') || budgetToolMessage.includes('"len2":25000'),
+			`Expected second read to succeed with full 25000 chars; got: ${budgetToolMessage}`,
+		);
+		assert.ok(
+			budgetToolMessage.includes("turn_evidence_budget_exceeded"),
+			`Expected 3rd read to throw valid JSON turn_evidence_budget_exceeded error; got: ${budgetToolMessage}`,
+		);
+	} finally {
+		await budgetRuntime.closeHarness();
+		restoreBudgetBridge();
+	}
+});
+
+test("abrupt crash mid-codemode (committed journal + pending child tool) replays ZERO VM/tool/provider calls on reopen (Fresh Send AND Retry) and purges cleanly", async () => {
 	const liveDbPath = join(workDir, "codemode_crash_live.sqlite");
 	const crashSnapshotPath = join(workDir, "codemode_crash_snap.sqlite");
+	const crashSnapshotRetryPath = join(workDir, "codemode_crash_snap_retry.sqlite");
 
 	let signalSecondCallPending;
 	const secondCallPending = new Promise((resolve) => {
@@ -595,6 +800,7 @@ test("abrupt crash mid-codemode (committed journal + pending child tool) replays
 		await secondCallPending;
 		// Snapshot while step 1 is committed in pi.codemode.journal and step 2 child tool is live!
 		copySqliteSnapshot(liveDbPath, crashSnapshotPath);
+		copySqliteSnapshot(liveDbPath, crashSnapshotRetryPath);
 		releaseSecondCall?.();
 		await runtime1.closeHarness();
 		await crashingTurn;
@@ -614,10 +820,10 @@ test("abrupt crash mid-codemode (committed journal + pending child tool) replays
 		assert.ok((liveTasks?.cnt ?? 0) >= 2, "Expected live codemode + nested child tasks in crash snapshot");
 	}
 
-	// Reopen in fresh runtime2: zero Wasm load, zero tool calls, zero provider calls during recovery!
+	// Branch 1: Reopen in fresh runtime2 -> Fresh Send after recovery (zero Wasm/tool/old provider replay) + explicit purge
 	let wasmLoads = 0;
 	let toolCallsOnReopen = 0;
-	let providerBodies = [];
+	const providerBodies = [];
 	const restoreBridge2 = installNativeBridgeMock(async () => {
 		toolCallsOnReopen += 1;
 		throw new Error("Old codemode child tool must NEVER replay on reopen");
@@ -689,23 +895,94 @@ test("abrupt crash mid-codemode (committed journal + pending child tool) replays
 		await runtime2.closeHarness();
 		restoreBridge2();
 	}
+
+	// Branch 2: Reopen second crash snapshot copy -> explicit Retry (`continueInterrupted: true`) without replaying old codemode VM or child tools!
+	let retryWasmLoads = 0;
+	let retryToolCalls = 0;
+	const retryProviderBodies = [];
+	const restoreBridgeRetry = installNativeBridgeMock(async () => {
+		retryToolCalls += 1;
+		throw new Error("Old codemode child tool must NEVER replay on Retry");
+	});
+
+	const runtimeRetry = new StudyEngineRuntime({
+		generation: 3,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(crashSnapshotRetryPath, mode),
+		providers: providerConfig,
+		codemode: {
+			loadWasm: async () => {
+				retryWasmLoads += 1;
+				return loadNodeQuickJSWasm();
+			},
+		},
+		customFetch: async (_input, init) => {
+			retryProviderBodies.push(String(init?.body ?? ""));
+			return sseText("Retried cleanly after codemode crash!");
+		},
+	});
+
+	try {
+		const opened = await runtimeRetry.openReadOnly();
+		assert.ok(opened.interruptedSessionIds.includes(sessionId));
+		assert.equal(retryWasmLoads, 0);
+		assert.equal(retryToolCalls, 0);
+		assert.equal(retryProviderBodies.length, 0);
+
+		const retried = await runtimeRetry.sendTurn({
+			sessionId,
+			turnId: "turn-retry-after-cm-crash",
+			requestId: "req-retry-after-cm-crash",
+			capabilityToken: "cap-retry-cm",
+			text: "",
+			continueInterrupted: true,
+			bookKey: "pdf:crash-cm",
+			importId: "imp-1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 0,
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(retried.status, "done");
+		assert.equal(retried.text, "Retried cleanly after codemode crash!");
+		assert.equal(retryProviderBodies.length, 1, "Explicit Retry must issue exactly one new provider call");
+		assert.equal(retryWasmLoads, 0, "Explicit Retry must NOT replay crashed codemode Wasm");
+		assert.equal(retryToolCalls, 0, "Explicit Retry must NOT replay crashed codemode child tools");
+	} finally {
+		await runtimeRetry.closeHarness();
+		restoreBridgeRetry();
+	}
 });
 
-test("schema v2 (v1.5.2 JSON-quoted document kinds) upgrades cleanly to v1.10.0 with zero read-only writes and zero replay", async () => {
+test("schema v2 (v1.5.2 crash snapshot with live placed submission + live tasks) upgrades cleanly to v1.10.0 with zero read-only writes and zero replay", async () => {
+	const liveSourcePath = join(workDir, "legacy_v152_crash_live.sqlite");
 	const v2DbPath = join(workDir, "legacy_v152_schema_v2.sqlite");
 
-	// Create a genuine v1.10.0 DB first, then rewrite its SQLite rows back to v1.5.2 schema v2 shape
-	// (user_version = 2 and JSON-quoted `documents.kind` values such as '"abook.study_sessions"').
-	const seedDb = await openNodeSqliteDatabase(v2DbPath);
-	await seedDb.close();
-	{
-		const runtimeSeed = new StudyEngineRuntime({
-			generation: 1,
-			openDatabase: async (_gen, mode) => openSqliteWithMode(v2DbPath, mode),
-			providers: providerConfig,
-		});
+	// Step 1: Produce a real crash snapshot containing a live `placed` submission (non-null request_id)
+	// and a live non-terminal `tasks` row, then downgrade its SQLite metadata to exact v1.5.2 schema v2 shape.
+	let signalProviderReached;
+	const providerReached = new Promise((resolve) => {
+		signalProviderReached = resolve;
+	});
+	let releaseProvider;
+
+	const runtimeSeed = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(liveSourcePath, mode),
+		providers: providerConfig,
+		customFetch: async () => {
+			signalProviderReached();
+			await new Promise((resolve) => {
+				releaseProvider = resolve;
+			});
+			return sseText("never delivered");
+		},
+	});
+
+	let legacySessionId;
+	try {
 		await runtimeSeed.openReadOnly();
-		await runtimeSeed.createSession({
+		const session = await runtimeSeed.createSession({
 			bookKey: "epub:legacy-book",
 			importId: "imp-legacy",
 			title: "Legacy 1.5.2 Session",
@@ -713,11 +990,36 @@ test("schema v2 (v1.5.2 JSON-quoted document kinds) upgrades cleanly to v1.10.0 
 			presetId: "qa_tutor",
 			model: { provider: "mock-local", modelId: "mock-model" },
 		});
+		legacySessionId = session.id;
+
+		const pendingTurn = runtimeSeed
+			.sendTurn({
+				sessionId: legacySessionId,
+				turnId: "turn-legacy-crashed",
+				requestId: "req-legacy-crashed",
+				capabilityToken: "cap-legacy-crashed",
+				text: "OLD_V152_CRASHED_PROMPT_MUST_NOT_REPLAY",
+				bookKey: "epub:legacy-book",
+				importId: "imp-legacy",
+				spoilerGuardEnabled: true,
+				maxAllowedUnit: 0,
+				presetId: "qa_tutor",
+				presetPrompt: "",
+				model: { provider: "mock-local", modelId: "mock-model" },
+			})
+			.catch(() => {});
+
+		await providerReached;
+		copySqliteSnapshot(liveSourcePath, v2DbPath);
+		releaseProvider?.();
 		await runtimeSeed.closeHarness();
+		await pendingTurn;
+	} finally {
+		releaseProvider?.();
 	}
 
-	// Downgrade the SQLite schema metadata to v2 shape (JSON-quoted indexed strings + durable_schema.version = 2)
-	// so v1.10.0 must read JSON-quoted kinds read-only and migrate cleanly on writable open.
+	// Downgrade the crash snapshot to v1.5.2 schema v2 shape (JSON-quoted indexed strings + durable_schema.version = 2)
+	// and verify live tasks + non-null submissions.request_id are genuinely present to exercise full v2 -> v3 migration.
 	{
 		const raw = new DatabaseSync(v2DbPath);
 		raw.exec(`
@@ -726,16 +1028,22 @@ test("schema v2 (v1.5.2 JSON-quoted document kinds) upgrades cleanly to v1.10.0 
 			UPDATE documents SET kind = json_quote(kind), key_value = json_quote(key_value);
 			UPDATE durable_schema SET version = 2 WHERE singleton = 1;
 		`);
+		const liveTaskCount = raw.prepare("SELECT COUNT(*) AS cnt FROM tasks WHERE status != 'terminal'").get();
+		const placedSubCount = raw
+			.prepare("SELECT COUNT(*) AS cnt FROM submissions WHERE request_id IS NOT NULL AND status = 'placed'")
+			.get();
 		raw.close();
+		assert.ok((liveTaskCount?.cnt ?? 0) >= 1, "Expected live tasks row in v2 crash fixture");
+		assert.ok((placedSubCount?.cnt ?? 0) >= 1, "Expected placed submission with non-null request_id in v2 crash fixture");
 	}
 
-	let providerCalls = 0;
+	const providerBodies = [];
 	const runtimeUpgraded = new StudyEngineRuntime({
 		generation: 2,
 		openDatabase: async (_gen, mode) => openSqliteWithMode(v2DbPath, mode),
 		providers: providerConfig,
-		customFetch: async () => {
-			providerCalls += 1;
+		customFetch: async (_input, init) => {
+			providerBodies.push(String(init?.body ?? ""));
 			return sseText("Upgraded to 1.10.0!");
 		},
 	});
@@ -744,6 +1052,11 @@ test("schema v2 (v1.5.2 JSON-quoted document kinds) upgrades cleanly to v1.10.0 
 		const opened = await runtimeUpgraded.openReadOnly();
 		assert.equal(opened.sessions.length, 1);
 		assert.equal(opened.sessions[0].title, "Legacy 1.5.2 Session");
+		assert.ok(
+			opened.interruptedSessionIds.includes(legacySessionId),
+			"Read-only open on schema v2 crash snapshot must detect interrupted session",
+		);
+		assert.equal(providerBodies.length, 0);
 
 		// Confirm read-only open left durable_schema.version untouched at 2
 		{
@@ -753,23 +1066,30 @@ test("schema v2 (v1.5.2 JSON-quoted document kinds) upgrades cleanly to v1.10.0 
 			assert.equal(meta?.version, 2, "Read-only open must NOT migrate schema v2 to v3");
 		}
 
-		await runtimeUpgraded.ensureWritableAndRecovered();
-		assert.equal(providerCalls, 0);
+		const recovery = await runtimeUpgraded.ensureWritableAndRecovered();
+		assert.ok(
+			recovery.abortedSubmissions >= 1 || recovery.abortedTasks >= 1,
+			"Writable recovery must abort live migrated v2 submission/tasks",
+		);
+		assert.equal(providerBodies.length, 0, "Writable migration & recovery must issue ZERO provider calls");
 
-		// Confirm writable recovery migrated cleanly to schema v3 and can run a fresh turn
+		// Confirm writable recovery migrated cleanly to schema v3 and drained all live rows
 		{
 			const probe = new DatabaseSync(v2DbPath, { readOnly: true });
 			const meta = probe.prepare("SELECT version FROM durable_schema WHERE singleton = 1").get();
 			probe.close();
 			assert.equal(meta?.version, 3, "Writable open must migrate schema v2 to v3");
 		}
+		const inspected = await runtimeUpgraded.inspectHarness();
+		assert.equal(inspected.submissions.length, 0);
+		assert.equal(inspected.tasks.length, 0);
 
 		const sent = await runtimeUpgraded.sendTurn({
-			sessionId: opened.sessions[0].id,
+			sessionId: legacySessionId,
 			turnId: "turn-post-upgrade",
 			requestId: "req-post-upgrade",
 			capabilityToken: "cap-post-upgrade",
-			text: "Hello after upgrade",
+			text: "FRESH_POST_V2_UPGRADE_PROMPT",
 			bookKey: "epub:legacy-book",
 			importId: "imp-legacy",
 			spoilerGuardEnabled: true,
@@ -780,6 +1100,8 @@ test("schema v2 (v1.5.2 JSON-quoted document kinds) upgrades cleanly to v1.10.0 
 		});
 		assert.equal(sent.status, "done");
 		assert.equal(sent.text, "Upgraded to 1.10.0!");
+		assert.equal(providerBodies.length, 1, "Fresh Send after v2->v3 recovery must issue exactly 1 provider call (no replay)");
+		assert.ok(providerBodies[0].includes("FRESH_POST_V2_UPGRADE_PROMPT"));
 	} finally {
 		await runtimeUpgraded.closeHarness();
 	}

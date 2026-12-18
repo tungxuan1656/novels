@@ -46,13 +46,13 @@
 
 ## Verification Evidence
 
-- Full `./init.sh` (all apps — `novels` + `abook`): **PASS** (2m10s):
+- Full `./init.sh` (all apps — `novels` + `abook`) after addressing all 5 findings from independent review (`ctx_1114df989038`): **PASS** (1m58s):
   - `swiftformat --lint apps` + `swiftlint lint --strict apps` (0 violations, 0 serious across 231 Swift files).
   - `novels`: iPhone 17 Pro (`iOS 26.5`), unsigned macOS, `novelsTests` all PASS (`apps/novels/` untouched).
-  - `engines/pi-mobile`: `npm run typecheck`, `npm run build` (`dist/engine.js` 2,341.6 KiB + `dist/quickjs.wasm` 622.5 KiB + `'wasm-unsafe-eval'` CSP + `bundle-gate.mjs`), and **17/17 Node tests** (`recovery.test.mjs` + `codemode.test.mjs`) PASS.
-  - `abook`: iPhone 17 Pro (`iOS 26.5`), iPad (`iOS 26.2`), unsigned macOS, and all `abookTests` (including real hidden `WKWebView` `PiEngineCodemodeE2ETests`) PASS.
+  - `engines/pi-mobile`: `npm run typecheck`, `npm run build` (`dist/engine.js` 2,343.6 KiB + `dist/quickjs.wasm` 622.5 KiB + `'wasm-unsafe-eval'` CSP + `bundle-gate.mjs`), and **18/18 Node tests** (`recovery.test.mjs` + `codemode.test.mjs`, including 25-call Durable admission boundary, valid-JSON evidence-budget overflow, mid-codemode crash Fresh Send + Retry non-replay, live-crash schema v2 → v3 upgrade, and captured-ID `document_revisions` purge) PASS.
+  - `abook`: iPhone 17 Pro (`iOS 26.5`), iPad (`iOS 26.2`), unsigned macOS, and all `abookTests` (including strict `role: "tool"` assertions in real hidden `WKWebView` `PiEngineCodemodeE2ETests`) PASS.
 - Coverage limits: signed-device cloud + keyless LAN smoke tests, minimum-OS `26.0` runtime floor, and real OS WebContent kill remain manual release checks.
 
 ## Next Action
 
-Open PR and run independent impartial `pi` review (`--effort high`) on `main..HEAD` before squash-merging into `main`.
+Push review fixes to PR #65 and request independent impartial `pi` re-review (`ctx_1114df989038`, `--effort high`) before squash-merging into `main`.

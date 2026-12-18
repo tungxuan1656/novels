@@ -27,6 +27,7 @@ export type ActiveTurnContext = {
 	maxAllowedUnit: number;
 	presetPrompt: string;
 	bookToolCalls?: number;
+	admittedNestedCalls?: number;
 	bookToolOutputChars?: number;
 };
 
@@ -78,10 +79,7 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 		const serialized = JSON.stringify(result);
 		const used = turn.bookToolOutputChars ?? 0;
 		const remaining = Math.max(0, MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN - used);
-		let text = serialized;
-		if (serialized.length > remaining && remaining > 0) {
-			text = serialized.slice(0, remaining);
-		} else if (remaining === 0) {
+		if (serialized.length > remaining) {
 			return {
 				output: [
 					{
@@ -89,15 +87,17 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 						text: JSON.stringify({
 							error: "turn_evidence_budget_exceeded",
 							maxChars: MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN,
+							remainingChars: remaining,
+							requiredChars: serialized.length,
 						}),
 					},
 				],
 				isError: true,
 			};
 		}
-		turn.bookToolOutputChars = used + text.length;
+		turn.bookToolOutputChars = used + serialized.length;
 		return {
-			output: [{ type: "text" as const, text }],
+			output: [{ type: "text" as const, text: serialized }],
 			...(isError ? { isError: true } : {}),
 		};
 	}

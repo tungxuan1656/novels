@@ -17,6 +17,7 @@ import {
 export const DEFAULT_MOBILE_INTERRUPT_BUDGET = 20_000;
 export const DEFAULT_MOBILE_MEMORY_LIMIT_BYTES = 32 * 1024 * 1024;
 export const DEFAULT_MOBILE_MAX_WALL_CLOCK_MS = 15_000;
+export const DEFAULT_MOBILE_MAX_NESTED_CALLS = 24;
 
 export const BUNDLED_QUICKJS_WASM_URL = "abook-pi://app/quickjs.wasm";
 
@@ -26,6 +27,7 @@ export type CodemodeHostOptions = {
 	interruptBudget?: number;
 	memoryLimitBytes?: number;
 	maxWallClockMs?: number;
+	maxNestedCalls?: number;
 };
 
 let cachedWasmPromise: Promise<CodemodeWasmModule> | null = null;
@@ -61,6 +63,9 @@ export function loadBundledQuickJSWasm(url: string = BUNDLED_QUICKJS_WASM_URL): 
 export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 	private readonly isArmed: () => boolean;
 	private readonly maxWallClockMs: number;
+	private readonly maxNestedCalls: number;
+	private readonly onRunStart?: () => void;
+	private readonly tryAdmitNestedCall?: () => boolean;
 
 	constructor(options: {
 		isArmed: () => boolean;
@@ -68,6 +73,9 @@ export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 		interruptBudget?: number;
 		memoryLimitBytes?: number;
 		maxWallClockMs?: number;
+		maxNestedCalls?: number;
+		onRunStart?: () => void;
+		tryAdmitNestedCall?: () => boolean;
 	}) {
 		let compiled: Promise<CodemodeWasmModule> | null = null;
 		const lazyWasm = {
@@ -93,6 +101,9 @@ export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 		});
 		this.isArmed = options.isArmed;
 		this.maxWallClockMs = options.maxWallClockMs ?? DEFAULT_MOBILE_MAX_WALL_CLOCK_MS;
+		this.maxNestedCalls = options.maxNestedCalls ?? DEFAULT_MOBILE_MAX_NESTED_CALLS;
+		this.onRunStart = options.onRunStart;
+		this.tryAdmitNestedCall = options.tryAdmitNestedCall;
 	}
 
 	override start(code: string, options: CodemodeRunOptions): CodemodeRun {
@@ -114,15 +125,69 @@ export class BoundedInlineCodemodeSandbox extends InlineCodemodeSandbox {
 			};
 		}
 
+		this.onRunStart?.();
+
 		const requestedTimeout = options.timeoutMs;
 		const effectiveTimeoutMs =
 			requestedTimeout !== undefined && Number.isFinite(requestedTimeout)
 				? Math.min(Math.max(1, requestedTimeout), this.maxWallClockMs)
 				: this.maxWallClockMs;
 
-		return super.start(code, {
+		// Enforce the nested-call cap BEFORE forwarding to Durable's `options.onCall` so over-budget
+		// script calls never admit extra Durable child tasks into SQLite or the scheduler.
+		const runController = new AbortController();
+		const forwardAbort = () => runController.abort(options.signal?.reason);
+		if (options.signal) {
+			if (options.signal.aborted) {
+				runController.abort(options.signal.reason);
+			} else {
+				options.signal.addEventListener("abort", forwardAbort, { once: true });
+			}
+		}
+
+		let localNestedCalls = 0;
+		let exceededNestedCallCap = false;
+		const run = super.start(code, {
 			...options,
 			timeoutMs: effectiveTimeoutMs,
+			signal: runController.signal,
+			onCall: (call) => {
+				if (call.target === "tool") {
+					const admitted = this.tryAdmitNestedCall
+						? this.tryAdmitNestedCall()
+						: (localNestedCalls += 1) <= this.maxNestedCalls;
+					if (!admitted) {
+						exceededNestedCallCap = true;
+						runController.abort(
+							new Error(`Codemode nested tool call limit reached (${this.maxNestedCalls})`),
+						);
+						return;
+					}
+				}
+				options.onCall(call);
+			},
 		});
+
+		const wrappedResult = run.result.then((res) => {
+			options.signal?.removeEventListener("abort", forwardAbort);
+			if (exceededNestedCallCap && !res.ok) {
+				return {
+					...res,
+					error: {
+						kind: "sandbox" as const,
+						message: `Codemode nested tool call limit reached (${this.maxNestedCalls}). Summarize with fewer calls.`,
+					},
+				};
+			}
+			return res;
+		});
+
+		return {
+			get finished() {
+				return run.finished;
+			},
+			result: wrappedResult,
+			deliver: (seq, now, id, outcome) => run.deliver(seq, now, id, outcome),
+		};
 	}
 }

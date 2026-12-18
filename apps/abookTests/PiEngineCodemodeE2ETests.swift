@@ -89,6 +89,24 @@ final class PiEngineCodemodeE2ETests: XCTestCase {
         return Fixture(engine: created, provider: provider, model: model, context: context)
     }
 
+    private func extractToolMessagesText(from body: String) throws -> String {
+        let bodyData = try XCTUnwrap(body.data(using: .utf8))
+        let payload = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+        let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+        return messages
+            .filter { ($0["role"] as? String) == "tool" }
+            .compactMap { msg -> String? in
+                if let str = msg["content"] as? String {
+                    return str
+                }
+                if let arr = msg["content"] as? [[String: Any]] {
+                    return arr.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                }
+                return nil
+            }
+            .joined(separator: "\n")
+    }
+
     func testRealWebViewCodemodeExecutesParallelBookToolsAndRespectsSpoilerGuard() async throws {
         let fixture = try await makeFixture()
         let script = """
@@ -129,19 +147,29 @@ final class PiEngineCodemodeE2ETests: XCTestCase {
 
         let requests = server.requests()
         XCTAssertEqual(requests.count, 2)
-        let secondBody = requests[1].body
-        XCTAssertTrue(secondBody.contains("Merge Sort"), "Codemode parallel search/read output must reach provider")
+        guard requests.count >= 2 else { return }
+
+        // Parse ONLY `role: "tool"` messages so assertions cannot falsely match the assistant's script text.
+        let toolText = try extractToolMessagesText(from: requests[1].body)
         XCTAssertTrue(
-            secondBody.contains("spoiler_blocked") || secondBody.contains("blocked"),
-            "Next-page read inside codemode must be blocked by native Spoiler Guard"
+            toolText.contains("cơ bản về độ phức tạp O(n log n)"),
+            "Actual Page 1 book_read text must appear in role:tool message; got: \(toolText)"
+        )
+        XCTAssertTrue(
+            toolText.contains("【1/2】 Trang 1"),
+            "Actual book_search match title must appear in role:tool message; got: \(toolText)"
+        )
+        XCTAssertTrue(
+            toolText.contains("spoiler_blocked") && toolText.contains("\\\"maxAllowedUnit\\\":0"),
+            "Next-page read inside codemode must report exact spoiler_blocked rejection; got: \(toolText)"
         )
         XCTAssertFalse(
-            secondBody.contains("SECRET_FUTURE_CHAPTER_SPOILER_TEXT"),
+            toolText.contains("SECRET_FUTURE_CHAPTER_SPOILER_TEXT"),
             "Uncommitted next-page text must NEVER leak through codemode"
         )
         XCTAssertTrue(
-            secondBody.contains("\\\"quizExposed\\\": false") || secondBody.contains("\\\"quizExposed\\\":false"),
-            "study_present_quiz must remain model-only outside codemode"
+            toolText.contains("\"quizExposed\": false") || toolText.contains("\"quizExposed\":false"),
+            "study_present_quiz must remain model-only outside codemode; got: \(toolText)"
         )
     }
 }
