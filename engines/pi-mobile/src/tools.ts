@@ -1,14 +1,22 @@
+import { awaitWithContext, type Context } from "@earendil-works/chord/context";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { emit, request } from "./bridge.ts";
 import type { TurnTransportCapability } from "./net.ts";
 
 /**
- * ABook v1 native book & study tools (4 tools total) plus native-enforced system wrapper.
+ * ABook native book & study tools plus native-enforced system wrapper.
+ *
+ * - `book_outline`, `book_read`, `book_search`: callable both directly by the model and
+ *   from inside `codemode` scripts (`callers: ["model", "tools"]`).
+ * - `study_present_quiz`: callable only directly by the model (`callers: ["model"]`).
  *
  * All tool calls require an active turn capability and execute in Swift (`BookToolService` / `StudyToolService`),
- * enforcing Spoiler Guard, `importId` revision pin, and replay-idempotent quiz presentation natively.
+ * enforcing Spoiler Guard, `importId` revision pin, per-turn call/evidence caps, and replay-idempotent quiz presentation.
  */
+
+export const MAX_BOOK_TOOL_CALLS_PER_TURN = 24;
+export const MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN = 64_000;
 
 export type ActiveTurnContext = {
 	capability: TurnTransportCapability;
@@ -18,6 +26,8 @@ export type ActiveTurnContext = {
 	spoilerGuardEnabled: boolean;
 	maxAllowedUnit: number;
 	presetPrompt: string;
+	bookToolCalls?: number;
+	bookToolOutputChars?: number;
 };
 
 const QuizQuestionSchema = Type.Object({
@@ -29,6 +39,15 @@ const QuizQuestionSchema = Type.Object({
 	citation: Type.Optional(Type.String()),
 });
 
+function requestWithAbort<T>(
+	context: Context,
+	service: string,
+	method: string,
+	params?: unknown,
+): Promise<T> {
+	return awaitWithContext(request<T>(service, method, params), context);
+}
+
 export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | null) {
 	function requireTurn(): ActiveTurnContext {
 		const turn = getActiveTurn();
@@ -38,18 +57,68 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 		return turn;
 	}
 
+	function claimBookToolBudget(turn: ActiveTurnContext): { error: string } | null {
+		const usedCalls = turn.bookToolCalls ?? 0;
+		if (usedCalls >= MAX_BOOK_TOOL_CALLS_PER_TURN) {
+			return {
+				error: `Turn book-tool call limit reached (${MAX_BOOK_TOOL_CALLS_PER_TURN}). Summarize with the evidence already gathered.`,
+			};
+		}
+		const usedChars = turn.bookToolOutputChars ?? 0;
+		if (usedChars >= MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN) {
+			return {
+				error: `Turn book-tool evidence budget reached (${MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN} chars). Summarize with the evidence already gathered.`,
+			};
+		}
+		turn.bookToolCalls = usedCalls + 1;
+		return null;
+	}
+
+	function formatBoundedBookResult(turn: ActiveTurnContext, result: unknown, isError = false) {
+		const serialized = JSON.stringify(result);
+		const used = turn.bookToolOutputChars ?? 0;
+		const remaining = Math.max(0, MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN - used);
+		let text = serialized;
+		if (serialized.length > remaining && remaining > 0) {
+			text = serialized.slice(0, remaining);
+		} else if (remaining === 0) {
+			return {
+				output: [
+					{
+						type: "text" as const,
+						text: JSON.stringify({
+							error: "turn_evidence_budget_exceeded",
+							maxChars: MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN,
+						}),
+					},
+				],
+				isError: true,
+			};
+		}
+		turn.bookToolOutputChars = used + text.length;
+		return {
+			output: [{ type: "text" as const, text }],
+			...(isError ? { isError: true } : {}),
+		};
+	}
+
 	const bookOutlineTool = defineTool({
 		name: "book_outline",
 		description:
 			"List the active book's table of contents / PDF outline entries allowed by the current Spoiler Guard bound.",
 		parameters: Type.Object({}),
+		callers: ["model", "tools"],
 		replay: "safe",
-		execute: async () => {
+		execute: async (_args, _api, context) => {
 			const turn = requireTurn();
-			const result = await request<unknown>("bookTools", "book_outline", {
+			const budgetErr = claimBookToolBudget(turn);
+			if (budgetErr) {
+				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
+			}
+			const result = await requestWithAbort<unknown>(context, "bookTools", "book_outline", {
 				capability: turn.capability,
 			});
-			return { output: [{ type: "text", text: JSON.stringify(result) }] };
+			return formatBoundedBookResult(turn, result);
 		},
 	});
 
@@ -62,20 +131,27 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 			offsetChars: Type.Optional(Type.Integer({ minimum: 0 })),
 			maxChars: Type.Optional(Type.Integer({ minimum: 1, maximum: 16_000 })),
 		}),
+		callers: ["model", "tools"],
 		replay: "safe",
-		execute: async (args) => {
+		execute: async (args, _api, context) => {
 			const turn = requireTurn();
-			const result = await request<{ error?: string; [key: string]: unknown }>("bookTools", "book_read", {
-				capability: turn.capability,
-				unitIndex: args.unitIndex,
-				offsetChars: args.offsetChars ?? 0,
-				maxChars: args.maxChars ?? 8_000,
-			});
+			const budgetErr = claimBookToolBudget(turn);
+			if (budgetErr) {
+				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
+			}
+			const result = await requestWithAbort<{ error?: string; [key: string]: unknown }>(
+				context,
+				"bookTools",
+				"book_read",
+				{
+					capability: turn.capability,
+					unitIndex: args.unitIndex,
+					offsetChars: args.offsetChars ?? 0,
+					maxChars: args.maxChars ?? 8_000,
+				},
+			);
 			const isSpoilerBlocked = result?.error === "spoiler_blocked";
-			return {
-				output: [{ type: "text", text: JSON.stringify(result) }],
-				isError: isSpoilerBlocked,
-			};
+			return formatBoundedBookResult(turn, result, isSpoilerBlocked);
 		},
 	});
 
@@ -88,16 +164,21 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 			ignoreDiacritics: Type.Optional(Type.Boolean()),
 			maxResults: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
 		}),
+		callers: ["model", "tools"],
 		replay: "safe",
-		execute: async (args) => {
+		execute: async (args, _api, context) => {
 			const turn = requireTurn();
-			const result = await request<unknown>("bookTools", "book_search", {
+			const budgetErr = claimBookToolBudget(turn);
+			if (budgetErr) {
+				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
+			}
+			const result = await requestWithAbort<unknown>(context, "bookTools", "book_search", {
 				capability: turn.capability,
 				query: args.query,
 				ignoreDiacritics: args.ignoreDiacritics ?? true,
 				maxResults: args.maxResults ?? 20,
 			});
-			return { output: [{ type: "text", text: JSON.stringify(result) }] };
+			return formatBoundedBookResult(turn, result);
 		},
 	});
 
@@ -109,6 +190,7 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 			quizId: Type.String({ minLength: 1 }),
 			questions: Type.Array(QuizQuestionSchema, { minItems: 1, maxItems: 5 }),
 		}),
+		callers: ["model"],
 		replay: "safe",
 		execute: async (args) => {
 			const turn = requireTurn();
@@ -151,8 +233,10 @@ export function createStudyExtension(getActiveTurn: () => ActiveTurnContext | nu
 		const lines = [
 			"You are ABook's embedded study assistant helping a reader understand and remember their local EPUB or PDF book.",
 			"Always ground answers in the book using `book_outline`, `book_read`, and `book_search` instead of guessing.",
+			"When combining multiple searches or chapter reads, you may use `codemode` to call `tools.book_outline`, `tools.book_search`, and `tools.book_read` in parallel and return only concise filtered text.",
+			"Never return images from `codemode` scripts; return concise plain text or JSON summaries.",
 			"Cite chapters or pages as plain text (e.g., Chương 3 / Trang 42).",
-			"For multiple-choice quizzes, call `study_present_quiz` with 1 to 5 clear MCQ items and a stable unique `quizId`.",
+			"For multiple-choice quizzes, call `study_present_quiz` directly with 1 to 5 clear MCQ items and a stable unique `quizId`.",
 			"If a tool reports `noExtractableText: true`, inform the reader that scanned image-only PDFs are not OCR'd in this version.",
 			spoilerRule,
 		];

@@ -14,9 +14,15 @@ import {
 	type SubmissionId,
 	type TaskId,
 } from "@earendil-works/pi-durable";
+import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { SqliteStorage, type SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import type { MutableModels } from "@earendil-works/pi-ai/models";
 import { emit } from "./bridge.ts";
+import {
+	BoundedInlineCodemodeSandbox,
+	type CodemodeHostOptions,
+	loadBundledQuickJSWasm,
+} from "./codemode.ts";
 import { createNativeFetch } from "./net.ts";
 import { createEngineModels, type CustomProvider, syncProviders } from "./providers.ts";
 import { type ActiveTurnContext, createStudyExtension } from "./tools.ts";
@@ -94,6 +100,7 @@ export type EngineRuntimeOptions = {
 	providers?: CustomProvider[];
 	recoveryDrainTimeoutMs?: number;
 	customFetch?: typeof fetch;
+	codemode?: CodemodeHostOptions;
 	/** Optional test hook invoked right after persisting interrupted markers and before draining abort finalizers. */
 	onAfterInterruptedMarkerPersisted?: () => Promise<void>;
 	/** Optional test hook invoked after watch acquisition and immediately before submit admission. */
@@ -120,9 +127,11 @@ export class StudyEngineRuntime {
 	private readonly nativeFetch: typeof fetch;
 	private readonly models: MutableModels;
 	private readonly registeredProviderIds = new Set<string>();
+	private readonly codemodeOptions?: CodemodeHostOptions;
 
 	private db: SqliteDatabase | null = null;
 	private harness: Harness | null = null;
+	private codemodeSandbox: BoundedInlineCodemodeSandbox | null = null;
 	private isReadOnly = true;
 	private recoveryVerified = false;
 	private writableRecoveryPromise: Promise<RecoverySummary> | null = null;
@@ -146,6 +155,7 @@ export class StudyEngineRuntime {
 		this.onBeforeRecoveryInspect = options.onBeforeRecoveryInspect;
 		this.nativeFetch = options.customFetch ?? createNativeFetch(() => this.activeTurn?.capability ?? null);
 		this.models = createEngineModels(this.nativeFetch);
+		this.codemodeOptions = options.codemode;
 		if (options.providers?.length) {
 			syncProviders(this.models, this.registeredProviderIds, options.providers, this.nativeFetch);
 		}
@@ -224,9 +234,10 @@ export class StudyEngineRuntime {
 		this.activeTurn = null;
 		await this.closeHarness();
 
-		const { db, harness } = await this.openWritableHarnessInstance();
+		const { db, harness, sandbox } = await this.openWritableHarnessInstance();
 		this.db = db;
 		this.harness = harness;
+		this.codemodeSandbox = sandbox;
 		this.isReadOnly = false;
 		this.recoveryVerified = false;
 
@@ -746,11 +757,16 @@ export class StudyEngineRuntime {
 	async closeHarness(): Promise<void> {
 		this.activeTurn = null;
 		const currentHarness = this.harness;
+		const currentSandbox = this.codemodeSandbox;
 		const currentDb = this.db;
 		this.harness = null;
+		this.codemodeSandbox = null;
 		this.db = null;
 		if (currentHarness) {
 			await currentHarness.close(BG_CONTEXT).catch(() => {});
+		}
+		if (currentSandbox) {
+			await currentSandbox.close().catch(() => {});
 		}
 		if (currentDb) {
 			await currentDb.close().catch(() => {});
@@ -809,9 +825,23 @@ export class StudyEngineRuntime {
 						{ table: "submissions", sql: "SELECT COUNT(*) AS cnt FROM submissions WHERE conversation_id = ?" },
 						{ table: "tasks", sql: "SELECT COUNT(*) AS cnt FROM tasks WHERE conversation_id = ?" },
 						{ table: "conversations", sql: "SELECT COUNT(*) AS cnt FROM conversations WHERE id = ?" },
+						{
+							table: "documents",
+							sql: `SELECT COUNT(*) AS cnt FROM documents WHERE (scope_kind = 'conversation' AND owner_id = ?)
+								OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))`,
+							args: [convId, convId],
+						},
+						{
+							table: "document_revisions",
+							sql: `SELECT COUNT(*) AS cnt FROM document_revisions WHERE document_id IN (
+								SELECT id FROM documents WHERE (scope_kind = 'conversation' AND owner_id = ?)
+								OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM tasks WHERE conversation_id = ?))
+							)`,
+							args: [convId, convId],
+						},
 					];
-					for (const { table, sql } of tables) {
-						const check = await tx.get<{ cnt: number }>(sql, convId);
+					for (const { table, sql, args } of tables) {
+						const check = await tx.get<{ cnt: number }>(sql, ...(args ?? [convId]));
 						if ((check?.cnt ?? 0) !== 0) {
 							throw new Error(`Durable purge verification failed (${table}) for session ${convId}`);
 						}
@@ -825,11 +855,16 @@ export class StudyEngineRuntime {
 		const reopened = await this.openWritableHarnessInstance();
 		this.db = reopened.db;
 		this.harness = reopened.harness;
+		this.codemodeSandbox = reopened.sandbox;
 		this.isReadOnly = false;
 		this.recoveryVerified = true;
 	}
 
-	private async openWritableHarnessInstance(): Promise<{ db: SqliteDatabase; harness: Harness }> {
+	private async openWritableHarnessInstance(): Promise<{
+		db: SqliteDatabase;
+		harness: Harness;
+		sandbox: BoundedInlineCodemodeSandbox;
+	}> {
 		const db = await this.openDatabase(this.generation, "readWrite");
 		if (!db) {
 			throw new Error("Failed to open writable SQLite database");
@@ -837,7 +872,19 @@ export class StudyEngineRuntime {
 		const storage = await SqliteStorage.open(db);
 		const registry = createRegistry();
 		const studyExtension = createStudyExtension(() => this.activeTurn);
+		const sandbox = new BoundedInlineCodemodeSandbox({
+			isArmed: () => this.activeTurn !== null,
+			loadWasm: this.codemodeOptions?.loadWasm ?? (() => loadBundledQuickJSWasm(this.codemodeOptions?.wasmUrl)),
+			interruptBudget: this.codemodeOptions?.interruptBudget,
+			memoryLimitBytes: this.codemodeOptions?.memoryLimitBytes,
+			maxWallClockMs: this.codemodeOptions?.maxWallClockMs,
+		});
+		const codemodeExtension = createCodemodeExtension({
+			sandbox,
+			models: false,
+		});
 		registry.install(studyExtension);
+		registry.install(codemodeExtension);
 
 		const harness = await Harness.open(
 			storage,
@@ -847,15 +894,18 @@ export class StudyEngineRuntime {
 				identity: { attribution: null },
 				readOnly: false,
 				settings: {
-					extensions: [studyExtension],
+					extensions: [studyExtension, codemodeExtension],
 					retry: { maxRetries: 0 },
 					progress: { partialIntervalMs: 35, outputIntervalMs: 50, persistWithinMs: 1_000 },
-					compaction: DEFAULT_COMPACTION_POLICY,
+					compaction: {
+						...DEFAULT_COMPACTION_POLICY,
+						backgroundTokens: 0,
+					},
 				},
 			},
 			BG_CONTEXT,
 		);
-		return { db, harness };
+		return { db, harness, sandbox };
 	}
 
 	private async hasDurableTables(db: SqliteDatabase): Promise<boolean> {
