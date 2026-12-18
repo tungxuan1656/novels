@@ -325,7 +325,7 @@ private extension EPUBReaderView {
             .padding(.vertical, 2)
             .background(theme.headerBackground)
 
-            HStack {
+            HStack(spacing: ReaderHeaderLayout.spacing) {
                 ReaderIconButton(symbol: "chevron.left", theme: theme, iconSize: 13) {
                     exitReader()
                 }
@@ -333,10 +333,10 @@ private extension EPUBReaderView {
                 .accessibilityIdentifier("epubBackButton")
                 .accessibilityLabel(String(localized: "reader.backToLibrary", defaultValue: "Quay lại Thư viện"))
 
-                Spacer()
+                Spacer(minLength: 0)
 
-                HStack(spacing: 4) {
-                    HStack(spacing: 2) {
+                HStack(spacing: ReaderHeaderLayout.actionSpacing) {
+                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
                         ReaderPillButton(symbol: "note.text", theme: theme) {
                             loadAnnotationsIfReady()
                             showAnnotations = true
@@ -362,7 +362,7 @@ private extension EPUBReaderView {
                     .accessibilityIdentifier("epubTypographyButton")
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
-                    HStack(spacing: 2) {
+                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
                         ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
                             viewModel.goPrev()
                         }
@@ -387,7 +387,7 @@ private extension EPUBReaderView {
                     .accessibilityLabel(String(localized: "reader.contents", defaultValue: "Mục lục"))
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, ReaderHeaderLayout.sidePadding)
         }
     }
 

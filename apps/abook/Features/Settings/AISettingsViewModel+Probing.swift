@@ -128,10 +128,12 @@ extension AISettingsViewModel {
         settingsStore.setThinkingLevel(level)
     }
 
-    func updatePrompt(_ text: String, for preset: StudyPromptPresetID) {
+    func updatePrompt(_ text: String, for preset: StudyPromptPresetID, replacing original: String) -> Bool {
+        guard settingsStore.promptText(for: preset) == original else { return false }
         settingsStore.setPromptText(text, for: preset)
         promptTexts[preset] = settingsStore.promptText(for: preset)
         settingsStore.notifySettingsDidChange()
+        return true
     }
 
     func resetPrompt(for preset: StudyPromptPresetID) {
@@ -140,10 +142,12 @@ extension AISettingsViewModel {
         settingsStore.notifySettingsDidChange()
     }
 
-    func updateGuidedPhasePrompt(_ text: String, for phase: GuidedStudyPhase) {
+    func updateGuidedPhasePrompt(_ text: String, for phase: GuidedStudyPhase, replacing original: String) -> Bool {
+        guard settingsStore.guidedPhasePrompt(for: phase) == original else { return false }
         settingsStore.setGuidedPhasePrompt(text, for: phase)
         guidedPhasePrompts[phase] = settingsStore.guidedPhasePrompt(for: phase)
         settingsStore.notifySettingsDidChange()
+        return true
     }
 
     func resetGuidedPhasePrompt(for phase: GuidedStudyPhase) {
@@ -194,13 +198,15 @@ extension AISettingsViewModel {
     }
 
     func fetchModelsForSelectedProvider() async {
-        guard !isFetchingModels, let live = prepareSelectedProviderForProbe() else { return }
+        guard !isFetchingModels else { return }
+        fetchFeedback = nil
+        guard let live = prepareSelectedProviderForProbe() else { return }
         let id = live.id
         let probedKey: String?
         do {
             probedKey = try resolveProbeKey(for: live)
         } catch {
-            probeErrorMessage = error.localizedDescription
+            fetchFeedback = .failure(error.localizedDescription)
             return
         }
 
@@ -211,8 +217,6 @@ extension AISettingsViewModel {
         let probedKeyNormalized = probedKey ?? ""
         let originalModelIds = live.models.map(\.id)
         isFetchingModels = true
-        probeErrorMessage = nil
-        probeStatusMessage = nil
         defer {
             if fetchGeneration == gen {
                 isFetchingModels = false
@@ -237,10 +241,10 @@ extension AISettingsViewModel {
             syncCoordinatorProviders()
             ensureDefaultActiveModelIfUnset(forProviderId: id)
             if fetchGeneration == gen, selectedProviderId == id {
-                probeStatusMessage = String(
+                fetchFeedback = .success(String(
                     localized: "settings.ai.fetchModelsSuccess",
                     defaultValue: "Đã tải \(fetched.count) mô hình từ máy chủ."
-                )
+                ))
             }
         } catch {
             if fetchGeneration == gen,
@@ -251,7 +255,7 @@ extension AISettingsViewModel {
                    normalizedKey: probedKeyNormalized
                )
             { // swiftlint:disable:this opening_brace
-                probeErrorMessage = error.localizedDescription
+                fetchFeedback = .failure(error.localizedDescription)
             }
         }
     }
@@ -269,13 +273,15 @@ extension AISettingsViewModel {
     }
 
     func testConnectionForSelectedProvider() async {
-        guard !isTestingConnection, let live = prepareSelectedProviderForProbe() else { return }
+        guard !isTestingConnection else { return }
+        testFeedback = nil
+        guard let live = prepareSelectedProviderForProbe(), let firstModel = live.models.first else { return }
         let id = live.id
         let probedKey: String?
         do {
             probedKey = try resolveProbeKey(for: live)
         } catch {
-            probeErrorMessage = error.localizedDescription
+            testFeedback = .failure(error.localizedDescription)
             return
         }
 
@@ -284,10 +290,8 @@ extension AISettingsViewModel {
         let probedBaseURL = live.baseUrl
         let probedExact = live.useExactRequestURL
         let probedKeyNormalized = probedKey ?? ""
-        let modelId = selectedTestModelId ?? (probedExact ? live.models.first?.id : nil)
+        let modelId = selectedTestModelId ?? firstModel.id
         isTestingConnection = true
-        probeErrorMessage = nil
-        probeStatusMessage = nil
         defer {
             if testGeneration == gen {
                 isTestingConnection = false
@@ -309,10 +313,10 @@ extension AISettingsViewModel {
                    normalizedKey: probedKeyNormalized
                )
             { // swiftlint:disable:this opening_brace
-                probeStatusMessage = String(
+                testFeedback = .success(String(
                     localized: "settings.ai.testConnectionSuccess",
                     defaultValue: "Kết nối thành công (\(result.modelId) • \(result.latencyMs) ms)."
-                )
+                ))
             }
         } catch {
             if testGeneration == gen,
@@ -323,7 +327,7 @@ extension AISettingsViewModel {
                    normalizedKey: probedKeyNormalized
                )
             { // swiftlint:disable:this opening_brace
-                probeErrorMessage = error.localizedDescription
+                testFeedback = .failure(error.localizedDescription)
             }
         }
     }
@@ -404,8 +408,8 @@ extension AISettingsViewModel {
         showAPIKey = false
         draftManualModelId = ""
         selectedTestModelId = nil
-        probeStatusMessage = nil
-        probeErrorMessage = nil
+        fetchFeedback = nil
+        testFeedback = nil
         errorMessage = nil
         statusMessage = nil
     }

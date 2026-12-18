@@ -81,13 +81,13 @@ struct ReaderIconButton: View {
                 .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
                 .frame(width: size, height: size)
                 .background(theme.chipBackground, in: Circle())
+            #if os(iOS)
+                .a11yHitTarget()
+            #else
                 .contentShape(Circle())
+            #endif
         }
-        #if os(macOS)
         .buttonStyle(.plain)
-        #else
-        .a11yHitTarget()
-        #endif
     }
 }
 
@@ -105,24 +105,49 @@ struct ReaderPillButton: View {
             Image(systemName: symbol)
                 .font(.system(size: isNavigation ? 10 : 12, weight: isNavigation ? .bold : .semibold))
                 .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
-                .frame(width: axis == .vertical ? 34 : 22, height: axis == .vertical ? 22 : 28)
             #if os(iOS)
-                .frame(minWidth: axis == .vertical ? 44 : nil, minHeight: axis == .horizontal ? 44 : nil)
-            #endif
+                .a11yHitTarget()
+            #else
+                .frame(width: axis == .vertical ? 34 : 22, height: axis == .vertical ? 22 : 28)
                 .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
     }
 }
 
+enum ReaderHeaderLayout {
+    #if os(iOS)
+    // Seven 44-point targets plus gaps must fit the 320-point zoomed width.
+    static let spacing: CGFloat = 0
+    static let actionSpacing: CGFloat = 2
+    static let pairSpacing: CGFloat = 0
+    static let sidePadding: CGFloat = 3
+    #else
+    static let spacing: CGFloat? = nil
+    static let actionSpacing: CGFloat = 4
+    static let pairSpacing: CGFloat = 2
+    static let sidePadding: CGFloat = 8
+    #endif
+}
+
 extension View {
     func readerHeaderPill(theme: ReadingTheme) -> some View {
+        #if os(iOS)
+        background {
+            Capsule()
+                .fill(theme.chipBackground)
+                .frame(height: 28)
+                .padding(.horizontal, 4)
+        }
+        #else
         padding(.horizontal, 2)
             .background {
                 Capsule()
                     .fill(theme.chipBackground)
                     .frame(height: 28)
             }
+        #endif
     }
 }
 
@@ -138,7 +163,6 @@ struct ReaderBottomFloatingBar: View {
         ZStack(alignment: .bottom) {
             if let onScrollToBottom {
                 ReaderIconButton(symbol: "arrow.down", theme: theme, size: 24, iconSize: 12, action: onScrollToBottom)
-                    .opacity(0.5)
                     .accessibilityIdentifier("epubToBottomButton")
                     .accessibilityLabel(String(localized: "reader.scrollToBottom", defaultValue: "Cuộn xuống cuối"))
                 #if os(iOS)

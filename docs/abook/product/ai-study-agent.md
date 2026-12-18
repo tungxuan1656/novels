@@ -57,7 +57,7 @@ Instead of a filesystem Markdown skill loader, ABook provides **4 fixed editable
 | `guided_study` | `LearnHarness` guided study (`Measure → Plan → Teach → Practice`): composed from 4 customizable phase prompts (`≤ 600` chars/phase, blank falls back to safe default), probing prediction + reasoning first and proposing a 2–4 step outline and transfer practice card via `study_propose_lesson` |
 
 - Customization bounds: each `guided_study` phase prompt is capped at **600 characters**, and each standard preset is capped at **1,500 characters**. Saving a blank or whitespace-only prompt clears its override and restores the default.
-- The [prompt editor](../design/navigation-and-screens.md#3-screen-inventory) edits a local draft. Reset replaces only the draft; Save applies it, and Cancel leaves the active prompt unchanged. The guided section's reset-all action still restores all four phases directly.
+- The [prompt editor](../design/navigation-and-screens.md#3-screen-inventory) edits a local draft. Reset replaces only the draft. Save applies it unless the saved prompt has changed since the editor opened; on conflict, the draft stays open. Cancel leaves the active prompt unchanged. The guided section's reset-all action restores all four phases directly.
 - System-level Spoiler Guard instructions, native tool schema/bounds, and offline recall-before-reveal gates are enforced by the app **outside** user-editable prompt text so editing any prompt cannot weaken safety boundaries.
 
 ## 4. Models & Providers (OpenAI-Compatible BYOK + Self-Hosted)

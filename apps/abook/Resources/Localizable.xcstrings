@@ -3627,6 +3627,28 @@
         }
       }
     },
+    "settings.study.promptConflict.message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không ghi đè thay đổi mới. Bạn có thể sao chép bản nháp trước khi mở lại trình sửa."
+          }
+        }
+      }
+    },
+    "settings.study.promptConflict.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Prompt đã thay đổi"
+          }
+        }
+      }
+    },
     "settings.study.resetAllPhases" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -3724,6 +3746,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Viết câu trả lời"
+          }
+        }
+      }
+    },
+    "studyLoop.answerUnavailable.message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bạn có thể sao chép câu trả lời trước khi quay lại để mở câu hỏi hiện tại."
+          }
+        }
+      }
+    },
+    "studyLoop.answerUnavailable.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Câu hỏi đã thay đổi"
           }
         }
       }

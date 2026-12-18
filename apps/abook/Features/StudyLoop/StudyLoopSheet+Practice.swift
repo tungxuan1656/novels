@@ -40,15 +40,15 @@ extension StudyLoopSheet {
                 practiceRevealedSection(card)
             } else {
                 StudyRecallActions(
-                    question: card.prompt,
-                    placeholder: String(
-                        localized: "studyLoop.practice.placeholder",
-                        defaultValue: "Tự nhớ lại và giải thích câu trả lời của bạn..."
-                    ),
-                    onSubmit: { answer in
-                        guard model.activePracticeCard?.id == card.id, !model.practiceRevealed else { return false }
-                        model.practiceDraftText = answer
-                        return model.submitPracticeReasoning()
+                    onWrite: {
+                        answerQuestion = StudyAnswerQuestion(
+                            target: .practice(cardId: card.id),
+                            text: card.prompt,
+                            placeholder: String(
+                                localized: "studyLoop.practice.placeholder",
+                                defaultValue: "Tự nhớ lại và giải thích câu trả lời của bạn..."
+                            )
+                        )
                     },
                     onReveal: { model.revealPracticeWithoutAttempt() }
                 )

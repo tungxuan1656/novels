@@ -66,7 +66,9 @@ struct PDFReaderView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            if viewModel.book != nil {
+            if viewModel.book != nil,
+               viewModel.searchOrigin != nil || selectedPassage != nil || selectionHint != nil
+            { // swiftlint:disable:this opening_brace
                 VStack(spacing: DesignTokens.spacing8) {
                     Spacer()
                     if let hint = selectionHint {
@@ -95,17 +97,22 @@ struct PDFReaderView: View {
                         )
                         .padding(.horizontal, DesignTokens.spacing16)
                     }
-                    ReaderBottomFloatingBar(
-                        theme: theme,
-                        format: .pdf,
-                        isActive: isActive,
-                        onStudy: {
-                            loadStudyLoopIfReady()
-                            showStudyLoop = true
-                        },
-                        onAI: { toggleAIPanel() }
-                    )
                 }
+                .padding(.bottom, DesignTokens.spacing8)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if viewModel.book != nil {
+                ReaderBottomFloatingBar(
+                    theme: theme,
+                    format: .pdf,
+                    isActive: isActive,
+                    onStudy: {
+                        loadStudyLoopIfReady()
+                        showStudyLoop = true
+                    },
+                    onAI: { toggleAIPanel() }
+                )
             }
         }
         .background(theme.background)
@@ -247,7 +254,7 @@ private extension PDFReaderView {
             .padding(.vertical, 2)
             .background(theme.headerBackground)
 
-            HStack {
+            HStack(spacing: ReaderHeaderLayout.spacing) {
                 ReaderIconButton(symbol: "chevron.left", theme: theme, iconSize: 13) {
                     viewModel.flushProgress()
                     onBack()
@@ -256,10 +263,10 @@ private extension PDFReaderView {
                 .accessibilityIdentifier("pdfBackButton")
                 .accessibilityLabel(String(localized: "reader.backToLibrary", defaultValue: "Quay lại Thư viện"))
 
-                Spacer()
+                Spacer(minLength: 0)
 
-                HStack(spacing: 4) {
-                    HStack(spacing: 2) {
+                HStack(spacing: ReaderHeaderLayout.actionSpacing) {
+                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
                         ReaderPillButton(symbol: "note.text", theme: theme) {
                             loadAnnotationsIfReady()
                             showAnnotations = true
@@ -285,7 +292,7 @@ private extension PDFReaderView {
                     .accessibilityIdentifier("pdfAppearanceButton")
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
-                    HStack(spacing: 2) {
+                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
                         ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
                             viewModel.goPrevPage()
                         }
@@ -312,7 +319,7 @@ private extension PDFReaderView {
                     .accessibilityLabel(String(localized: "reader.contents", defaultValue: "Mục lục"))
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, ReaderHeaderLayout.sidePadding)
             .padding(.vertical, 2)
             .background(theme.headerBackground)
         }

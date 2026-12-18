@@ -15,6 +15,11 @@ final class AISettingsViewModel {
         var keyEndpointUseExactRequestURL: Bool
     }
 
+    enum ProbeFeedback: Equatable {
+        case success(String)
+        case failure(String)
+    }
+
     let settingsStore: SettingsStore
     let keyStore: any APIKeyStore
     let coordinator: any StudyEngineControlling
@@ -44,8 +49,8 @@ final class AISettingsViewModel {
 
     var isFetchingModels = false
     var isTestingConnection = false
-    var probeStatusMessage: String?
-    var probeErrorMessage: String?
+    var fetchFeedback: ProbeFeedback?
+    var testFeedback: ProbeFeedback?
     var statusMessage: String?
     var errorMessage: String?
 
@@ -211,8 +216,8 @@ final class AISettingsViewModel {
             return
         }
         errorMessage = nil
-        probeErrorMessage = nil
-        probeStatusMessage = nil
+        fetchFeedback = nil
+        testFeedback = nil
         let currentName = live.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let isDefaultName = currentName.isEmpty || AIProviderPreset.all.contains { presetItem in
             currentName == presetItem.name

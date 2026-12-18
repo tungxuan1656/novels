@@ -221,6 +221,7 @@ private extension AIProviderDetailView {
             }
 
             testConnectionRow(hasModels: !provider.models.isEmpty)
+            probeFeedbackRow(viewModel.testFeedback)
         } header: {
             Text(String(localized: "settings.ai.testConnection", defaultValue: "Kiểm tra kết nối"))
         }
@@ -256,7 +257,6 @@ private extension AIProviderDetailView {
         }
     }
 
-    @ViewBuilder
     func testConnectionRow(hasModels: Bool) -> some View {
         Button {
             focusedField = nil
@@ -274,14 +274,16 @@ private extension AIProviderDetailView {
             }
         }
         .disabled(!hasModels || viewModel.isTestingConnection)
+    }
 
-        if let status = viewModel.probeStatusMessage {
-            Label(status, systemImage: "checkmark.circle.fill")
+    @ViewBuilder
+    func probeFeedbackRow(_ feedback: AISettingsViewModel.ProbeFeedback?) -> some View {
+        if case let .success(message)? = feedback {
+            Label(message, systemImage: "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.green)
-        }
-        if let error = viewModel.probeErrorMessage {
-            Label(error, systemImage: "xmark.circle.fill")
+        } else if case let .failure(message)? = feedback {
+            Label(message, systemImage: "xmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.red)
         }
@@ -305,6 +307,7 @@ private extension AIProviderDetailView {
                 }
             }
             .disabled(viewModel.isFetchingModels || viewModel.draftUseExactRequestURL)
+            probeFeedbackRow(viewModel.fetchFeedback)
 
             manualModelInputRow
             loadedModelsRows(provider: provider)

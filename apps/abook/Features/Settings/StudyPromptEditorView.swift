@@ -5,7 +5,7 @@ struct StudyPromptRow: View {
     let text: String
     let defaultText: String
     let maxChars: Int
-    let onSave: (String) -> Void
+    let onSave: (String, String) -> Bool
 
     @State private var isEditing = false
 
@@ -48,16 +48,17 @@ struct StudyPromptRow: View {
 private struct StudyPromptEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: String
+    @State private var initialText: String
+    @State private var showSaveConflict = false
 
     let title: String
-    let initialText: String
     let defaultText: String
     let maxChars: Int
-    let onSave: (String) -> Void
+    let onSave: (String, String) -> Bool
 
-    init(title: String, text: String, defaultText: String, maxChars: Int, onSave: @escaping (String) -> Void) {
+    init(title: String, text: String, defaultText: String, maxChars: Int, onSave: @escaping (String, String) -> Bool) {
         self.title = title
-        initialText = text
+        _initialText = State(initialValue: text)
         self.defaultText = defaultText
         self.maxChars = maxChars
         self.onSave = onSave
@@ -90,8 +91,11 @@ private struct StudyPromptEditorView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(String(localized: "common.save", defaultValue: "Lưu")) {
-                            onSave(draft)
-                            dismiss()
+                            if onSave(draft, initialText) {
+                                dismiss()
+                            } else {
+                                showSaveConflict = true
+                            }
                         }
                         .disabled(draft == initialText)
                     }
@@ -101,6 +105,15 @@ private struct StudyPromptEditorView: View {
         .frame(minWidth: 520, minHeight: 400)
         #endif
         .interactiveDismissDisabled(draft != initialText)
+        .alert(
+            String(localized: "settings.study.promptConflict.title", defaultValue: "Prompt đã thay đổi"),
+            isPresented: $showSaveConflict
+        ) {} message: {
+            Text(String(
+                localized: "settings.study.promptConflict.message",
+                defaultValue: "Không ghi đè thay đổi mới. Bạn có thể sao chép bản nháp trước khi mở lại trình sửa."
+            ))
+        }
     }
 
     private var editorFooter: some View {

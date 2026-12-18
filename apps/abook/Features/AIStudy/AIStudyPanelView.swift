@@ -12,20 +12,12 @@ struct AIStudyPanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: DesignTokens.spacing8) {
-                panelHeader
-                controlsStrip
+            ViewThatFits(in: .vertical) {
+                panelChrome.fixedSize(horizontal: false, vertical: true)
+                ScrollView { panelChrome }
             }
-            .padding(.horizontal, DesignTokens.sidePadding)
-            .padding(
-                .top,
-                showsCloseButton && horizontalSizeClass == .compact ? DesignTokens.spacing24 : DesignTokens.spacing8
-            )
-            .padding(.bottom, DesignTokens.spacing12)
-            .background(DesignTokens.surface)
-            Divider()
-            bannersSection
             AIStudyTranscriptListView(viewModel: viewModel, onOpenSource: onOpenSource)
+                .frame(minHeight: 72)
             composerArea
         }
         .background(DesignTokens.backgroundWhite)
@@ -144,6 +136,24 @@ struct AIStudyPanelView: View {
 }
 
 private extension AIStudyPanelView {
+    var panelChrome: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: DesignTokens.spacing8) {
+                panelHeader
+                controlsStrip
+            }
+            .padding(.horizontal, DesignTokens.sidePadding)
+            .padding(
+                .top,
+                showsCloseButton && horizontalSizeClass == .compact ? DesignTokens.spacing24 : DesignTokens.spacing8
+            )
+            .padding(.bottom, DesignTokens.spacing12)
+            .background(DesignTokens.surface)
+            Divider()
+            bannersSection
+        }
+    }
+
     var controlsStrip: some View {
         let scopeLayout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.spacing8))
@@ -433,7 +443,7 @@ private extension AIStudyPanelView {
                     text: $viewModel.draftText,
                     axis: .vertical
                 )
-                .lineLimit(1 ... 5)
+                .lineLimit(1 ... (dynamicTypeSize.isAccessibilitySize ? 2 : 5))
                 .font(.body)
                 .textFieldStyle(.plain)
                 .focused($isComposerFocused)
@@ -478,18 +488,5 @@ private extension AIStudyPanelView {
         }
         .padding(.horizontal, DesignTokens.sidePadding)
         .padding(.vertical, DesignTokens.spacing8)
-    }
-}
-
-private struct StudyBannerStyle: ViewModifier {
-    let color: Color
-
-    func body(content: Content) -> some View {
-        content
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(DesignTokens.spacing12)
-            .background(color.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
-            .padding(.horizontal, DesignTokens.sidePadding)
-            .padding(.top, DesignTokens.spacing8)
     }
 }

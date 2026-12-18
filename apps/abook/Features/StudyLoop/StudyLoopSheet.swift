@@ -11,6 +11,7 @@ struct StudyLoopSheet: View {
     let onStartGuidedAI: () -> Void
     let onClose: () -> Void
 
+    @State var answerQuestion: StudyAnswerQuestion?
     @State private var pendingDeleteLesson: StudyLesson?
 
     var body: some View {
@@ -44,6 +45,16 @@ struct StudyLoopSheet: View {
                     .padding(DesignTokens.spacing16)
                     .frame(maxWidth: 620)
                     .frame(maxWidth: .infinity)
+                }
+            }
+            .navigationDestination(item: $answerQuestion) { question in
+                StudyAnswerView(question: question) { answer in
+                    switch question.target {
+                        case let .step(lessonId, stepId):
+                            model.submitStepReasoning(answer, lessonId: lessonId, stepId: stepId)
+                        case let .practice(cardId):
+                            model.submitPracticeReasoning(answer, cardId: cardId)
+                    }
                 }
             }
             .navigationTitle(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
@@ -210,16 +221,15 @@ private extension StudyLoopSheet {
                 stepRevealedSection(lesson: lesson, step: step)
             } else {
                 StudyRecallActions(
-                    question: step.checkQuestion,
-                    placeholder: String(
-                        localized: "studyLoop.step.answerPlaceholder",
-                        defaultValue: "Dự đoán và giải thích vì sao bạn nghĩ vậy..."
-                    ),
-                    onSubmit: { answer in
-                        guard model.activeLesson?.id == lesson.id, model.activeStep?.id == step.id,
-                              !model.stepRevealed else { return false }
-                        model.stepDraftText = answer
-                        return model.submitStepReasoning()
+                    onWrite: {
+                        answerQuestion = StudyAnswerQuestion(
+                            target: .step(lessonId: lesson.id, stepId: step.id),
+                            text: step.checkQuestion,
+                            placeholder: String(
+                                localized: "studyLoop.step.answerPlaceholder",
+                                defaultValue: "Dự đoán và giải thích vì sao bạn nghĩ vậy..."
+                            )
+                        )
                     },
                     onReveal: { model.revealStepWithoutAttempt() }
                 )

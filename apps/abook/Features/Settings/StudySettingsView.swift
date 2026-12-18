@@ -55,9 +55,10 @@ struct StudySettingsView: View {
                     title: phase.displayName,
                     text: viewModel.guidedPhasePrompts[phase] ?? phase.defaultPrompt,
                     defaultText: phase.defaultPrompt,
-                    maxChars: GuidedStudyPhase.maxCustomChars,
-                    onSave: { viewModel.updateGuidedPhasePrompt($0, for: phase) }
-                )
+                    maxChars: GuidedStudyPhase.maxCustomChars
+                ) { draft, original in
+                    viewModel.updateGuidedPhasePrompt(draft, for: phase, replacing: original)
+                }
             }
 
             Button(String(localized: "settings.study.resetAllPhases", defaultValue: "Khôi phục tất cả")) {
@@ -85,9 +86,10 @@ struct StudySettingsView: View {
                     title: preset.displayName,
                     text: viewModel.promptTexts[preset] ?? preset.defaultPrompt,
                     defaultText: preset.defaultPrompt,
-                    maxChars: StudyPromptPresetID.maxCustomChars,
-                    onSave: { viewModel.updatePrompt($0, for: preset) }
-                )
+                    maxChars: StudyPromptPresetID.maxCustomChars
+                ) { draft, original in
+                    viewModel.updatePrompt(draft, for: preset, replacing: original)
+                }
             }
         } header: {
             Text(String(localized: "settings.ai.presetsHeader", defaultValue: "Các mẫu lệnh khác"))

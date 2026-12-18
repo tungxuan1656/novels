@@ -1,24 +1,24 @@
 import SwiftUI
 
-struct StudyRecallActions: View {
-    let question: String
-    let placeholder: String
-    let onSubmit: (String) -> Bool
-    let onReveal: () -> Void
+struct StudyAnswerQuestion: Hashable {
+    enum Target: Hashable {
+        case step(lessonId: UUID, stepId: UUID)
+        case practice(cardId: UUID)
+    }
 
-    private let writeAnswerTitle = String(localized: "studyLoop.action.writeAnswer", defaultValue: "Viết câu trả lời")
+    let target: Target
+    let text: String
+    let placeholder: String
+}
+
+struct StudyRecallActions: View {
+    let onWrite: () -> Void
+    let onReveal: () -> Void
 
     var body: some View {
         VStack(spacing: DesignTokens.spacing8) {
-            NavigationLink {
-                StudyAnswerView(
-                    title: writeAnswerTitle,
-                    question: question,
-                    placeholder: placeholder,
-                    onSubmit: onSubmit
-                )
-            } label: {
-                Label(writeAnswerTitle, systemImage: "pencil")
+            Button(action: onWrite) {
+                Label(StudyAnswerView.title, systemImage: "pencil")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -35,25 +35,26 @@ struct StudyRecallActions: View {
     }
 }
 
-private struct StudyAnswerView: View {
-    let title: String
-    let question: String
-    let placeholder: String
+struct StudyAnswerView: View {
+    static let title = String(localized: "studyLoop.action.writeAnswer", defaultValue: "Viết câu trả lời")
+
+    let question: StudyAnswerQuestion
     let onSubmit: (String) -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @FocusState private var isAnswerFocused: Bool
     @State private var draft = ""
+    @State private var showUnavailableQuestion = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spacing24) {
-                StudyQuestionPanel(question: question) { EmptyView() }
+                StudyQuestionPanel(question: question.text) { EmptyView() }
 
                 VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
                     Text(String(localized: "studyLoop.yourReasoning", defaultValue: "Lập luận của bạn"))
                         .font(.headline)
-                    TextField(placeholder, text: $draft, axis: .vertical)
+                    TextField(question.placeholder, text: $draft, axis: .vertical)
                         .font(.body)
                         .lineLimit(5 ... 12)
                         .textFieldStyle(.plain)
@@ -67,7 +68,7 @@ private struct StudyAnswerView: View {
             .frame(maxWidth: .infinity)
         }
         .defaultFocus($isAnswerFocused, true)
-        .navigationTitle(title)
+        .navigationTitle(Self.title)
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -75,6 +76,8 @@ private struct StudyAnswerView: View {
                 Button {
                     if onSubmit(draft) {
                         dismiss()
+                    } else {
+                        showUnavailableQuestion = true
                     }
                 } label: {
                     Text(String(localized: "studyLoop.action.checkAnswer", defaultValue: "Kiểm tra & Xem giải thích"))
@@ -88,6 +91,15 @@ private struct StudyAnswerView: View {
                 .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity)
                 .background(.regularMaterial)
+            }
+            .alert(
+                String(localized: "studyLoop.answerUnavailable.title", defaultValue: "Câu hỏi đã thay đổi"),
+                isPresented: $showUnavailableQuestion
+            ) {} message: {
+                Text(String(
+                    localized: "studyLoop.answerUnavailable.message",
+                    defaultValue: "Bạn có thể sao chép câu trả lời trước khi quay lại để mở câu hỏi hiện tại."
+                ))
             }
     }
 }

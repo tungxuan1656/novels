@@ -319,3 +319,16 @@ extension AIStudyPanelView {
         .accessibilityIdentifier("aiDetachBook.\(attachment.alias)")
     }
 }
+
+struct StudyBannerStyle: ViewModifier {
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(DesignTokens.spacing12)
+            .background(color.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
+            .padding(.horizontal, DesignTokens.sidePadding)
+            .padding(.top, DesignTokens.spacing8)
+    }
+}

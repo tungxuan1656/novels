@@ -34,13 +34,13 @@ final class BookStudyLoopModel {
     var errorMessage: String?
 
     // Active lesson-step interaction state (offline)
-    var stepDraftText = ""
+    private(set) var stepDraftText = ""
     var stepRevealed = false
     var stepRevealedBeforeAttempt = false
     var stepRecordedOutcome: StudyAttemptOutcome?
 
     // Active practice-card interaction state (offline)
-    var practiceDraftText = ""
+    private(set) var practiceDraftText = ""
     var practiceRevealed = false
     var practiceRevealedBeforeAttempt = false
     var practiceRecordedOutcome: StudyAttemptOutcome?
@@ -128,10 +128,9 @@ final class BookStudyLoopModel {
 
     // MARK: - Lesson Step Recall / Reveal / Repair / Advance
 
-    @discardableResult
-    func submitStepReasoning() -> Bool {
-        guard !stepRevealed else { return false }
-        let trimmed = stepDraftText.trimmingCharacters(in: .whitespacesAndNewlines)
+    func submitStepReasoning(_ answer: String, lessonId: UUID, stepId: UUID) -> Bool {
+        guard !stepRevealed, activeLesson?.id == lessonId, activeStep?.id == stepId else { return false }
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         stepDraftText = trimmed
         stepRevealed = true
@@ -242,10 +241,9 @@ final class BookStudyLoopModel {
 
     // MARK: - Practice Card Recall / Reveal / Repair
 
-    @discardableResult
-    func submitPracticeReasoning() -> Bool {
-        guard !practiceRevealed else { return false }
-        let trimmed = practiceDraftText.trimmingCharacters(in: .whitespacesAndNewlines)
+    func submitPracticeReasoning(_ answer: String, cardId: UUID) -> Bool {
+        guard !practiceRevealed, activePracticeCard?.id == cardId else { return false }
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         practiceDraftText = trimmed
         practiceRevealed = true
