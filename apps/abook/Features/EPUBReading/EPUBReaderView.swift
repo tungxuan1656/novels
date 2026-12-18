@@ -337,7 +337,7 @@ private extension EPUBReaderView {
 
                 HStack(spacing: 4) {
                     HStack(spacing: 2) {
-                        ReaderHeaderPillButton(symbol: "note.text", theme: theme) {
+                        ReaderPillButton(symbol: "note.text", theme: theme) {
                             loadAnnotationsIfReady()
                             showAnnotations = true
                         }
@@ -345,7 +345,7 @@ private extension EPUBReaderView {
                         .accessibilityIdentifier("epubAnnotationsButton")
                         .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
 
-                        ReaderHeaderPillButton(symbol: "magnifyingglass", theme: theme) {
+                        ReaderPillButton(symbol: "magnifyingglass", theme: theme) {
                             showSearch = true
                         }
                         .disabled(viewModel.book == nil)
@@ -363,14 +363,14 @@ private extension EPUBReaderView {
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
                     HStack(spacing: 2) {
-                        ReaderHeaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
+                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
                             viewModel.goPrev()
                         }
                         .disabled(!viewModel.canGoPrev)
                         .accessibilityIdentifier("epubPrevButton")
                         .accessibilityLabel(String(localized: "reader.previousChapter", defaultValue: "Chương trước"))
 
-                        ReaderHeaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
+                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
                             viewModel.goNext()
                         }
                         .disabled(!viewModel.canGoNext)
