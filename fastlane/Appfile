@@ -1,4 +1,7 @@
+# Fastlane resolves per-app project/scheme/target/team from fastlane/Fastfile.
+# These Appfile values are only fallbacks for actions that require a single
+# global identifier (not used by the Diawi lanes).
 app_identifier("com.tungxuan.novels")
-team_id("M5U4E4H84J")
+team_id("B52J6U3Y4P")
 
 # apple_id(...) is only needed for App Store Connect lanes (not used: Diawi only).
