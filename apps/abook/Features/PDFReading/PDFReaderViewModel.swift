@@ -78,6 +78,9 @@ nonisolated enum PDFPageAnchorMath {
 @Observable
 final class PDFReaderViewModel {
     let bookId: String
+    let isPreviewOnly: Bool
+    let previewImportId: UUID?
+    let previewPageIndex: Int?
     private let repository: any PDFBookRepository
     let progressStore: EPUBProgressStore
 
@@ -100,7 +103,7 @@ final class PDFReaderViewModel {
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
 
     var isSearchPeeking: Bool {
-        searchOrigin != nil
+        searchOrigin != nil || isPreviewOnly
     }
 
     /// Committed reading page for Spoiler Guard. Tracked independently from transient loads and search peeks.
@@ -111,9 +114,15 @@ final class PDFReaderViewModel {
     init(
         bookId: String,
         repository: (any PDFBookRepository)? = nil,
-        progressStore: EPUBProgressStore? = nil
+        progressStore: EPUBProgressStore? = nil,
+        isPreviewOnly: Bool = false,
+        previewImportId: UUID? = nil,
+        previewPageIndex: Int? = nil
     ) {
         self.bookId = bookId
+        self.isPreviewOnly = isPreviewOnly
+        self.previewImportId = previewImportId
+        self.previewPageIndex = previewPageIndex
         self.repository = repository ?? FilePDFRepository()
         self.progressStore = progressStore ?? .shared
     }
@@ -141,6 +150,18 @@ final class PDFReaderViewModel {
         errorMessage = nil
         do {
             let handle = try repository.openPinnedHandle(slug: bookId)
+            if isPreviewOnly {
+                guard let expectedImportId = previewImportId,
+                      handle.book.importId == expectedImportId,
+                      let targetPage = previewPageIndex,
+                      targetPage >= 0,
+                      targetPage < handle.book.pageCount
+                else {
+                    errorMessage = BookToolError.revisionMismatch.localizedDescription
+                    isLoading = false
+                    return
+                }
+            }
             guard let opened = PDFDocument(url: handle.pinnedURL), !opened.isLocked, opened.pageCount > 0 else {
                 errorMessage = PDFError.invalidPDF.userMessage
                 isLoading = false
@@ -150,16 +171,24 @@ final class PDFReaderViewModel {
             book = handle.book
             document = opened
 
-            if let saved = progressStore.pdfPosition(for: handle.book) {
-                currentPageIndex = min(max(0, saved.pageIndex), handle.book.pageCount - 1)
-                currentVerticalOffset = min(max(0, saved.verticalOffset), 1)
-            } else {
-                currentPageIndex = 0
+            if isPreviewOnly, let targetPage = previewPageIndex {
+                currentPageIndex = targetPage
                 currentVerticalOffset = 0
+                initialRestoreAnchor = (targetPage, 0)
+                lastSavedAnchor = nil
+                lastCommittedPageIndex = 0
+            } else {
+                if let saved = progressStore.pdfPosition(for: handle.book) {
+                    currentPageIndex = min(max(0, saved.pageIndex), handle.book.pageCount - 1)
+                    currentVerticalOffset = min(max(0, saved.verticalOffset), 1)
+                } else {
+                    currentPageIndex = 0
+                    currentVerticalOffset = 0
+                }
+                initialRestoreAnchor = (currentPageIndex, currentVerticalOffset)
+                lastSavedAnchor = (currentPageIndex, currentVerticalOffset)
+                lastCommittedPageIndex = max(0, currentPageIndex)
             }
-            initialRestoreAnchor = (currentPageIndex, currentVerticalOffset)
-            lastSavedAnchor = (currentPageIndex, currentVerticalOffset)
-            lastCommittedPageIndex = max(0, currentPageIndex)
             isRestoring = true
             isLoading = false
         } catch let pdfError as PDFError {
@@ -269,7 +298,7 @@ final class PDFReaderViewModel {
     }
 
     func confirmStayAtCurrentLocation() {
-        guard searchOrigin != nil, let book else { return }
+        guard searchOrigin != nil, !isPreviewOnly, let book else { return }
         searchOrigin = nil
         if let sampled = liveAnchorSampler?() {
             currentPageIndex = min(max(0, sampled.pageIndex), book.pageCount - 1)
@@ -297,7 +326,7 @@ final class PDFReaderViewModel {
     }
 
     private func persistCurrentAnchor() {
-        guard let book, !isSearchPeeking else { return }
+        guard let book, !isPreviewOnly, !isSearchPeeking else { return }
         guard (try? repository.book(slug: book.id)?.importId) == book.importId else { return }
         progressStore.savePDFPosition(
             book: book,

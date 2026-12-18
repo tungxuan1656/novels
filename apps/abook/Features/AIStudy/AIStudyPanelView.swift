@@ -4,6 +4,7 @@ struct AIStudyPanelView: View {
     @Bindable var viewModel: AIStudyViewModel
     let settingsStore: SettingsStore
     var showsCloseButton = true
+    var onOpenSource: ((StudySourcePeekRequest) -> Void)?
     let onClose: () -> Void
 
     var body: some View {
@@ -13,7 +14,7 @@ struct AIStudyPanelView: View {
             controlsStrip
             Divider()
             bannersSection
-            AIStudyTranscriptListView(viewModel: viewModel)
+            AIStudyTranscriptListView(viewModel: viewModel, onOpenSource: onOpenSource)
             Divider()
             composerArea
         }
@@ -29,7 +30,8 @@ struct AIStudyPanelView: View {
         .sheet(isPresented: $viewModel.showAttachBookSheet) {
             BookAttachmentPickerSheet(
                 epubRepository: viewModel.epubRepository,
-                pdfRepository: viewModel.pdfRepository
+                pdfRepository: viewModel.pdfRepository,
+                excludedBookKeys: viewModel.attachedBookKeys
             ) { item in
                 Task { await viewModel.attachBook(item) }
             }
@@ -97,7 +99,7 @@ struct AIStudyPanelView: View {
             )
         ) {
             Button(String(localized: "ai.spoiler.unlockConfirm", defaultValue: "Bật chế độ Cả quyển sách")) {
-                viewModel.confirmUnlockSpoilerForPassage()
+                Task { await viewModel.confirmUnlockSpoilerForPassage() }
             }
             Button(String(localized: "common.cancel", defaultValue: "Hủy"), role: .cancel) {
                 viewModel.cancelUnlockSpoilerForPassage()
@@ -134,7 +136,7 @@ private extension AIStudyPanelView {
     var controlsStrip: some View {
         VStack(spacing: DesignTokens.spacing8) {
             HStack(spacing: DesignTokens.spacing8) {
-                if viewModel.hasActiveBookAttachment {
+                if viewModel.selectedSession == nil, !viewModel.isStandaloneMode {
                     Toggle(isOn: $viewModel.spoilerGuardEnabled) {
                         Label(
                             viewModel.spoilerGuardEnabled
@@ -150,11 +152,35 @@ private extension AIStudyPanelView {
                     .accessibilityIdentifier("aiSpoilerGuardToggle")
                 } else {
                     Label(
-                        String(localized: "conversations.badge.standalone", defaultValue: "Hội thoại độc lập"),
-                        systemImage: "bubble.left"
+                        viewModel.attachmentStatuses.isEmpty
+                            ? String(localized: "conversations.badge.standalone", defaultValue: "Hội thoại độc lập")
+                            : String(
+                                localized: "ai.attachment.bookCount",
+                                defaultValue: "\(viewModel.attachmentStatuses.count) sách đính kèm"
+                            ),
+                        systemImage: viewModel.attachmentStatuses.isEmpty ? "bubble.left" : "books.vertical"
                     )
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
+
+                    if viewModel.canAttachMoreBooks {
+                        Button {
+                            viewModel.showAttachBookSheet = true
+                        } label: {
+                            Label(
+                                String(localized: "ai.attachment.addShort", defaultValue: "Thêm sách"),
+                                systemImage: "plus"
+                            )
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(DesignTokens.accent.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(DesignTokens.accent)
+                        .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
+                        .accessibilityIdentifier("aiAddBookButton")
+                    }
                     Spacer()
                 }
 
@@ -190,6 +216,10 @@ private extension AIStudyPanelView {
                 .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
                 .accessibilityLabel(String(localized: "ai.thinking.menuLabel", defaultValue: "Mức suy luận"))
                 .accessibilityIdentifier("aiThinkingLevelMenu")
+            }
+
+            if !viewModel.attachmentStatuses.isEmpty {
+                attachedBooksStrip
             }
 
             Picker(
@@ -232,7 +262,12 @@ private extension AIStudyPanelView {
             .accessibilityIdentifier("aiUnconfiguredBanner")
         }
 
-        if case .missingBook = viewModel.activeAttachmentStatus {
+        if let missingAtt = viewModel.attachmentStatuses.compactMap({ status -> BookAttachment? in
+            if case let .missingBook(att) = status {
+                return att
+            }
+            return nil
+        }).first {
             HStack(spacing: 8) {
                 Image(systemName: "book.closed")
                     .foregroundStyle(.secondary)
@@ -245,7 +280,7 @@ private extension AIStudyPanelView {
                 .font(.caption)
                 Spacer()
                 Button(String(localized: "ai.attachment.detachShort", defaultValue: "Gỡ đính kèm")) {
-                    viewModel.requestDetachBook()
+                    viewModel.requestDetachBook(missingAtt)
                 }
                 .font(.caption.weight(.semibold))
                 .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)

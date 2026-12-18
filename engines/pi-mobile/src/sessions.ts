@@ -27,7 +27,15 @@ import {
 } from "./codemode.ts";
 import { createNativeFetch } from "./net.ts";
 import { createEngineModels, type CustomProvider, syncProviders } from "./providers.ts";
-import { type ActiveTurnContext, createStudyExtension } from "./tools.ts";
+import {
+	type ActiveTurnContext,
+	createStudyExtension,
+	extractAbookSources,
+	MAX_ATTACHED_BOOKS,
+	sanitizeBookTitle,
+	type StudySourceReference,
+	type TurnBookScope,
+} from "./tools.ts";
 
 /**
  * Durable study session lifecycle, zero-write read-only inspection, durable purge,
@@ -139,8 +147,14 @@ export function normalizeSessionMeta(raw: RawStudySessionMeta): StudySessionMeta
 	};
 }
 
+export type AttachmentMutationAction =
+	| { type: "attach"; bookKey: string; importId: string; title: string; spoilerGuardEnabled?: boolean }
+	| { type: "detach"; alias: string }
+	| { type: "upgradeRevision"; alias: string; importId: string; title: string; spoilerGuardEnabled?: boolean }
+	| { type: "setSpoilerGuard"; alias: string; spoilerGuardEnabled: boolean };
+
 export type TranscriptItem =
-	| { kind: "user"; entryId: number; text: string }
+	| { kind: "user"; entryId: number; text: string; sources?: StudySourceReference[] }
 	| {
 			kind: "assistant";
 			entryId: number;
@@ -159,6 +173,7 @@ export type TranscriptItem =
 			quizId?: string;
 			quizPresented?: boolean;
 			quizDuplicate?: boolean;
+			sources?: StudySourceReference[];
 	  }
 	| { kind: "compaction"; entryId: number; summary: string; reason: string };
 
@@ -230,6 +245,7 @@ export class StudyEngineRuntime {
 	private activeReadCount = 0;
 	private readDrainResolvers: Array<() => void> = [];
 	private isDeleting = false;
+	private isUpdatingAttachments = false;
 	private cancelledTurnIds = new Set<string>();
 	private activeTurn: ActiveTurnContext | null = null;
 	private interruptedSessionIds = new Set<number>();
@@ -601,28 +617,29 @@ export class StudyEngineRuntime {
 		}
 	}
 
-	async updateAttachment(params: {
+	async updateAttachments(params: {
 		sessionId: number;
-		expectedAlias: string | null;
+		expectedAliases: string[];
 		expectedNextAliasIndex: number;
-		attachment: { bookKey: string; importId: string; title: string; spoilerGuardEnabled: boolean } | null;
+		action: AttachmentMutationAction;
 	}): Promise<StudySessionMeta> {
 		if (this.isDeleting) {
 			throw new Error("Cannot update conversation attachments while study history deletion is in progress");
 		}
+		if (this.isUpdatingAttachments) {
+			throw new Error("Another attachment update is already in progress");
+		}
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Cannot update conversation attachments while a turn is active");
 		}
-		if (params.attachment) {
-			if (!params.attachment.bookKey.trim() || !params.attachment.importId.trim()) {
-				throw new Error("Attachment requires non-empty bookKey and importId");
-			}
-		}
+
+		this.isUpdatingAttachments = true;
 		this.activeHarnessOps += 1;
 		try {
 			await this.ensureWritableAndRecovered();
 			const harness = this.requireHarness();
 			const root = await harness.root(BG_CONTEXT);
+			let clearedInterrupt = false;
 			const updated = await root.commit(async (tx) => {
 				const doc = await tx.doc(StudySessionsDoc, root.id);
 				const idx = doc.sessions.findIndex((s) => s.id === params.sessionId);
@@ -630,43 +647,95 @@ export class StudyEngineRuntime {
 					throw new Error(`Study session not found: ${params.sessionId}`);
 				}
 				const current = normalizeSessionMeta(doc.sessions[idx]);
-				const currentAlias = current.attachments[0]?.alias ?? null;
-				if (
-					currentAlias !== params.expectedAlias ||
-					current.nextAttachmentAliasIndex !== params.expectedNextAliasIndex
-				) {
+				const currentAliases = current.attachments.map((a) => a.alias);
+				const aliasesMatch =
+					currentAliases.length === params.expectedAliases.length &&
+					currentAliases.every((alias, i) => alias === params.expectedAliases[i]);
+				if (!aliasesMatch || current.nextAttachmentAliasIndex !== params.expectedNextAliasIndex) {
 					throw new Error("Attachment state changed concurrently; reload and retry");
 				}
 
-				if (params.attachment === null) {
-					current.attachments = [];
-					current.bookKey = "";
-					current.importId = "";
-					current.interruptedTurn = null;
-				} else {
-					const newAlias = `b${current.nextAttachmentAliasIndex}`;
-					current.nextAttachmentAliasIndex += 1;
-					current.attachments = [
-						{
+				const { action } = params;
+				switch (action.type) {
+					case "attach": {
+						const bookKey = action.bookKey.trim();
+						const importId = action.importId.trim();
+						if (!bookKey || !importId) {
+							throw new Error("Attachment requires non-empty bookKey and importId");
+						}
+						if (current.attachments.length >= MAX_ATTACHED_BOOKS) {
+							throw new Error(`Attachment limit reached (max ${MAX_ATTACHED_BOOKS} books per conversation)`);
+						}
+						if (current.attachments.some((a) => a.bookKey === bookKey)) {
+							throw new Error(`Book already attached: ${bookKey}`);
+						}
+						const newAlias = `b${current.nextAttachmentAliasIndex}`;
+						current.nextAttachmentAliasIndex += 1;
+						current.attachments.push({
 							alias: newAlias,
-							bookKey: params.attachment.bookKey,
-							importId: params.attachment.importId,
-							title: params.attachment.title,
-							spoilerGuardEnabled: params.attachment.spoilerGuardEnabled,
-						},
-					];
-					current.bookKey = params.attachment.bookKey;
-					current.importId = params.attachment.importId;
-					current.spoilerGuardEnabled = params.attachment.spoilerGuardEnabled;
-					current.interruptedTurn = null;
+							bookKey,
+							importId,
+							title: sanitizeBookTitle(action.title),
+							spoilerGuardEnabled: action.spoilerGuardEnabled ?? true,
+						});
+						current.interruptedTurn = null;
+						clearedInterrupt = true;
+						break;
+					}
+					case "detach": {
+						const targetIdx = current.attachments.findIndex((a) => a.alias === action.alias);
+						if (targetIdx < 0) {
+							throw new Error(`Attachment alias not found: ${action.alias}`);
+						}
+						current.attachments.splice(targetIdx, 1);
+						current.interruptedTurn = null;
+						clearedInterrupt = true;
+						break;
+					}
+					case "upgradeRevision": {
+						const targetIdx = current.attachments.findIndex((a) => a.alias === action.alias);
+						if (targetIdx < 0) {
+							throw new Error(`Attachment alias not found: ${action.alias}`);
+						}
+						const newImportId = action.importId.trim();
+						if (!newImportId) {
+							throw new Error("Upgrade requires non-empty importId");
+						}
+						const existing = current.attachments[targetIdx];
+						const newAlias = `b${current.nextAttachmentAliasIndex}`;
+						current.nextAttachmentAliasIndex += 1;
+						current.attachments[targetIdx] = {
+							alias: newAlias,
+							bookKey: existing.bookKey,
+							importId: newImportId,
+							title: sanitizeBookTitle(action.title) || existing.title,
+							spoilerGuardEnabled: action.spoilerGuardEnabled ?? true,
+						};
+						current.interruptedTurn = null;
+						clearedInterrupt = true;
+						break;
+					}
+					case "setSpoilerGuard": {
+						const target = current.attachments.find((a) => a.alias === action.alias);
+						if (!target) {
+							throw new Error(`Attachment alias not found: ${action.alias}`);
+						}
+						target.spoilerGuardEnabled = action.spoilerGuardEnabled;
+						break;
+					}
 				}
-				doc.sessions[idx] = current;
-				return normalizeSessionMeta(current);
+
+				const normalized = normalizeSessionMeta(current);
+				doc.sessions[idx] = normalized;
+				return normalized;
 			}, BG_CONTEXT);
-			this.interruptedSessionIds.delete(params.sessionId);
+			if (clearedInterrupt) {
+				this.interruptedSessionIds.delete(params.sessionId);
+			}
 			return updated;
 		} finally {
 			this.activeHarnessOps -= 1;
+			this.isUpdatingAttachments = false;
 		}
 	}
 
@@ -833,21 +902,26 @@ export class StudyEngineRuntime {
 		capabilityToken: string;
 		text?: string;
 		continueInterrupted?: boolean;
+		books?: TurnBookScope[];
+		userSources?: StudySourceReference[];
 		bookKey?: string | null;
 		importId?: string | null;
 		attachmentAlias?: string | null;
 		bookFormat?: "epub" | "pdf" | null;
 		committedUnitIndex?: number | null;
-		spoilerGuardEnabled: boolean;
-		maxAllowedUnit: number;
+		spoilerGuardEnabled?: boolean;
+		maxAllowedUnit?: number;
 		presetId: string;
 		presetPrompt: string;
 		model: { provider: string; modelId: string };
 		thinkingLevel?: ThinkingLevel;
 	}): Promise<{ status: string; text: string; error: string | null; reason: string | null }> {
-		// Synchronously reserve turn ownership BEFORE any await so concurrent Send, Delete, or early Stop cannot race.
+		// Synchronously reserve turn ownership BEFORE any await so concurrent Send, Delete, Attachment edits, or early Stop cannot race.
 		if (this.isDeleting) {
 			throw new Error("Cannot send a turn while study history deletion is in progress");
+		}
+		if (this.isUpdatingAttachments) {
+			throw new Error("Cannot send a turn while conversation attachments are being updated");
 		}
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Another turn is already active");
@@ -871,24 +945,13 @@ export class StudyEngineRuntime {
 				throw new Error(`Study session not found: ${params.sessionId}`);
 			}
 
-			const primaryAttachment = session.attachments[0] ?? null;
-			const paramBookKey = (params.bookKey ?? "").trim();
-			const paramImportId = (params.importId ?? "").trim();
-			const paramAlias = (params.attachmentAlias ?? "").trim();
-			const hasBook = primaryAttachment !== null;
-
-			if (!primaryAttachment) {
-				if (paramBookKey.length > 0 || paramImportId.length > 0 || paramAlias.length > 0) {
-					throw new Error("Session has no attached book; cannot send with book context");
-				}
-			} else {
-				if (paramBookKey !== primaryAttachment.bookKey || paramImportId !== primaryAttachment.importId) {
-					throw new Error("Session is read-only because the book revision changed");
-				}
-				if (paramAlias !== primaryAttachment.alias) {
-					throw new Error("Session attachment alias mismatch; reload and retry");
-				}
-			}
+			const submittedBooks = resolveSubmittedTurnBooks(params, session);
+			validateTurnBooksMatchSession(submittedBooks, session);
+			const hasBooks = submittedBooks.length > 0;
+			const vettedUserSources =
+				!params.continueInterrupted && params.userSources?.length
+					? validateUserSourcesForTurn(params.userSources, submittedBooks)
+					: [];
 
 			const conversation = await harness.conversation(params.sessionId as ConversationId, BG_CONTEXT);
 			if (!conversation) {
@@ -899,7 +962,7 @@ export class StudyEngineRuntime {
 				{
 					model: { ...params.model },
 					thinkingLevel: normalizeThinkingLevel(params.thinkingLevel),
-					tools: hasBook ? null : this.quizOnlyTool ? [this.quizOnlyTool] : [],
+					tools: hasBooks ? null : this.quizOnlyTool ? [this.quizOnlyTool] : [],
 				},
 				BG_CONTEXT,
 			);
@@ -907,16 +970,7 @@ export class StudyEngineRuntime {
 				return this.emitAbortedResult(params.sessionId, params.turnId);
 			}
 
-			const inferredFormat: "epub" | "pdf" | null = hasBook
-				? params.bookFormat ??
-					(primaryAttachment.bookKey.startsWith("epub:")
-						? "epub"
-						: primaryAttachment.bookKey.startsWith("pdf:")
-							? "pdf"
-							: null)
-				: null;
-
-			// Arm transport & native tools strictly for this turn's capability.
+			// Arm transport & native tools strictly for this turn's capability and attached book scopes.
 			this.activeTurn = {
 				capability: {
 					generation: this.generation,
@@ -925,12 +979,7 @@ export class StudyEngineRuntime {
 					capabilityToken: params.capabilityToken,
 				},
 				sessionId: params.sessionId,
-				bookKey: hasBook ? primaryAttachment.bookKey : null,
-				importId: hasBook ? primaryAttachment.importId : null,
-				bookFormat: inferredFormat,
-				committedUnitIndex: hasBook ? (params.committedUnitIndex ?? params.maxAllowedUnit) : null,
-				spoilerGuardEnabled: params.spoilerGuardEnabled,
-				maxAllowedUnit: params.maxAllowedUnit,
+				books: submittedBooks,
 				presetPrompt: params.presetPrompt,
 			};
 
@@ -968,6 +1017,14 @@ export class StudyEngineRuntime {
 							content: params.text ?? "",
 							requestId: params.requestId,
 							whenBusy: "reject",
+							...(vettedUserSources.length > 0
+								? {
+										entry: {
+											kind: "abook.user",
+											data: { abookSources: vettedUserSources },
+										},
+									}
+								: {}),
 						},
 						BG_CONTEXT,
 					);
@@ -976,16 +1033,13 @@ export class StudyEngineRuntime {
 			}
 
 			// Clear prior interrupted marker ONLY after the replacement turn is durably admitted.
+			// Attachment membership and per-book Spoiler Guard are owned strictly by `updateAttachments`.
 			await root.commit(async (tx) => {
 				const doc = await tx.doc(StudySessionsDoc, root.id);
 				const idx = doc.sessions.findIndex((s) => s.id === params.sessionId);
 				if (idx >= 0) {
 					const target = normalizeSessionMeta(doc.sessions[idx]);
 					target.lastActiveAt = Date.now();
-					target.spoilerGuardEnabled = params.spoilerGuardEnabled;
-					if (target.attachments.length > 0) {
-						target.attachments[0].spoilerGuardEnabled = params.spoilerGuardEnabled;
-					}
 					target.presetId = params.presetId;
 					target.model = { ...params.model };
 					target.interruptedTurn = null;
@@ -1208,12 +1262,8 @@ export class StudyEngineRuntime {
 		const storage = await SqliteStorage.open(db);
 		const registry = createRegistry();
 		const maxBookToolCalls = this.codemodeOptions?.maxNestedCalls ?? 24;
-		const { extension: studyExtension, studyPresentQuizTool } = createStudyExtension(
-			() => this.activeTurn,
-			maxBookToolCalls,
-		);
 		const sandbox = new BoundedInlineCodemodeSandbox({
-			isArmed: () => this.activeTurn !== null && Boolean(this.activeTurn.bookKey),
+			isArmed: () => this.activeTurn !== null && this.activeTurn.books.length > 0,
 			loadWasm: this.codemodeOptions?.loadWasm ?? (() => loadBundledQuickJSWasm(this.codemodeOptions?.wasmUrl)),
 			interruptBudget: this.codemodeOptions?.interruptBudget,
 			memoryLimitBytes: this.codemodeOptions?.memoryLimitBytes,
@@ -1221,7 +1271,7 @@ export class StudyEngineRuntime {
 			maxNestedCalls: maxBookToolCalls,
 			tryAdmitNestedCall: () => {
 				const turn = this.activeTurn;
-				if (!turn || !turn.bookKey) return false;
+				if (!turn || turn.books.length === 0) return false;
 				const used = turn.bookToolCalls ?? 0;
 				if (used >= maxBookToolCalls) return false;
 				turn.bookToolCalls = used + 1;
@@ -1232,6 +1282,12 @@ export class StudyEngineRuntime {
 			sandbox,
 			models: false,
 		});
+		const codemodeTool = codemodeExtension.tools?.[0];
+		const { extension: studyExtension, studyPresentQuizTool } = createStudyExtension(
+			() => this.activeTurn,
+			maxBookToolCalls,
+			codemodeTool,
+		);
 		registry.install(studyExtension);
 		registry.install(codemodeExtension);
 
@@ -1522,6 +1578,16 @@ export function transcriptOf(
 			case "pi.user":
 				items.push({ kind: "user", entryId: entry.id, text: extractText(message.content) });
 				break;
+			case "abook.user": {
+				const sources = extractAbookSources(data);
+				items.push({
+					kind: "user",
+					entryId: entry.id,
+					text: extractText(message.content),
+					...(sources.length > 0 ? { sources } : {}),
+				});
+				break;
+			}
 			case "pi.compaction":
 				items.push({
 					kind: "compaction",
@@ -1574,6 +1640,7 @@ export function transcriptOf(
 						...(parsedOut.duplicate !== undefined ? { quizDuplicate: parsedOut.duplicate } : {}),
 					});
 				} else {
+					const sources = !isError ? extractAbookSources(message.details) : [];
 					items.push({
 						kind: "tool",
 						entryId: entry.id,
@@ -1581,6 +1648,7 @@ export function transcriptOf(
 						toolName,
 						output,
 						isError,
+						...(sources.length > 0 ? { sources } : {}),
 					});
 				}
 				break;
@@ -1588,6 +1656,129 @@ export function transcriptOf(
 		}
 	}
 	return items;
+}
+
+function inferBookFormat(bookKey: string, explicit?: "epub" | "pdf" | null): "epub" | "pdf" {
+	if (explicit === "epub" || explicit === "pdf") return explicit;
+	if (bookKey.startsWith("epub:")) return "epub";
+	if (bookKey.startsWith("pdf:")) return "pdf";
+	throw new Error(`Unsupported book format for key: ${bookKey}`);
+}
+
+function resolveSubmittedTurnBooks(
+	params: {
+		books?: TurnBookScope[];
+		bookKey?: string | null;
+		importId?: string | null;
+		attachmentAlias?: string | null;
+		bookFormat?: "epub" | "pdf" | null;
+		committedUnitIndex?: number | null;
+		spoilerGuardEnabled?: boolean;
+		maxAllowedUnit?: number;
+	},
+	session: StudySessionMeta,
+): TurnBookScope[] {
+	if (Array.isArray(params.books)) {
+		return params.books.map((book) => ({
+			alias: book.alias.trim(),
+			bookKey: book.bookKey.trim(),
+			importId: book.importId.trim(),
+			title: sanitizeBookTitle(book.title ?? ""),
+			format: inferBookFormat(book.bookKey.trim(), book.format),
+			committedUnitIndex: Math.max(0, Math.floor(book.committedUnitIndex)),
+			spoilerGuardEnabled: Boolean(book.spoilerGuardEnabled),
+			maxAllowedUnit: Math.max(0, Math.floor(book.maxAllowedUnit)),
+		}));
+	}
+	const bookKey = (params.bookKey ?? "").trim();
+	const importId = (params.importId ?? "").trim();
+	const alias = (params.attachmentAlias ?? "").trim();
+	if (!bookKey && !importId && !alias) {
+		return [];
+	}
+	const matchingAttachment = session.attachments.find((att) => att.alias === alias);
+	const maxAllowed = Math.max(0, Math.floor(params.maxAllowedUnit ?? 0));
+	return [
+		{
+			alias,
+			bookKey,
+			importId,
+			title: sanitizeBookTitle(matchingAttachment?.title ?? ""),
+			format: inferBookFormat(bookKey, params.bookFormat),
+			committedUnitIndex: Math.max(0, Math.floor(params.committedUnitIndex ?? maxAllowed)),
+			spoilerGuardEnabled: params.spoilerGuardEnabled ?? matchingAttachment?.spoilerGuardEnabled ?? true,
+			maxAllowedUnit: maxAllowed,
+		},
+	];
+}
+
+function validateTurnBooksMatchSession(submitted: readonly TurnBookScope[], session: StudySessionMeta): void {
+	if (session.attachments.length === 0) {
+		if (submitted.length > 0) {
+			throw new Error("Session has no attached book; cannot send with book context");
+		}
+		return;
+	}
+	if (submitted.length !== session.attachments.length) {
+		throw new Error(
+			submitted.length === 0
+				? "Session is read-only because the book revision changed or book context is missing"
+				: "Session attachment count mismatch; reload and retry",
+		);
+	}
+	const submittedByAlias = new Map<string, TurnBookScope>();
+	for (const book of submitted) {
+		if (!book.alias || submittedByAlias.has(book.alias)) {
+			throw new Error("Session attachment alias mismatch (duplicate or empty alias)");
+		}
+		submittedByAlias.set(book.alias, book);
+	}
+	for (const att of session.attachments) {
+		const matched = submittedByAlias.get(att.alias);
+		if (!matched) {
+			throw new Error("Session attachment alias mismatch; reload and retry");
+		}
+		if (matched.bookKey !== att.bookKey || matched.importId !== att.importId) {
+			throw new Error("Session is read-only because a book revision changed");
+		}
+		if (matched.spoilerGuardEnabled !== att.spoilerGuardEnabled) {
+			throw new Error("Session attachment Spoiler Guard mismatch; reload and retry");
+		}
+	}
+}
+
+function validateUserSourcesForTurn(
+	rawSources: readonly StudySourceReference[],
+	books: readonly TurnBookScope[],
+): StudySourceReference[] {
+	const validated: StudySourceReference[] = [];
+	const seen = new Set<string>();
+	for (const src of rawSources) {
+		const bookKey = src.bookKey.trim();
+		const importId = src.importId.trim();
+		const unitIndex = Number.isInteger(src.unitIndex) ? src.unitIndex : -1;
+		const book = books.find((b) => b.bookKey === bookKey && b.importId === importId);
+		if (!book || unitIndex < 0) {
+			throw new Error("User passage source does not match an attached book revision");
+		}
+		if (book.spoilerGuardEnabled && unitIndex > book.maxAllowedUnit) {
+			throw new Error("User passage source exceeds Spoiler Guard bound");
+		}
+		const key = `${book.bookKey}|${book.importId}|${unitIndex}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		const title = src.title ? sanitizeBookTitle(src.title) : "";
+		const bookTitle = sanitizeBookTitle(book.title);
+		validated.push({
+			bookKey: book.bookKey,
+			importId: book.importId,
+			unitIndex,
+			...(title ? { title } : {}),
+			...(bookTitle ? { bookTitle } : {}),
+			format: book.format,
+		});
+	}
+	return validated;
 }
 
 function delay(ms: number): Promise<void> {

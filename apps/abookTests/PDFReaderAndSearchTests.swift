@@ -129,6 +129,58 @@ final class PDFReaderAndSearchTests: XCTestCase {
         XCTAssertEqual(store.pdfPosition(for: staged.book)?.pageIndex, 2)
     }
 
+    func testSourcePreviewNeverWritesProgressAndRejectsStaleRevision() throws {
+        let suiteName = "abook-test-source-preview-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let pdfURL = tempDir.appendingPathComponent("peek.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Peek", pages: ["P1", "P2", "P3"], outlineTitles: [])
+        let pdfRepo = FilePDFRepository(root: tempDir.appendingPathComponent("pdfs", isDirectory: true))
+        let stagedPDF = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(stagedPDF)
+        let pdfStore = EPUBProgressStore(defaults: defaults, pdfRepository: pdfRepo)
+
+        let pdfPreview = PDFReaderViewModel(
+            bookId: stagedPDF.book.id, repository: pdfRepo, progressStore: pdfStore,
+            isPreviewOnly: true, previewImportId: stagedPDF.book.importId, previewPageIndex: 1
+        )
+        pdfPreview.loadBookIfNeeded()
+        XCTAssertNil(pdfPreview.errorMessage)
+        XCTAssertEqual(pdfPreview.currentPageIndex, 1)
+        pdfPreview.markRestoreCompleted()
+        pdfPreview.handleViewportChanged(pageIndex: 2, verticalOffset: 0.5)
+        pdfPreview.flushProgress()
+        XCTAssertNil(pdfStore.pdfPosition(for: stagedPDF.book))
+
+        let stalePDF = PDFReaderViewModel(
+            bookId: stagedPDF.book.id, repository: pdfRepo, progressStore: pdfStore,
+            isPreviewOnly: true, previewImportId: UUID(), previewPageIndex: 1
+        )
+        stalePDF.loadBookIfNeeded()
+        XCTAssertNotNil(stalePDF.errorMessage)
+        XCTAssertNil(stalePDF.book)
+
+        let epubURL = tempDir.appendingPathComponent("peek.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, title: "EPUB Peek")
+        let epubRepo = FileEPUBRepository(root: tempDir.appendingPathComponent("epubs", isDirectory: true))
+        let stagedEPUB = try epubRepo.stageImport(from: epubURL)
+        try epubRepo.commitImport(stagedEPUB)
+        let epubStore = EPUBProgressStore(defaults: defaults, repository: epubRepo)
+
+        let epubPreview = EPUBReaderViewModel(
+            bookId: stagedEPUB.book.id, repository: epubRepo, progressStore: epubStore,
+            isPreviewOnly: true, previewImportId: stagedEPUB.book.importId, previewSpineIndex: 1
+        )
+        epubPreview.loadBookIfNeeded()
+        XCTAssertNil(epubPreview.errorMessage)
+        XCTAssertEqual(epubPreview.spineIndex, 1)
+        epubPreview.handleBridgeReady(generation: epubPreview.loadGeneration, progress: 0.5)
+        epubPreview.handleBridgeScroll(generation: epubPreview.loadGeneration, progress: 0.8)
+        epubPreview.flushProgress()
+        XCTAssertNil(epubStore.position(for: stagedEPUB.book))
+    }
+
     private func collectPDFMatches(
         source: BookSearchSource,
         query: String,

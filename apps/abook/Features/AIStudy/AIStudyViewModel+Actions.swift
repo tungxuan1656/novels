@@ -25,7 +25,12 @@ extension AIStudyViewModel {
             text: trimmed
         )
 
-        guard let context = makeTurnContext(forSessionCreation: true) else { return }
+        let contexts = makeTurnContexts()
+        guard let context = contexts.first(where: { $0.bookKey == cleaned.bookKey && $0.importId == cleaned.importId })
+        else {
+            errorMessage = BookToolError.revisionMismatch.localizedDescription
+            return
+        }
         let result = bookToolService.validatePassageSelection(
             context: context,
             unitIndex: cleaned.unitIndex,
@@ -49,11 +54,30 @@ extension AIStudyViewModel {
         // swiftlint:enable switch_case_alignment
     }
 
-    func confirmUnlockSpoilerForPassage() {
-        guard !isStreaming, let passage = pendingSpoilerPassage else { return }
-        spoilerGuardEnabled = false
+    func confirmUnlockSpoilerForPassage() async {
+        guard !isStreaming, !isUpdatingAttachment, let passage = pendingSpoilerPassage else { return }
         pendingSpoilerPassage = nil
-        guard let context = makeTurnContext(forSessionCreation: true) else { return }
+        if let session = selectedSession {
+            guard let att = session.attachments.first(where: {
+                $0.bookKey == passage.bookKey && $0.importId == passage.importId
+            }) else {
+                errorMessage = BookToolError.revisionMismatch.localizedDescription
+                return
+            }
+            if att.spoilerGuardEnabled {
+                let updated = await toggleSpoilerGuard(for: att, enabled: false)
+                guard updated else { return }
+            }
+        } else {
+            spoilerGuardEnabled = false
+        }
+        let contexts = makeTurnContexts()
+        guard let context = contexts.first(where: {
+            $0.bookKey == passage.bookKey && $0.importId == passage.importId
+        }) else {
+            errorMessage = BookToolError.revisionMismatch.localizedDescription
+            return
+        }
         let result = bookToolService.validatePassageSelection(
             context: context,
             unitIndex: passage.unitIndex,
@@ -146,34 +170,6 @@ extension AIStudyViewModel {
         guard let provider, let firstModel = provider.models.first else { return nil }
         return ActiveModelSelection(providerId: provider.id, modelId: firstModel.id)
     }
-
-    func makeTurnContext(forSessionCreation: Bool = false) -> TurnBookContext? {
-        if isStandaloneMode {
-            guard let att = selectedSession?.primaryAttachment else { return nil }
-            let unit = StudyAttachmentResolver.resolveCommittedUnit(
-                for: att,
-                epubRepository: epubRepository,
-                pdfRepository: pdfRepository,
-                progressStore: progressStore
-            )
-            return StudyAttachmentResolver.makeLiveTurnContext(
-                for: att,
-                spoilerGuardEnabled: spoilerGuardEnabled,
-                committedUnit: unit
-            )
-        }
-        if !forSessionCreation, let session = selectedSession, session.primaryAttachment == nil {
-            return nil
-        }
-        return TurnBookContext(
-            format: format,
-            slug: slug,
-            importId: currentImportId,
-            spoilerGuardEnabled: spoilerGuardEnabled,
-            maxAllowedUnit: committedSpoilerUnit,
-            attachmentAlias: forSessionCreation ? nil : selectedSession?.primaryAttachment?.alias
-        )
-    }
 }
 
 private extension AIStudyViewModel {
@@ -194,7 +190,7 @@ private extension AIStudyViewModel {
             return
         }
 
-        if action == .draft, !validateAttachedPassage(attachedPassage, context: makeTurnContext()) {
+        if action == .draft, !validateAttachedPassage(attachedPassage, contexts: makeTurnContexts()) {
             return
         }
         if !settingsStore.hasConsented(toProvider: provider) {
@@ -207,33 +203,11 @@ private extension AIStudyViewModel {
         await executeSend(action: action, model: model, provider: provider)
     }
 
-    var readOnlyStatusMessage: String {
-        // swiftlint:disable switch_case_alignment
-        switch activeAttachmentStatus {
-            case .missingBook:
-                return String(
-                    localized: "ai.error.missingAttachedBook",
-                    defaultValue: "Sách đính kèm không còn trên máy. Hãy gỡ đính kèm để tiếp tục trò chuyện."
-                )
-            case .repositoryError:
-                return String(
-                    localized: "ai.error.bookReadFailed",
-                    defaultValue: "Không thể đọc sách đính kèm. Vui lòng thử lại sau."
-                )
-            case .staleRevision, .live, .none:
-                return String(
-                    localized: "ai.error.readOnlyRevision",
-                    defaultValue: """
-                    Phiên này thuộc bản sách cũ và chỉ có thể xem. Hãy cập nhật bản mới hoặc tạo phiên mới.
-                    """
-                )
-        }
-        // swiftlint:enable switch_case_alignment
-    }
-
-    func validateAttachedPassage(_ passage: PassageSelection?, context: TurnBookContext?) -> Bool {
+    func validateAttachedPassage(_ passage: PassageSelection?, contexts: [TurnBookContext]) -> Bool {
         guard let passage else { return true }
-        guard let context, passage.bookKey == context.bookKey, passage.importId == context.importId else {
+        guard let context = contexts.first(where: {
+            $0.bookKey == passage.bookKey && $0.importId == passage.importId
+        }) else {
             attachedPassage = nil
             errorMessage = BookToolError.revisionMismatch.localizedDescription
             return false
@@ -327,47 +301,32 @@ private extension AIStudyViewModel {
         provider: AIProviderConfig
     ) async -> Bool {
         do {
-            _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
-            guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
-            guard isAdmissionSignatureValid(admissionSignature),
-                  !isSelectedSessionReadOnly, !isBookDeleted, !isBookRevisionStale
-            else {
-                errorMessage = BookToolError.revisionMismatch.localizedDescription
-                return false
-            }
-            let context = makeTurnContext()
-            if action == .draft, !validateAttachedPassage(previousPassage, context: context) {
-                return false
-            }
-            let sessionId = try await resolveSessionIdForSend(context: context, model: model)
-            let finalContext = makeTurnContext()
-            if action == .draft, !validateAttachedPassage(previousPassage, context: finalContext) {
-                return false
-            }
-            guard isAdmissionSignatureValid(admissionSignature) else {
-                errorMessage = BookToolError.revisionMismatch.localizedDescription
-                return false
-            }
-            guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
-            guard let immutableSnapshot = verifyConsentedProviderSnapshot(for: provider, action: action) else {
-                return false
-            }
+            guard let prepared = try await prepareSendPayload(
+                action: action,
+                attemptGen: attemptGen,
+                admissionSignature: admissionSignature,
+                previousPassage: previousPassage,
+                model: model,
+                provider: provider
+            ) else { return false }
             let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
+            let userSources = makeUserSources(action: action, passage: previousPassage, contexts: prepared.contexts)
             if action == .draft {
                 draftText = ""
                 attachedPassage = nil
             }
             let result = try await coordinator.sendTurn(
                 ownerId: ownerId,
-                sessionId: sessionId,
-                context: finalContext,
+                sessionId: prepared.sessionId,
+                contexts: prepared.contexts,
+                userSources: userSources,
                 text: composedText,
                 continueInterrupted: action == .continueInterrupted,
                 presetId: selectedPreset,
                 presetPrompt: settingsStore.promptText(for: selectedPreset),
                 model: model,
-                provider: immutableSnapshot.provider,
-                providers: immutableSnapshot.providers,
+                provider: prepared.provider,
+                providers: prepared.providers,
                 thinkingLevel: settingsStore.aiThinkingLevel
             )
             handleCompletedSendResult(
@@ -385,6 +344,56 @@ private extension AIStudyViewModel {
             }
             return false
         }
+    }
+
+    private struct PreparedSendPayload {
+        let sessionId: Int
+        let contexts: [TurnBookContext]
+        let provider: AIProviderConfig
+        let providers: [AIProviderConfig]
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private func prepareSendPayload(
+        action: PendingAISendAction,
+        attemptGen: Int,
+        admissionSignature: String?,
+        previousPassage: PassageSelection?,
+        model: ActiveModelSelection,
+        provider: AIProviderConfig
+    ) async throws -> PreparedSendPayload? {
+        _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
+        guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return nil }
+        refreshAttachmentStatus()
+        guard isAdmissionSignatureValid(admissionSignature), !isSelectedSessionReadOnly else {
+            errorMessage = BookToolError.revisionMismatch.localizedDescription
+            return nil
+        }
+        let contexts = makeTurnContexts()
+        if action == .draft, !validateAttachedPassage(previousPassage, contexts: contexts) {
+            return nil
+        }
+        let sessionId = try await resolveSessionIdForSend(context: contexts.first, model: model)
+        let finalContexts = makeTurnContexts()
+        if let session = selectedSession, finalContexts.count != session.attachments.count {
+            errorMessage = BookToolError.revisionMismatch.localizedDescription
+            return nil
+        }
+        if action == .draft, !validateAttachedPassage(previousPassage, contexts: finalContexts) {
+            return nil
+        }
+        guard isAdmissionSignatureValid(admissionSignature), !isSelectedSessionReadOnly else {
+            errorMessage = BookToolError.revisionMismatch.localizedDescription
+            return nil
+        }
+        guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return nil }
+        guard let snapshot = verifyConsentedProviderSnapshot(for: provider, action: action) else { return nil }
+        return PreparedSendPayload(
+            sessionId: sessionId,
+            contexts: finalContexts,
+            provider: snapshot.provider,
+            providers: snapshot.providers
+        )
     }
 
     private func isAdmissionSignatureValid(_ admissionSignature: String?) -> Bool {
@@ -474,21 +483,5 @@ private extension AIStudyViewModel {
         loadedTranscriptSessionId = created.id
         refreshAttachmentStatus()
         return created.id
-    }
-
-    func composeUserPrompt(draft: String, passage: PassageSelection?) -> String {
-        guard let passage else { return draft }
-        let unitLabel = format == .epub
-            ? String(localized: "ai.passage.chapterUnit", defaultValue: "Chương \(passage.unitIndex + 1)")
-            : String(localized: "ai.passage.pageUnit", defaultValue: "Trang \(passage.unitIndex + 1)")
-        let quoteBlock = "> [\(unitLabel)] \(passage.text)"
-        if draft.isEmpty {
-            let defaultQuestion = String(
-                localized: "ai.passage.defaultPrompt",
-                defaultValue: "Hãy giải thích đoạn trích này."
-            )
-            return "\(quoteBlock)\n\n\(defaultQuestion)"
-        }
-        return "\(quoteBlock)\n\n\(draft)"
     }
 }

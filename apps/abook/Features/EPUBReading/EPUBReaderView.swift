@@ -1,12 +1,5 @@
 import SwiftUI
 
-struct EPUBContentsSelection: Equatable, Sendable {
-    let id = UUID()
-    let importId: UUID
-    let spineIndex: Int
-    let fragment: String?
-}
-
 struct EPUBReaderView: View {
     let bookId: String
     let isActive: Bool
@@ -15,6 +8,10 @@ struct EPUBReaderView: View {
     let onContents: (EPUBBook, Int) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openStudySource) private var openStudySource
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @Environment(ToastCenter.self) private var toast: ToastCenter?
     @State private var viewModel: EPUBReaderViewModel
     @State private var settingsStore: SettingsStore
@@ -162,6 +159,7 @@ struct EPUBReaderView: View {
                     AIStudyPanelView(
                         viewModel: studyVM,
                         settingsStore: settingsStore,
+                        onOpenSource: { handleOpenStudySource($0) },
                         onClose: { showAIPanel = false }
                     )
                     .inspectorColumnWidth(min: 300, ideal: 360, max: 460)
@@ -377,13 +375,8 @@ private extension EPUBReaderView {
         }
         guard let book = viewModel.book else { return nil }
         let vm = AIStudyViewModel(
-            format: .epub,
-            slug: book.id,
-            importId: book.importId.uuidString,
-            bookTitle: book.title,
-            committedSpoilerUnitProvider: { [weak viewModel] in
-                viewModel?.committedSpoilerUnit ?? 0
-            },
+            format: .epub, slug: book.id, importId: book.importId.uuidString, bookTitle: book.title,
+            committedSpoilerUnitProvider: { [weak viewModel] in viewModel?.committedSpoilerUnit ?? 0 },
             settingsStore: settingsStore
         )
         studyViewModel = vm
@@ -420,6 +413,20 @@ private extension EPUBReaderView {
         showAIPanel = true
     }
 
+    func handleOpenStudySource(_ request: StudySourcePeekRequest) {
+        #if os(iOS)
+        if horizontalSizeClass == .compact, showAIPanel {
+            showAIPanel = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                openStudySource?(request)
+            }
+            return
+        }
+        #endif
+        openStudySource?(request)
+    }
+
     var epubSearchSource: BookSearchSource? {
         guard let book = viewModel.book, let archive = viewModel.archive else { return nil }
         return .epub(book: book, archiveURL: archive.url, archive: archive)
@@ -428,10 +435,7 @@ private extension EPUBReaderView {
     func exitReader() {
         guard !isExiting else { return }
         isExiting = true
-        Task {
-            await viewModel.flushLiveProgress()
-            onBack()
-        }
+        Task { await viewModel.flushLiveProgress(); onBack() }
     }
 
     func openContents() {
@@ -453,39 +457,28 @@ private extension EPUBReaderView {
     #if os(iOS)
     func handleEdgeSwipe(value: DragGesture.Value, width: CGFloat) {
         let direction = EdgeSwipeDecision.decision(
-            startX: value.startLocation.x,
-            width: width,
-            dx: value.translation.width,
-            dy: value.translation.height
+            startX: value.startLocation.x, width: width, dx: value.translation.width, dy: value.translation.height
         )
         guard viewModel.book != nil, !viewModel.isHorizontalSwipeBlocked, let direction else { return }
         let now = Date()
         guard EdgeSwipeDecision.isThrottleOk(now: now, lastSwitch: lastEdgeSwitch) else { return }
         lastEdgeSwitch = now
-        // swiftlint:disable switch_case_alignment
-        switch direction {
-            case .prev:
-                if viewModel.canGoPrev {
-                    hapticTrigger += 1
-                    viewModel.goPrev()
-                } else {
-                    toast?.show(
-                        String(localized: "reader.edge.firstChapter", defaultValue: "Đã là chương đầu"),
-                        type: .info
-                    )
-                }
-            case .next:
-                if viewModel.canGoNext {
-                    hapticTrigger += 1
-                    viewModel.goNext()
-                } else {
-                    toast?.show(
-                        String(localized: "reader.edge.lastChapter", defaultValue: "Đã là chương cuối"),
-                        type: .info
-                    )
-                }
+        if direction == .prev {
+            if viewModel.canGoPrev {
+                hapticTrigger += 1
+                viewModel.goPrev()
+            } else {
+                toast?.show(
+                    String(localized: "reader.edge.firstChapter", defaultValue: "Đã là chương đầu"),
+                    type: .info
+                )
+            }
+        } else if viewModel.canGoNext {
+            hapticTrigger += 1
+            viewModel.goNext()
+        } else {
+            toast?.show(String(localized: "reader.edge.lastChapter", defaultValue: "Đã là chương cuối"), type: .info)
         }
-        // swiftlint:enable switch_case_alignment
     }
     #endif
 }

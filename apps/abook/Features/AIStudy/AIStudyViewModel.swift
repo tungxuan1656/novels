@@ -46,7 +46,7 @@ final class AIStudyViewModel {
     var quizzes: [StudyQuizPresentation] = []
     var pendingLiveQuizzes: [StudyQuizPresentation] = []
     var isSessionInterrupted = false
-    var activeAttachmentStatus: StudyAttachmentStatus = .none
+    var attachmentStatuses: [StudyAttachmentStatus] = []
     var pendingAttachmentMutation: PendingAttachmentMutation?
     var isUpdatingAttachment = false
     var showAttachBookSheet = false
@@ -76,6 +76,7 @@ final class AIStudyViewModel {
     var isBookRevisionStale = false
     var hasOpenedPanel = false
     var configurationVersion = 0
+    var libraryVersion = 0
 
     init(
         format: BookFormat,
@@ -159,65 +160,40 @@ final class AIStudyViewModel {
         sessions.first { $0.id == selectedSessionId }
     }
 
+    var activeAttachmentStatus: StudyAttachmentStatus {
+        attachmentStatuses.first ?? .none
+    }
+
     var hasActiveBookAttachment: Bool {
         if isStandaloneMode {
-            return selectedSession?.primaryAttachment != nil
+            return !(selectedSession?.attachments.isEmpty ?? true)
         }
-        return selectedSession == nil ? true : selectedSession?.primaryAttachment != nil
+        return selectedSession == nil ? true : !(selectedSession?.attachments.isEmpty ?? true)
     }
 
     var isSelectedSessionReadOnly: Bool {
         if isStandaloneMode {
             guard selectedSession != nil else { return true }
-            return activeAttachmentStatus.isReadOnly
+            return attachmentStatuses.contains(where: \.isReadOnly)
         }
-        if isBookDeleted || isBookRevisionStale {
+        guard let session = selectedSession else {
+            return isBookDeleted || isBookRevisionStale
+        }
+        if attachmentStatuses.contains(where: \.isReadOnly) {
             return true
         }
-        guard let session = selectedSession else { return false }
-        if activeAttachmentStatus.isReadOnly {
-            return true
+        if let readerAttachment = session.attachments.first(where: { $0.bookKey == bookKey }) {
+            return isBookDeleted || isBookRevisionStale || readerAttachment.importId != currentImportId
         }
-        return session.primaryAttachment.map { $0.importId != currentImportId } ?? false
+        return false
     }
 
     func refreshAttachmentStatus() {
-        guard let session = selectedSession else {
-            activeAttachmentStatus = .none
+        guard let session = selectedSession, !session.attachments.isEmpty else {
+            attachmentStatuses = []
             return
         }
-        guard let att = session.primaryAttachment else {
-            activeAttachmentStatus = .none
-            return
-        }
-        if !isStandaloneMode, att.bookKey == bookKey {
-            if isBookDeleted {
-                activeAttachmentStatus = .missingBook(attachment: att)
-                return
-            }
-            if isBookRevisionStale || att.importId != currentImportId {
-                activeAttachmentStatus = StudyAttachmentResolver.resolveStatus(
-                    for: att,
-                    epubRepository: epubRepository,
-                    pdfRepository: pdfRepository
-                )
-                if case .live = activeAttachmentStatus, att.importId != currentImportId {
-                    activeAttachmentStatus = .staleRevision(
-                        attachment: att,
-                        liveImportId: currentImportId,
-                        liveTitle: bookTitle
-                    )
-                }
-                return
-            }
-            activeAttachmentStatus = .live(attachment: att, currentTitle: bookTitle)
-            return
-        }
-        activeAttachmentStatus = StudyAttachmentResolver.resolveStatus(
-            for: att,
-            epubRepository: epubRepository,
-            pdfRepository: pdfRepository
-        )
+        attachmentStatuses = session.attachments.map { resolveAttachmentStatus(for: $0) }
     }
 
     var committedSpoilerUnit: Int {

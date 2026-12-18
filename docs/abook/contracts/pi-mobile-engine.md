@@ -40,18 +40,21 @@ engines/pi-mobile/dist/{engine.js,quickjs.wasm} (static esbuild bundle + pinned 
   - MUST NOT bundle `Vendor/` binaries (a-Shell, dash, CPython, llama.cpp), Crabbox, GitHub tools, or browser automation.
   - Any unguarded Node built-in import, external import, or computed `require()`/`import(expr)` remaining in `dist/engine.js` fails `npm run build`.
 
-## 3. Native Book & Study Tools (`defineTool` — v1 Set of 4)
+## 3. Native Book & Study Tools (`defineTool` — Multi-Book Set of 4 + Sandboxed `codemode`)
 
-All tools execute in Swift via `PiEngine` bridge and use the same locator/bounds captured at turn start `(bookKey, importId, maxAllowedUnit)`:
+All book tools execute in Swift via `PiEngine` bridge and pin all 1–5 attached book revisions atomically at turn start `(alias, bookKey, importId, maxAllowedUnit, spoilerGuardEnabled)`. `bookId` is optional ONLY when omitted and exactly 1 book is attached; an unknown `bookId` always returns `unknown_book_id`, and omitting `bookId` with >1 book returns `book_id_required` with `availableBooks`.
 
 | Tool | Input | Output | Guardrails |
 |---|---|---|---|
-| `book_outline` | `{}` (active book) | Ordered TOC / PDF outline list (`index`, `title`, `depth`, `unitIndex`) | Scoped to active `(bookKey, importId)`; **Spoiler Guard:** omits entries with `unitIndex > maxAllowedUnit`; capped at 500 items |
-| `book_read` | `{ unitIndex: Int, offsetChars?: Int, maxChars?: Int }` | `{ unitIndex, title, text, hasMore, nextOffset }` | **Spoiler Guard:** rejects `unitIndex > maxAllowedUnit` with structured `spoiler_blocked` error naming `maxAllowedUnit`; `maxChars` capped (default 8,000, max 16,000) |
-| `book_search` | `{ query: String, ignoreDiacritics?: Bool, maxResults?: Int }` | Matches `[ { unitIndex, title, snippet } ]` | Reuses offline EPUB/PDF search; **Spoiler Guard:** filters out `unitIndex > maxAllowedUnit`; cap 20 results per call |
-| `study_present_quiz` | `{ quizId: String, questions: [ { id, question, options: [String], correctIndex: Int, explanation: String, citation?: String } ] }` | `{ presented: true, count }` | **MCQ only** (1–5 items per call). **Replay-idempotent** by `quizId` so transcript reload/recovery never duplicates cards or triggers side effects |
+| `book_outline` | `{ bookId?: String }` | Ordered TOC / PDF outline list (`bookId`, `bookKey`, `items`) | Scoped to pinned `(alias, bookKey, importId)`; **Spoiler Guard:** omits entries with `unitIndex > maxAllowedUnit`; capped at 200 items |
+| `book_read` | `{ bookId?: String, unitIndex: Int, offsetChars?: Int, maxChars?: Int }` | `{ bookId, bookKey, unitIndex, title, text, hasMore, nextOffset }` | **Spoiler Guard:** rejects `unitIndex > maxAllowedUnit` with structured `spoiler_blocked` error naming `maxAllowedUnit`; `maxChars` capped (default 6,000, max 12,000); emits verified `details.abookSources` on non-empty success |
+| `book_search` | `{ bookId?: String, query: String, ignoreDiacritics?: Bool, maxResults?: Int }` | `{ bookId, bookKey, query, matches, noExtractableText }` | Reuses offline EPUB/PDF search; **Spoiler Guard:** filters out `unitIndex > maxAllowedUnit`; default 10, max 20 results per call; emits verified `details.abookSources` on non-empty matches |
+| `study_present_quiz` | `{ quizId: String, questions: [ { id, question, options: [String], correctIndex: Int, explanation: String, citation?: String } ] }` | `{ presented: true, count, quizId }` | **MCQ only** (1–5 items per call). **Replay-idempotent** by `quizId` and owned strictly by `sessionId`. Excluded from `codemode` |
 
-*(Notes tools `study_notes_read` / `study_notes_write` and short-answer grading cards are deferred beyond v1.)*
+- **Shared per-turn caps & provenance:** Direct tool calls and nested `codemode` calls share a per-turn budget (24 tool calls, 64,000 chars of book evidence), and parent `codemode` text output is capped at 32,000 chars. `wrapCodemodeForProvenance` collects verified `details.abookSources` from child book-tool calls onto the parent `codemode` tool-result `details` without replacing upstream `calls`; vetted `"Hỏi AI"` user passages store `abookSources` on `abook.user` entry `data`. Neither prose nor forged script JSON can fabricate source chips.
+- **Attachment mutations (`session.updateAttachments`):** Supports `attach` (cap 5, no duplicate `bookKey`, monotonic aliases), `detach`, `upgradeRevision` (resets Spoiler Guard ON with a fresh alias), and `setSpoilerGuard`, fenced by `(expectedAliases, expectedNextAliasIndex)` and mutual-excluded against active turns/deletes.
+
+*(Notes tools `study_notes_read` / `study_notes_write` and short-answer grading cards are deferred beyond Phase 4b.)*
 
 ## 4. Provider, Streaming `NetProxy` & Storage Details
 

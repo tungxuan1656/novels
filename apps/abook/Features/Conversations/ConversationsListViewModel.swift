@@ -6,7 +6,11 @@ import Observation
 final class ConversationsListViewModel {
     struct Row: Identifiable, Equatable {
         let session: StudySessionSummary
-        let attachmentStatus: StudyAttachmentStatus
+        let attachmentStatuses: [StudyAttachmentStatus]
+
+        var attachmentStatus: StudyAttachmentStatus {
+            attachmentStatuses.first ?? .none
+        }
 
         var id: Int {
             session.id
@@ -93,11 +97,13 @@ final class ConversationsListViewModel {
                 .map { session in
                     Row(
                         session: session,
-                        attachmentStatus: StudyAttachmentResolver.resolveStatus(
-                            for: session.primaryAttachment,
-                            epubRepository: epubRepository,
-                            pdfRepository: pdfRepository
-                        )
+                        attachmentStatuses: session.attachments.map { att in
+                            StudyAttachmentResolver.resolveStatus(
+                                for: att,
+                                epubRepository: epubRepository,
+                                pdfRepository: pdfRepository
+                            )
+                        }
                     )
                 }
                 .sorted { $0.sortTimestamp > $1.sortTimestamp }
@@ -110,11 +116,13 @@ final class ConversationsListViewModel {
         rows = rows.map { row in
             Row(
                 session: row.session,
-                attachmentStatus: StudyAttachmentResolver.resolveStatus(
-                    for: row.session.primaryAttachment,
-                    epubRepository: epubRepository,
-                    pdfRepository: pdfRepository
-                )
+                attachmentStatuses: row.session.attachments.map { att in
+                    StudyAttachmentResolver.resolveStatus(
+                        for: att,
+                        epubRepository: epubRepository,
+                        pdfRepository: pdfRepository
+                    )
+                }
             )
         }
     }

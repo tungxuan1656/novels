@@ -399,6 +399,75 @@ extension PiEngineCoreServicesTests {
         XCTAssertNil(resolvedKey)
         XCTAssertEqual(throwingStore.readCalls, 0)
     }
+
+    func testBookToolServiceMultiBookScopingEnforcesBookIdAndAtomicPinning() async throws {
+        let pdfAURL = tempDir.appendingPathComponent("alpha.pdf")
+        let pdfBURL = tempDir.appendingPathComponent("beta.pdf")
+        try PDFTestBuilder.writePDF(
+            to: pdfAURL, title: "Alpha", pages: ["Alpha P1", "Alpha P2 secret"], outlineTitles: []
+        )
+        try PDFTestBuilder.writePDF(
+            to: pdfBURL, title: "Beta", pages: ["Beta P1", "Beta P2 open"], outlineTitles: []
+        )
+        let pdfRepo = FilePDFRepository(root: pdfsRoot)
+        let stagedA = try pdfRepo.stageImport(from: pdfAURL)
+        try pdfRepo.commitImport(stagedA)
+        let stagedB = try pdfRepo.stageImport(from: pdfBURL)
+        try pdfRepo.commitImport(stagedB)
+
+        let service = BookToolService(
+            epubRepository: FileEPUBRepository(root: epubsRoot),
+            pdfRepository: pdfRepo
+        )
+        let cap = TurnCapability(generation: 1, turnId: "t-mb", providerId: "local", capabilityToken: "tok-mb")
+        let capDict: [String: Any] = [
+            "generation": 1, "turnId": "t-mb", "providerId": "local", "capabilityToken": "tok-mb",
+        ]
+        let ctxA = TurnBookContext(
+            format: .pdf, slug: stagedA.book.id, importId: stagedA.book.importId.uuidString,
+            spoilerGuardEnabled: true, maxAllowedUnit: 0, attachmentAlias: "b1", bookTitle: "Alpha"
+        )
+        let ctxB = TurnBookContext(
+            format: .pdf, slug: stagedB.book.id, importId: stagedB.book.importId.uuidString,
+            spoilerGuardEnabled: false, maxAllowedUnit: 0, attachmentAlias: "b2", bookTitle: "Beta"
+        )
+        try service.arm(capability: cap, contexts: [ctxA, ctxB])
+
+        let omitted = try await service.handle(
+            method: "book_read", params: ["capability": capDict, "unitIndex": 0]
+        ) as? [String: Any]
+        XCTAssertEqual(omitted?["error"] as? String, "book_id_required")
+        for badId in ["b9", " "] {
+            let res = try await service.handle(
+                method: "book_read", params: ["capability": capDict, "bookId": badId, "unitIndex": 0]
+            ) as? [String: Any]
+            XCTAssertEqual(res?["error"] as? String, "unknown_book_id")
+        }
+
+        let blockedA = try await service.handle(
+            method: "book_read", params: ["capability": capDict, "bookId": "b1", "unitIndex": 1]
+        ) as? [String: Any]
+        XCTAssertEqual(blockedA?["error"] as? String, "spoiler_blocked")
+        let openB = try await service.handle(
+            method: "book_read", params: ["capability": capDict, "bookId": "b2", "unitIndex": 1]
+        ) as? [String: Any]
+        XCTAssertTrue((openB?["text"] as? String)?.contains("Beta P2 open") == true)
+
+        try service.arm(capability: cap, contexts: [ctxA])
+        let blankSingle = try await service.handle(
+            method: "book_read", params: ["capability": capDict, "bookId": " ", "unitIndex": 0]
+        ) as? [String: Any]
+        XCTAssertEqual(blankSingle?["error"] as? String, "unknown_book_id")
+
+        // Atomic pinning: stale book #2 rejects the whole arm call
+        let staleB = TurnBookContext(
+            format: .pdf, slug: stagedB.book.id, importId: UUID().uuidString,
+            spoilerGuardEnabled: false, maxAllowedUnit: 0, attachmentAlias: "b2", bookTitle: "Beta"
+        )
+        XCTAssertThrowsError(try service.arm(capability: cap, contexts: [ctxA, staleB])) { error in
+            XCTAssertEqual(error as? BookToolError, .revisionMismatch)
+        }
+    }
 }
 
 private final class ThrowingKeyStore: APIKeyStore, @unchecked Sendable {

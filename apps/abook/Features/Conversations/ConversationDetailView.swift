@@ -8,6 +8,7 @@ struct ConversationDetailView: View {
     let settingsStore: SettingsStore
     let onDeleted: () -> Void
 
+    @Environment(\.openStudySource) private var openStudySource
     @State private var studyViewModel: AIStudyViewModel
 
     init(
@@ -38,6 +39,7 @@ struct ConversationDetailView: View {
             viewModel: studyViewModel,
             settingsStore: settingsStore,
             showsCloseButton: false,
+            onOpenSource: openStudySource,
             onClose: onDeleted
         )
         #if os(iOS)

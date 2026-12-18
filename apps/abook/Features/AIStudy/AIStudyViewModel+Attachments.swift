@@ -1,19 +1,75 @@
 import Foundation
 
 extension AIStudyViewModel {
-    var canUpgradeStaleAttachmentInPlace: Bool {
-        guard case let .staleRevision(_, liveImportId, _) = activeAttachmentStatus else { return false }
-        if isStandaloneMode {
-            return true
+    func resolveAttachmentStatus(for att: BookAttachment) -> StudyAttachmentStatus {
+        if !isStandaloneMode, att.bookKey == bookKey {
+            if isBookDeleted {
+                return .missingBook(attachment: att)
+            }
+            if isBookRevisionStale || att.importId != currentImportId {
+                let resolved = StudyAttachmentResolver.resolveStatus(
+                    for: att,
+                    epubRepository: epubRepository,
+                    pdfRepository: pdfRepository
+                )
+                if case .live = resolved, att.importId != currentImportId {
+                    return .staleRevision(
+                        attachment: att,
+                        liveImportId: currentImportId,
+                        liveTitle: bookTitle
+                    )
+                }
+                return resolved
+            }
+            return .live(attachment: att, currentTitle: bookTitle)
         }
-        return !isBookRevisionStale && liveImportId == currentImportId
+        return StudyAttachmentResolver.resolveStatus(
+            for: att,
+            epubRepository: epubRepository,
+            pdfRepository: pdfRepository
+        )
+    }
+
+    var canAttachMoreBooks: Bool {
+        guard let session = selectedSession else { return false }
+        return session.attachments.count < BookAttachment.maxPerConversation
+    }
+
+    var attachedBookKeys: Set<String> {
+        Set(selectedSession?.attachments.map(\.bookKey) ?? [])
+    }
+
+    func canUpgradeAttachment(_ status: StudyAttachmentStatus) -> Bool {
+        guard case let .staleRevision(att, liveImportId, _) = status else { return false }
+        if !isStandaloneMode, att.bookKey == bookKey {
+            return !isBookRevisionStale && liveImportId == currentImportId
+        }
+        return true
+    }
+
+    var canUpgradeStaleAttachmentInPlace: Bool {
+        attachmentStatuses.contains { canUpgradeAttachment($0) }
     }
 
     var currentAttachmentSignature: String {
         let sessionPart = selectedSessionId.map(String.init) ?? "none"
-        let aliasPart = selectedSession?.primaryAttachment?.alias ?? "none"
         let nextPart = selectedSession?.nextAttachmentAliasIndex ?? 0
-        return "\(sessionPart)|\(aliasPart)|\(nextPart)"
+        let attachmentsPart = (selectedSession?.attachments ?? [])
+            .map { "\($0.alias):\($0.bookKey):\($0.importId):\($0.spoilerGuardEnabled ? 1 : 0)" }
+            .joined(separator: ",")
+        return "\(sessionPart)|\(nextPart)|\(attachmentsPart)"
+    }
+
+    func resolveSourceJump(for source: StudySourceReference) -> StudySourcePeekRequest? {
+        _ = libraryVersion
+        if !isStandaloneMode, source.bookKey == bookKey, isBookDeleted {
+            return nil
+        }
+        return StudyAttachmentResolver.resolveSourceJump(
+            for: source,
+            epubRepository: epubRepository,
+            pdfRepository: pdfRepository
+        )
     }
 
     func selectQuizOption(quizId: String, questionId: String, optionIndex: Int) {
@@ -65,24 +121,61 @@ extension AIStudyViewModel {
         }
     }
 
-    func requestDetachBook() {
-        guard !isStreaming, !isUpdatingAttachment, let att = selectedSession?.primaryAttachment else { return }
+    func requestDetachBook(_ attachment: BookAttachment? = nil) {
+        guard !isStreaming,
+              !isUpdatingAttachment,
+              let att = attachment ?? selectedSession?.primaryAttachment
+        else { return }
         pendingAttachmentMutation = .detach(att)
     }
 
-    func requestUpgradeAttachment() {
-        guard !isStreaming, !isUpdatingAttachment, canUpgradeStaleAttachmentInPlace else { return }
-        if case let .staleRevision(att, liveImportId, liveTitle) = activeAttachmentStatus {
-            pendingAttachmentMutation = .upgradeRevision(
-                attachment: att,
-                liveImportId: liveImportId,
-                liveTitle: liveTitle
-            )
-        }
+    func requestUpgradeAttachment(_ status: StudyAttachmentStatus? = nil) {
+        guard !isStreaming, !isUpdatingAttachment else { return }
+        let target = status ?? attachmentStatuses.first { canUpgradeAttachment($0) }
+        guard let target,
+              canUpgradeAttachment(target),
+              case let .staleRevision(att, liveImportId, liveTitle) = target
+        else { return }
+        pendingAttachmentMutation = .upgradeRevision(
+            attachment: att,
+            liveImportId: liveImportId,
+            liveTitle: liveTitle
+        )
     }
 
     func cancelPendingAttachmentMutation() {
         pendingAttachmentMutation = nil
+    }
+
+    @discardableResult
+    func toggleSpoilerGuard(for attachment: BookAttachment, enabled: Bool) async -> Bool {
+        guard let session = selectedSession,
+              !isStreaming,
+              !isUpdatingAttachment,
+              attachment.spoilerGuardEnabled != enabled
+        else { return false }
+        isUpdatingAttachment = true
+        errorMessage = nil
+        var succeeded = false
+        do {
+            let updated = try await coordinator.updateAttachments(
+                sessionId: session.id,
+                expectedAliases: session.attachments.map(\.alias),
+                expectedNextAliasIndex: session.nextAttachmentAliasIndex,
+                fencedBookKeys: [attachment.bookKey],
+                action: .setSpoilerGuard(
+                    alias: attachment.alias,
+                    enabled: enabled
+                )
+            )
+            applyUpdatedSessionAfterAttachmentEdit(updated, preservePassage: !enabled)
+            succeeded = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isUpdatingAttachment = false
+        await drainPendingSessionRefreshIfIdle()
+        return succeeded
     }
 
     func confirmPendingAttachmentMutation(
@@ -108,39 +201,35 @@ extension AIStudyViewModel {
     ) async {
         do {
             let updated: StudySessionSummary
+            let expectedAliases = session.attachments.map(\.alias)
             // swiftlint:disable switch_case_alignment
             switch mutation {
                 case let .detach(att):
-                    updated = try await coordinator.updateAttachment(
+                    updated = try await coordinator.updateAttachments(
                         sessionId: session.id,
-                        expectedAlias: att.alias,
+                        expectedAliases: expectedAliases,
                         expectedNextAliasIndex: session.nextAttachmentAliasIndex,
-                        oldBookKey: att.bookKey,
-                        newContext: nil,
-                        newBookTitle: ""
+                        fencedBookKeys: [att.bookKey],
+                        action: .detach(alias: att.alias)
                     )
                 case let .upgradeRevision(att, liveImportId, liveTitle):
-                    guard isStandaloneMode || (!isBookRevisionStale && liveImportId == currentImportId) else {
+                    if !isStandaloneMode, att.bookKey == bookKey,
+                       isBookRevisionStale || liveImportId != currentImportId
+                    { // swiftlint:disable:this opening_brace
                         errorMessage = BookToolError.revisionMismatch.localizedDescription
                         return
                     }
-                    guard let format = att.format, let slug = att.slug else {
-                        throw BookToolError.bookNotFound
-                    }
-                    let newContext = TurnBookContext(
-                        format: format,
-                        slug: slug,
-                        importId: liveImportId,
-                        spoilerGuardEnabled: true,
-                        maxAllowedUnit: 0
-                    )
-                    updated = try await coordinator.updateAttachment(
+                    updated = try await coordinator.updateAttachments(
                         sessionId: session.id,
-                        expectedAlias: att.alias,
+                        expectedAliases: expectedAliases,
                         expectedNextAliasIndex: session.nextAttachmentAliasIndex,
-                        oldBookKey: att.bookKey,
-                        newContext: newContext,
-                        newBookTitle: liveTitle
+                        fencedBookKeys: [att.bookKey],
+                        action: .upgradeRevision(
+                            alias: att.alias,
+                            newImportId: liveImportId,
+                            newTitle: liveTitle,
+                            spoilerGuardEnabled: true
+                        )
                     )
             }
             // swiftlint:enable switch_case_alignment
@@ -152,7 +241,7 @@ extension AIStudyViewModel {
 
     func attachBook(_ item: LibraryItem) async {
         guard let session = selectedSession,
-              session.primaryAttachment == nil,
+              session.attachments.count < BookAttachment.maxPerConversation,
               !isStreaming,
               !isUpdatingAttachment
         else { return }
@@ -174,7 +263,8 @@ extension AIStudyViewModel {
                     slug: book.id,
                     importId: book.importId.uuidString,
                     spoilerGuardEnabled: true,
-                    maxAllowedUnit: max(0, progressStore.position(for: book)?.spineIndex ?? 0)
+                    maxAllowedUnit: max(0, progressStore.position(for: book)?.spineIndex ?? 0),
+                    bookTitle: book.title
                 )
                 title = book.title
             case let .pdf(book):
@@ -183,20 +273,24 @@ extension AIStudyViewModel {
                     slug: book.id,
                     importId: book.importId.uuidString,
                     spoilerGuardEnabled: true,
-                    maxAllowedUnit: max(0, progressStore.pdfPosition(for: book)?.pageIndex ?? 0)
+                    maxAllowedUnit: max(0, progressStore.pdfPosition(for: book)?.pageIndex ?? 0),
+                    bookTitle: book.title
                 )
                 title = book.title
         }
         // swiftlint:enable switch_case_alignment
 
+        guard !session.attachments.contains(where: { $0.bookKey == context.bookKey }) else {
+            return
+        }
+
         do {
-            let updated = try await coordinator.updateAttachment(
+            let updated = try await coordinator.updateAttachments(
                 sessionId: session.id,
-                expectedAlias: nil,
+                expectedAliases: session.attachments.map(\.alias),
                 expectedNextAliasIndex: session.nextAttachmentAliasIndex,
-                oldBookKey: nil,
-                newContext: context,
-                newBookTitle: title
+                fencedBookKeys: [context.bookKey],
+                action: .attach(context: context, title: title)
             )
             applyUpdatedSessionAfterAttachmentEdit(updated)
         } catch {
@@ -204,14 +298,19 @@ extension AIStudyViewModel {
         }
     }
 
-    func applyUpdatedSessionAfterAttachmentEdit(_ updated: StudySessionSummary) {
-        attachedPassage = nil
+    func applyUpdatedSessionAfterAttachmentEdit(
+        _ updated: StudySessionSummary,
+        preservePassage: Bool = false
+    ) {
+        if !preservePassage {
+            attachedPassage = nil
+        }
         pendingSpoilerPassage = nil
         pendingConsentAction = nil
         pendingConsentAttachmentSignature = nil
         outboundConsentProvider = nil
         showOutboundConsentAlert = false
-        isSessionInterrupted = false
+        isSessionInterrupted = updated.interruptedTurn != nil
         spoilerGuardEnabled = updated.spoilerGuardEnabled
         if let idx = sessions.firstIndex(where: { $0.id == updated.id }) {
             sessions[idx] = updated
@@ -219,5 +318,122 @@ extension AIStudyViewModel {
             sessions.insert(updated, at: 0)
         }
         refreshAttachmentStatus()
+    }
+
+    func makeTurnContexts(forSessionCreation: Bool = false) -> [TurnBookContext] {
+        if let session = selectedSession, !forSessionCreation {
+            return session.attachments.compactMap { att in
+                if !isStandaloneMode, att.bookKey == bookKey, att.importId == currentImportId {
+                    return TurnBookContext(
+                        format: format,
+                        slug: slug,
+                        importId: currentImportId,
+                        spoilerGuardEnabled: att.spoilerGuardEnabled,
+                        maxAllowedUnit: committedSpoilerUnit,
+                        attachmentAlias: att.alias,
+                        bookTitle: bookTitle
+                    )
+                }
+                let unit = StudyAttachmentResolver.resolveCommittedUnit(
+                    for: att,
+                    epubRepository: epubRepository,
+                    pdfRepository: pdfRepository,
+                    progressStore: progressStore
+                )
+                let liveTitle = attachmentStatuses
+                    .first { $0.attachment?.alias == att.alias }?
+                    .displayTitle
+                return StudyAttachmentResolver.makeLiveTurnContext(
+                    for: att,
+                    spoilerGuardEnabled: att.spoilerGuardEnabled,
+                    committedUnit: unit,
+                    bookTitle: liveTitle
+                )
+            }
+        }
+        guard !isStandaloneMode else { return [] }
+        let context = TurnBookContext(
+            format: format,
+            slug: slug,
+            importId: currentImportId,
+            spoilerGuardEnabled: spoilerGuardEnabled,
+            maxAllowedUnit: committedSpoilerUnit,
+            attachmentAlias: nil,
+            bookTitle: bookTitle
+        )
+        return [context]
+    }
+
+    func makeTurnContext(forSessionCreation: Bool = false) -> TurnBookContext? {
+        makeTurnContexts(forSessionCreation: forSessionCreation).first
+    }
+
+    var readOnlyStatusMessage: String {
+        if attachmentStatuses.contains(where: {
+            if case .missingBook = $0 {
+                return true
+            }
+            return false
+        }) {
+            return String(
+                localized: "ai.error.missingAttachedBook",
+                defaultValue: "Sách đính kèm không còn trên máy. Hãy gỡ đính kèm để tiếp tục trò chuyện."
+            )
+        }
+        if attachmentStatuses.contains(where: {
+            if case .repositoryError = $0 {
+                return true
+            }
+            return false
+        }) {
+            return String(
+                localized: "ai.error.bookReadFailed",
+                defaultValue: "Không thể đọc sách đính kèm. Vui lòng thử lại sau."
+            )
+        }
+        return String(
+            localized: "ai.error.readOnlyRevision",
+            defaultValue: """
+            Phiên này thuộc bản sách cũ và chỉ có thể xem. Hãy cập nhật bản mới hoặc tạo phiên mới.
+            """
+        )
+    }
+
+    func makeUserSources(
+        action: PendingAISendAction,
+        passage: PassageSelection?,
+        contexts: [TurnBookContext]
+    ) -> [StudySourceReference] {
+        guard action == .draft,
+              let passage,
+              let matched = contexts.first(where: {
+                  $0.bookKey == passage.bookKey && $0.importId == passage.importId
+              })
+        else { return [] }
+        let ref = StudySourceReference(
+            bookKey: passage.bookKey,
+            importId: passage.importId,
+            unitIndex: passage.unitIndex,
+            title: nil,
+            bookTitle: matched.bookTitle.isEmpty ? nil : matched.bookTitle,
+            format: matched.format
+        )
+        return [ref]
+    }
+
+    func composeUserPrompt(draft: String, passage: PassageSelection?) -> String {
+        guard let passage else { return draft }
+        let unitLabel = format == .epub
+            ? String(localized: "ai.passage.chapterUnit", defaultValue: "Chương \(passage.unitIndex + 1)")
+            : String(localized: "ai.passage.pageUnit", defaultValue: "Trang \(passage.unitIndex + 1)")
+        let quoteBlock = "> [\(unitLabel)] \(passage.text)"
+        if draft.isEmpty {
+            let defaultQuestion = String(
+                localized: "ai.passage.defaultPrompt",
+                defaultValue: "Hãy giải thích đoạn trích này."
+            )
+            return "\(quoteBlock)\n\n\(defaultQuestion)"
+        }
+        return "\(quoteBlock)\n\n\(draft)"
     }
 }

@@ -1,6 +1,13 @@
 import Foundation
 import WebKit
 
+struct EPUBContentsSelection: Equatable, Sendable {
+    let id = UUID()
+    let importId: UUID
+    let spineIndex: Int
+    let fragment: String?
+}
+
 nonisolated struct EPUBSearchOrigin: Equatable, Sendable {
     let spineIndex: Int
     let scrollProgress: Double
@@ -301,7 +308,7 @@ extension EPUBReaderViewModel {
     }
 
     func confirmStayAtCurrentLocation() async {
-        guard searchOrigin != nil else { return }
+        guard searchOrigin != nil, !isPreviewOnly else { return }
         searchOrigin = nil
         lastSavedProgress = nil
         hasUnsavedScrollProgress = true
@@ -312,6 +319,10 @@ extension EPUBReaderViewModel {
     func navigateFromTOC(spineIndex target: Int, fragment: String?) {
         guard let book, book.spine.indices.contains(target) else { return }
         let normalizedFragment = fragment.flatMap { $0.isEmpty ? nil : $0 }
+        if isPreviewOnly {
+            beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: normalizedFragment)
+            return
+        }
         if target == spineIndex {
             let wasPeeking = isSearchPeeking
             searchOrigin = nil

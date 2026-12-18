@@ -69,31 +69,21 @@ extension PiEngine {
         return parsed
     }
 
-    func updateAttachment(
+    func updateAttachments(
         sessionId: Int,
-        expectedAlias: String?,
+        expectedAliases: [String],
         expectedNextAliasIndex: Int,
-        context: TurnBookContext?,
-        bookTitle: String = ""
+        action: StudyAttachmentMutationAction
     ) async throws -> StudySessionSummary {
-        var params: [String: Any] = [
+        let params: [String: Any] = [
             "sessionId": sessionId,
-            "expectedAlias": expectedAlias ?? NSNull(),
+            "expectedAliases": expectedAliases,
             "expectedNextAliasIndex": expectedNextAliasIndex,
+            "action": action.toEngineDictionary(),
         ]
-        if let context {
-            params["attachment"] = [
-                "bookKey": context.bookKey,
-                "importId": context.importId,
-                "title": bookTitle,
-                "spoilerGuardEnabled": context.spoilerGuardEnabled,
-            ]
-        } else {
-            params["attachment"] = NSNull()
-        }
-        let raw = try await sendCommand("session.updateAttachment", params: params)
+        let raw = try await sendCommand("session.updateAttachments", params: params)
         guard let dict = raw as? [String: Any], let parsed = Self.parseSession(dict) else {
-            throw PiEngineError.commandFailed("session.updateAttachment", "Invalid session response")
+            throw PiEngineError.commandFailed("session.updateAttachments", "Invalid session response")
         }
         return parsed
     }

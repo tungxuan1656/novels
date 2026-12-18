@@ -9,8 +9,8 @@
 1. User opens the AI panel alongside the reader (shared split inspector on regular iPad/Mac; sheet on narrow iPad/iPhone) or selects a passage and taps `"Hỏi AI"`.
 2. Before the first outbound request, ABook clearly discloses that book excerpts, questions, and session context will be sent to the user's chosen provider (see [SECURITY.md](../../../SECURITY.md)).
 3. User sends a question or picks one of the 3 study prompt presets.
-4. `pi-mobile` streams the response in real time, calling native read-only book tools (`book_outline`, `book_read`, `book_search`) on demand instead of pasting the whole book into context.
-5. Responses cite chapters or pages as plain text (one-tap citation jump deferred beyond v1).
+4. `pi-mobile` streams the response in real time, calling native read-only book tools (`book_outline`, `book_read`, `book_search`) and sandboxed `codemode` across 1–5 attached books on demand instead of pasting whole books into context.
+5. Verified tool outputs (`book_read`, `book_search`, including nested `codemode` calls) and vetted `"Hỏi AI"` user passages persist trusted `abookSources` metadata, rendered natively as `"Đã dựa trên"` chips next to their originating rows. Tapping a live exact-revision chip peeks that chapter/page without changing committed reading progress or `activeSession`; stale or deleted revisions render disabled.
 
 ### Active Recall & Quiz Practice (v1)
 
@@ -21,11 +21,11 @@
 
 ### Session Management (Independent Conversations)
 
-- Conversations are first-class entities persisted in `pi-durable` SQLite (`pi_sessions.sqlite`) with additive book attachments (`0–1` book in Phase 4a; up to 5 books in Phase 4b).
-- Users can create standalone 0-book conversations or book-attached conversations from the **`Hội thoại`** tab, or open conversations attached to the current book inside the Reader AI inspector.
-- Deleting a book preserves all conversations intact with a `"Sách không còn trên máy"` badge; the user can detach the missing book (`"Gỡ đính kèm"`) to continue chatting without book tools or explicitly delete the conversation.
-- Overwriting a book (`importId` changed) marks attached conversations `"Phiên bản cũ"` (read-only) and offers `"Cập nhật bản mới"` (upgrading to the new `importId` with a fresh never-reused alias) or `"Phiên mới"`. Detaching or updating clearly discloses that prior excerpts/answers already in history remain in conversation context.
-- Quizzes are owned strictly by `sessionId` and render inline under their presenting `study_present_quiz` tool entry. Long conversations paginate committed history (`"Tải tin nhắn cũ hơn"`) and rely on `pi-durable` auto-compaction.
+- Conversations are first-class entities persisted in `pi-durable` SQLite (`pi_sessions.sqlite`) with additive book attachments (`0–5` books per conversation; never-reused aliases `b1`, `b2`, ...).
+- Users can create standalone 0-book conversations or book-attached conversations from the **`Hội thoại`** tab, open conversations attached to the current book inside the Reader AI inspector, and add/remove up to 5 books per conversation (`"Thêm sách"` / `"Đính kèm thêm sách..."`).
+- Deleting a book preserves all conversations intact with a `"Sách không còn trên máy"` badge; the user can detach the missing book (`"Gỡ đính kèm"`) to continue chatting or explicitly delete the conversation.
+- Overwriting a book (`importId` changed) marks any conversation with a stale attachment read-only (`"Phiên bản cũ"`) until the user upgrades that attachment (`"Cập nhật bản mới"` with a fresh never-reused alias), detaches it, or starts a `"Phiên mới"`. Detaching or updating clearly discloses that prior excerpts/answers already in history remain in conversation context.
+- Quizzes are owned strictly by `sessionId` and render inline under their presenting `study_present_quiz` tool entry. Long conversations paginate committed history (`"Tải tin nhắn cũ hơn"`) and rely on upstream `pi-durable` auto-compaction.
 
 ## 2. Spoiler Guard (Strict Native Enforcement)
 
@@ -36,7 +36,7 @@
   - `book_read`: rejects `unitIndex > maxAllowedUnit` with a structured `spoiler_blocked` error naming `maxAllowedUnit`.
   - `book_search`: filters out matches with `unitIndex > maxAllowedUnit`.
   - Passage selection (`"Hỏi AI"`): blocked or prompts to unlock Spoiler Guard if the selected passage comes from a peeked unit past `maxAllowedUnit`.
-- **Turn binding & non-retraction:** Each turn binds to `(bookKey, importId, maxAllowedUnit)` at send time. Header toggle switches between `"Chỉ tới vị trí đã đọc"` (ON) and `"Cả quyển sách"` (OFF). Turning Spoiler Guard back ON prevents future tool access past `maxAllowedUnit` but cannot retract answers or context already sent in earlier turns.
+- **Turn binding & per-book guard:** Each attached book carries its own `spoilerGuardEnabled` setting (persisted via CAS `setSpoilerGuard`) and committed `maxAllowedUnit`, bound together at send time as `(alias, bookKey, importId, maxAllowedUnit, spoilerGuardEnabled)`. Turning Spoiler Guard back ON prevents future tool access past `maxAllowedUnit` for that book but cannot retract answers or context already sent in earlier turns.
 
 ## 3. Fixed Editable Prompt Presets (v1)
 

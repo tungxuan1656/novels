@@ -408,12 +408,8 @@ extension PDFKitView: UIViewRepresentable {
         view.document = document
         context.coordinator.pendingRestoreAnchor = initialRestoreAnchor
         context.coordinator.attach(to: view)
-        onSamplerChange { [weak coordinator = context.coordinator] in
-            coordinator?.sampleCurrentAnchor()
-        }
-        DispatchQueue.main.async {
-            context.coordinator.applyInitialRestoreIfReady()
-        }
+        onSamplerChange { [weak coordinator = context.coordinator] in coordinator?.sampleCurrentAnchor() }
+        DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         return view
     }
 
@@ -426,9 +422,7 @@ extension PDFKitView: UIViewRepresentable {
             uiView.document = document
         }
         if !context.coordinator.didPerformInitialRestore {
-            DispatchQueue.main.async {
-                context.coordinator.applyInitialRestoreIfReady()
-            }
+            DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         } else {
             context.coordinator.handleViewSizeChangeIfNeeded()
         }
@@ -460,12 +454,8 @@ extension PDFKitView: NSViewRepresentable {
         view.document = document
         context.coordinator.pendingRestoreAnchor = initialRestoreAnchor
         context.coordinator.attach(to: view)
-        onSamplerChange { [weak coordinator = context.coordinator] in
-            coordinator?.sampleCurrentAnchor()
-        }
-        DispatchQueue.main.async {
-            context.coordinator.applyInitialRestoreIfReady()
-        }
+        onSamplerChange { [weak coordinator = context.coordinator] in coordinator?.sampleCurrentAnchor() }
+        DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         return view
     }
 
@@ -478,9 +468,7 @@ extension PDFKitView: NSViewRepresentable {
             nsView.document = document
         }
         if !context.coordinator.didPerformInitialRestore {
-            DispatchQueue.main.async {
-                context.coordinator.applyInitialRestoreIfReady()
-            }
+            DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         } else {
             context.coordinator.handleViewSizeChangeIfNeeded()
         }

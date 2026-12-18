@@ -3,6 +3,7 @@ import SwiftUI
 struct BookAttachmentPickerSheet: View {
     let epubRepository: any EPUBBookRepository
     let pdfRepository: any PDFBookRepository
+    var excludedBookKeys: Set<String> = []
     let onSelect: (LibraryItem) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -40,6 +41,7 @@ struct BookAttachmentPickerSheet: View {
                     ContentUnavailableView.search(text: searchText)
                 } else {
                     List(filteredItems) { item in
+                        let isAlreadyAttached = excludedBookKeys.contains(bookKey(for: item))
                         Button {
                             onSelect(item)
                             dismiss()
@@ -48,7 +50,7 @@ struct BookAttachmentPickerSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.sortTitle)
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(DesignTokens.text)
+                                        .foregroundStyle(isAlreadyAttached ? DesignTokens.muted : DesignTokens.text)
                                         .lineLimit(2)
                                     if let author = item.authorText, !author.isEmpty {
                                         Text(author)
@@ -58,15 +60,30 @@ struct BookAttachmentPickerSheet: View {
                                     }
                                 }
                                 Spacer()
-                                Text(item.formatBadgeLabel)
+                                if isAlreadyAttached {
+                                    Text(
+                                        String(
+                                            localized: "conversations.attach.alreadyAttached",
+                                            defaultValue: "Đã đính kèm"
+                                        )
+                                    )
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(DesignTokens.accent)
+                                    .foregroundStyle(.secondary)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(DesignTokens.accent.opacity(0.12), in: Capsule())
+                                    .background(Color.secondary.opacity(0.12), in: Capsule())
+                                } else {
+                                    Text(item.formatBadgeLabel)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(DesignTokens.accent)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(DesignTokens.accent.opacity(0.12), in: Capsule())
+                                }
                             }
                         }
                         .buttonStyle(.plain)
+                        .disabled(isAlreadyAttached)
                     }
                 }
             }
@@ -92,6 +109,15 @@ struct BookAttachmentPickerSheet: View {
         .task {
             await loadBooks()
         }
+    }
+
+    private func bookKey(for item: LibraryItem) -> String {
+        // swiftlint:disable switch_case_alignment
+        switch item {
+            case let .epub(book): return BookFormat.epub.bookKey(slug: book.id)
+            case let .pdf(book): return BookFormat.pdf.bookKey(slug: book.id)
+        }
+        // swiftlint:enable switch_case_alignment
     }
 
     private func loadBooks() async {

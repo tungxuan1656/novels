@@ -102,7 +102,7 @@ final class PiEngine: NSObject {
     var activeTurnId: String?
     var activeEventTurnId: String?
     var activeSessionId: Int?
-    var activeBookKey: String?
+    var activeBookKeys: Set<String> = []
     var turnQuiesceWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     var stoppingTurnTask: Task<Void, Never>?
     var stoppingTurnToken: UUID?
@@ -205,6 +205,37 @@ final class PiEngine: NSObject {
         expectedAPIKey: String?? = nil,
         shouldAbortBeforeAdmission: (@MainActor () -> Bool)? = nil
     ) async throws -> PiTurnResult {
+        try await sendTurn(
+            sessionId: sessionId,
+            contexts: context.map { [$0] } ?? [],
+            userSources: [],
+            text: text,
+            continueInterrupted: continueInterrupted,
+            presetId: presetId,
+            presetPrompt: presetPrompt,
+            model: model,
+            provider: provider,
+            thinkingLevel: thinkingLevel,
+            expectedAPIKey: expectedAPIKey,
+            shouldAbortBeforeAdmission: shouldAbortBeforeAdmission
+        )
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func sendTurn(
+        sessionId: Int,
+        contexts: [TurnBookContext],
+        userSources: [StudySourceReference] = [],
+        text: String?,
+        continueInterrupted: Bool = false,
+        presetId: StudyPromptPresetID,
+        presetPrompt: String,
+        model: ActiveModelSelection,
+        provider: AIProviderConfig,
+        thinkingLevel: AIThinkingLevel = .off,
+        expectedAPIKey: String?? = nil,
+        shouldAbortBeforeAdmission: (@MainActor () -> Bool)? = nil
+    ) async throws -> PiTurnResult {
         if let stoppingTurnTask {
             await stoppingTurnTask.value
         }
@@ -224,12 +255,12 @@ final class PiEngine: NSObject {
         activeTurnId = turnId
         activeEventTurnId = turnId
         activeSessionId = sessionId
-        activeBookKey = context?.bookKey
+        activeBookKeys = Set(contexts.map(\.bookKey))
         defer {
             if activeTurnId == turnId {
                 activeTurnId = nil
                 activeSessionId = nil
-                activeBookKey = nil
+                activeBookKeys = []
                 disarmAllServices()
             }
             if activeEventTurnId == turnId {
@@ -241,7 +272,7 @@ final class PiEngine: NSObject {
         try armServicesForTurn(
             capability: capability,
             sessionId: sessionId,
-            context: context,
+            contexts: contexts,
             baseURL: baseURL,
             apiKey: apiKey,
             provider: provider
@@ -250,7 +281,8 @@ final class PiEngine: NSObject {
             sessionId: sessionId,
             turnId: turnId,
             capabilityToken: capability.capabilityToken,
-            context: context,
+            contexts: contexts,
+            userSources: userSources,
             text: text,
             continueInterrupted: continueInterrupted,
             presetId: presetId,
@@ -334,8 +366,8 @@ final class PiEngine: NSObject {
     func invalidateActiveTurnForBookChange(bookKey: String? = nil) async {
         guard let sessionId = activeSessionId else { return }
         if let bookKey {
-            // A 0-book turn (`activeBookKey == nil`) or a turn for a different book must NOT be aborted.
-            guard activeBookKey == bookKey else { return }
+            // A 0-book turn (`activeBookKeys.isEmpty`) or a turn without this book must NOT be aborted.
+            guard activeBookKeys.contains(bookKey) else { return }
         }
         await stopActiveTurn(sessionId: sessionId)
     }
@@ -355,7 +387,7 @@ final class PiEngine: NSObject {
         activeTurnId = nil
         activeEventTurnId = nil
         activeSessionId = nil
-        activeBookKey = nil
+        activeBookKeys = []
         releaseAllTurnWaiters()
         isOpened = false
         disarmAllServices()
