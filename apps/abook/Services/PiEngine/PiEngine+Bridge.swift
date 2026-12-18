@@ -14,13 +14,17 @@ extension PiEngine {
     func armServicesForTurn(
         capability: TurnCapability,
         sessionId: Int,
-        context: TurnBookContext,
+        context: TurnBookContext?,
         baseURL: URL,
         apiKey: String?,
         provider: AIProviderConfig
     ) throws {
-        try bookToolService.arm(capability: capability, context: context)
-        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: context.bookKey)
+        if let context {
+            try bookToolService.arm(capability: capability, context: context)
+        } else {
+            bookToolService.disarm()
+        }
+        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: context?.bookKey ?? "")
         netProxy.arm(ArmedProviderTransport(
             capability: capability,
             baseURL: baseURL,
@@ -54,7 +58,7 @@ extension PiEngine {
         sessionId: Int,
         turnId: String,
         capabilityToken: String,
-        context: TurnBookContext,
+        context: TurnBookContext?,
         text: String?,
         continueInterrupted: Bool,
         presetId: StudyPromptPresetID,
@@ -68,15 +72,25 @@ extension PiEngine {
             "requestId": UUID().uuidString,
             "capabilityToken": capabilityToken,
             "continueInterrupted": continueInterrupted,
-            "bookKey": context.bookKey,
-            "importId": context.importId,
-            "spoilerGuardEnabled": context.spoilerGuardEnabled,
-            "maxAllowedUnit": context.maxAllowedUnit,
+            "spoilerGuardEnabled": context?.spoilerGuardEnabled ?? true,
+            "maxAllowedUnit": context?.maxAllowedUnit ?? 0,
             "presetId": presetId.rawValue,
             "presetPrompt": presetPrompt,
             "model": ["provider": model.providerId, "modelId": model.modelId],
             "thinkingLevel": thinkingLevel.rawValue,
         ]
+        if let context {
+            params["bookKey"] = context.bookKey
+            params["importId"] = context.importId
+            params["bookFormat"] = context.format.rawValue
+            params["committedUnitIndex"] = context.maxAllowedUnit
+            if let alias = context.attachmentAlias {
+                params["attachmentAlias"] = alias
+            }
+        } else {
+            params["bookKey"] = NSNull()
+            params["importId"] = NSNull()
+        }
         if let text {
             params["text"] = text
         }
@@ -126,7 +140,8 @@ extension PiEngine {
         let dict = openRaw as? [String: Any] ?? [:]
         let sessions = Self.parseSessions(dict["sessions"])
         let interruptedIds = dict["interruptedSessionIds"] as? [Int] ?? []
-        return PiOpenSnapshot(sessions: sessions, interruptedIds: interruptedIds)
+        let pendingPurgeIds = dict["pendingPurgeIds"] as? [Int] ?? []
+        return PiOpenSnapshot(sessions: sessions, interruptedIds: interruptedIds, pendingPurgeIds: pendingPurgeIds)
     }
 
     private func waitForWebViewReady(

@@ -368,10 +368,8 @@ extension LibraryViewModel {
             guard let current = try epubRepository.book(slug: epub.id), current.importId == epub.importId else {
                 throw EPUBError.destinationChanged
             }
-            guard await purgeStudyDataBeforeBookDelete(bookKey: bookKey, logId: epub.id) else {
-                showDeleteEPUBConfirm = nil
-                return
-            }
+            // Independent conversations survive book deletion; only stop any active AI turn targeting this book.
+            await sessionCleanup.invalidateActiveTurn(forBookKey: bookKey)
             try epubRepository.deleteBook(slug: epub.id, expectedImportId: epub.importId)
             epubProgressStore.removePosition(bookId: epub.id, expectedImportId: epub.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .epub, bookId: epub.id)
@@ -409,10 +407,8 @@ extension LibraryViewModel {
             guard let current = try pdfRepository.book(slug: pdf.id), current.importId == pdf.importId else {
                 throw PDFError.destinationChanged
             }
-            guard await purgeStudyDataBeforeBookDelete(bookKey: bookKey, logId: pdf.id) else {
-                showDeletePDFConfirm = nil
-                return
-            }
+            // Independent conversations survive book deletion; only stop any active AI turn targeting this book.
+            await sessionCleanup.invalidateActiveTurn(forBookKey: bookKey)
             try pdfRepository.deleteBook(slug: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.removePDFPosition(bookId: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .pdf, bookId: pdf.id)
@@ -429,23 +425,6 @@ extension LibraryViewModel {
                 message: String(localized: "library.delete.failed", defaultValue: "Không thể xóa sách")
             )
             await load()
-        }
-    }
-
-    private func purgeStudyDataBeforeBookDelete(bookKey: String, logId: String) async -> Bool {
-        do {
-            try await sessionCleanup.deleteAllStudyData(forBookKey: bookKey)
-            return true
-        } catch {
-            logger.error(
-                "Study cleanup failed for \(logId, privacy: .private): \(Self.safeErrorCode(error), privacy: .public)"
-            )
-            let msg = String(
-                localized: "library.delete.studyCleanupFailed",
-                defaultValue: "Không thể xóa lịch sử học tập AI của sách này. Sách chưa bị xóa, vui lòng thử lại."
-            )
-            toast.show(msg, type: .error)
-            return false
         }
     }
 

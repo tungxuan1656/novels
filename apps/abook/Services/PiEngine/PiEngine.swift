@@ -1,4 +1,4 @@
-// swiftlint:disable switch_case_alignment trailing_comma
+// swiftlint:disable switch_case_alignment
 import Foundation
 import os
 import WebKit
@@ -30,6 +30,13 @@ nonisolated enum PiEngineError: LocalizedError, Equatable {
 nonisolated struct PiOpenSnapshot: Equatable, Sendable {
     let sessions: [StudySessionSummary]
     let interruptedIds: [Int]
+    let pendingPurgeIds: [Int]
+
+    init(sessions: [StudySessionSummary], interruptedIds: [Int], pendingPurgeIds: [Int] = []) {
+        self.sessions = sessions
+        self.interruptedIds = interruptedIds
+        self.pendingPurgeIds = pendingPurgeIds
+    }
 }
 
 nonisolated struct PiTranscriptSnapshot: Equatable, Sendable {
@@ -37,6 +44,24 @@ nonisolated struct PiTranscriptSnapshot: Equatable, Sendable {
     let items: [StudyTranscriptItem]
     let quizzes: [StudyQuizPresentation]
     let interrupted: Bool
+    let hasMoreOlder: Bool
+    let oldestEntryId: Int?
+
+    init(
+        session: StudySessionSummary?,
+        items: [StudyTranscriptItem],
+        quizzes: [StudyQuizPresentation],
+        interrupted: Bool,
+        hasMoreOlder: Bool = false,
+        oldestEntryId: Int? = nil
+    ) {
+        self.session = session
+        self.items = items
+        self.quizzes = quizzes
+        self.interrupted = interrupted
+        self.hasMoreOlder = hasMoreOlder
+        self.oldestEntryId = oldestEntryId
+    }
 }
 
 nonisolated struct PiTurnResult: Equatable, Sendable {
@@ -160,49 +185,10 @@ final class PiEngine: NSObject {
         _ = try await sendCommand("providers.sync", params: ["providers": providers.map { $0.toEngineDictionary() }])
     }
 
-    func listSessions(bookKey: String? = nil) async throws -> [StudySessionSummary] {
-        var params: [String: Any] = [:]
-        if let bookKey {
-            params["bookKey"] = bookKey
-        }
-        let raw = try await sendCommand("session.list", params: params)
-        return Self.parseSessions(raw)
-    }
-
-    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
-        let raw = try await sendCommand("session.transcript", params: ["sessionId": sessionId])
-        let dict = raw as? [String: Any] ?? [:]
-        let session = (dict["session"] as? [String: Any]).flatMap(Self.parseSession)
-        let items = Self.parseTranscriptItems(dict["items"])
-        let interrupted = dict["interrupted"] as? Bool ?? false
-        let quizzes = session != nil ? studyToolService.quizzes(forSessionId: sessionId) : []
-        return PiTranscriptSnapshot(session: session, items: items, quizzes: quizzes, interrupted: interrupted)
-    }
-
-    func createSession(
-        context: TurnBookContext,
-        title: String,
-        presetId: StudyPromptPresetID,
-        model: ActiveModelSelection
-    ) async throws -> StudySessionSummary {
-        let raw = try await sendCommand("session.create", params: [
-            "bookKey": context.bookKey,
-            "importId": context.importId,
-            "title": title,
-            "spoilerGuardEnabled": context.spoilerGuardEnabled,
-            "presetId": presetId.rawValue,
-            "model": ["provider": model.providerId, "modelId": model.modelId],
-        ])
-        guard let dict = raw as? [String: Any], let parsed = Self.parseSession(dict) else {
-            throw PiEngineError.commandFailed("session.create", "Invalid session response")
-        }
-        return parsed
-    }
-
     // swiftlint:disable:next function_parameter_count
     func sendTurn(
         sessionId: Int,
-        context: TurnBookContext,
+        context: TurnBookContext?,
         text: String?,
         continueInterrupted: Bool = false,
         presetId: StudyPromptPresetID,
@@ -231,7 +217,7 @@ final class PiEngine: NSObject {
         activeTurnId = turnId
         activeEventTurnId = turnId
         activeSessionId = sessionId
-        activeBookKey = context.bookKey
+        activeBookKey = context?.bookKey
         defer {
             if activeTurnId == turnId {
                 activeTurnId = nil
@@ -340,8 +326,9 @@ final class PiEngine: NSObject {
 
     func invalidateActiveTurnForBookChange(bookKey: String? = nil) async {
         guard let sessionId = activeSessionId else { return }
-        if let bookKey, let activeBookKey, activeBookKey != bookKey {
-            return
+        if let bookKey {
+            // A 0-book turn (`activeBookKey == nil`) or a turn for a different book must NOT be aborted.
+            guard activeBookKey == bookKey else { return }
         }
         await stopActiveTurn(sessionId: sessionId)
     }
@@ -371,30 +358,4 @@ final class PiEngine: NSObject {
     }
 }
 
-// swiftlint:enable switch_case_alignment trailing_comma
-
-extension PiEngine {
-    func deleteSession(sessionId: Int) async throws {
-        try studyToolService.validateStoreForDeletion()
-        if activeSessionId == sessionId {
-            await stopActiveTurn(sessionId: sessionId)
-        }
-        _ = try await sendCommand("session.delete", params: ["sessionId": sessionId])
-        try studyToolService.deleteQuizzes(forSessionIds: [sessionId])
-        try await sqliteService.purgeReadOnlySnapshots()
-    }
-
-    func deleteSessionsForBook(bookKey: String) async throws -> Int {
-        try studyToolService.validateStoreForDeletion()
-        let existing = try await listSessions(bookKey: bookKey)
-        let ids = Set(existing.map(\.id))
-        if let activeSessionId, ids.contains(activeSessionId) {
-            await stopActiveTurn(sessionId: activeSessionId)
-        }
-        let raw = try await sendCommand("session.deleteForBook", params: ["bookKey": bookKey])
-        try studyToolService.deleteQuizzes(forSessionIds: ids)
-        try studyToolService.deleteQuizzes(forBookKey: bookKey)
-        try await sqliteService.purgeReadOnlySnapshots()
-        return (raw as? [String: Any])?["deletedCount"] as? Int ?? ids.count
-    }
-}
+// swiftlint:enable switch_case_alignment

@@ -7,12 +7,14 @@ import {
 	createRegistry,
 	DEFAULT_COMPACTION_POLICY,
 	defineDoc,
+	type EntryId,
 	type EntryRecord,
 	Harness,
 	type HarnessInspection,
 	type LiveState,
 	type SubmissionId,
 	type TaskId,
+	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { SqliteStorage, type SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
@@ -47,10 +49,35 @@ function normalizeThinkingLevel(raw?: string): ThinkingLevel {
 	return raw && VALID_THINKING_LEVELS.has(raw) ? (raw as ThinkingLevel) : "off";
 }
 
+export type BookAttachment = {
+	alias: string;
+	bookKey: string;
+	importId: string;
+	title: string;
+	spoilerGuardEnabled: boolean;
+};
+
+type RawStudySessionMeta = {
+	id: number;
+	bookKey?: string;
+	importId?: string;
+	attachments?: BookAttachment[];
+	nextAttachmentAliasIndex?: number;
+	title: string;
+	createdAt: number;
+	lastActiveAt?: number;
+	spoilerGuardEnabled?: boolean;
+	presetId: string;
+	model: { provider: string; modelId: string };
+	interruptedTurn?: { requestId: string; timestamp: number; reason: string } | null;
+};
+
 export type StudySessionMeta = {
 	id: number;
 	bookKey: string;
 	importId: string;
+	attachments: BookAttachment[];
+	nextAttachmentAliasIndex: number;
 	title: string;
 	createdAt: number;
 	lastActiveAt?: number;
@@ -59,6 +86,58 @@ export type StudySessionMeta = {
 	model: { provider: string; modelId: string };
 	interruptedTurn?: { requestId: string; timestamp: number; reason: string } | null;
 };
+
+function parseAliasNumber(alias: string): number {
+	const match = /^b(\d+)$/.exec(alias);
+	return match ? Number(match[1]) : 0;
+}
+
+export function normalizeSessionMeta(raw: RawStudySessionMeta): StudySessionMeta {
+	let attachments: BookAttachment[];
+	let nextAttachmentAliasIndex: number;
+
+	if (Array.isArray(raw.attachments)) {
+		attachments = raw.attachments.map((att) => ({
+			alias: att.alias,
+			bookKey: att.bookKey,
+			importId: att.importId,
+			title: att.title ?? "",
+			spoilerGuardEnabled: att.spoilerGuardEnabled ?? true,
+		}));
+		const highestAlias = attachments.reduce((max, att) => Math.max(max, parseAliasNumber(att.alias)), 0);
+		nextAttachmentAliasIndex = Math.max(raw.nextAttachmentAliasIndex ?? 0, highestAlias + 1, 1);
+	} else if (raw.bookKey && raw.bookKey.length > 0) {
+		attachments = [
+			{
+				alias: "b1",
+				bookKey: raw.bookKey,
+				importId: raw.importId ?? "",
+				title: "",
+				spoilerGuardEnabled: raw.spoilerGuardEnabled ?? true,
+			},
+		];
+		nextAttachmentAliasIndex = Math.max(raw.nextAttachmentAliasIndex ?? 0, 2);
+	} else {
+		attachments = [];
+		nextAttachmentAliasIndex = Math.max(raw.nextAttachmentAliasIndex ?? 0, 1);
+	}
+
+	const primary = attachments[0];
+	return {
+		id: raw.id,
+		bookKey: primary?.bookKey ?? "",
+		importId: primary?.importId ?? "",
+		attachments,
+		nextAttachmentAliasIndex,
+		title: raw.title,
+		createdAt: raw.createdAt,
+		...(raw.lastActiveAt !== undefined ? { lastActiveAt: raw.lastActiveAt } : {}),
+		spoilerGuardEnabled: primary?.spoilerGuardEnabled ?? raw.spoilerGuardEnabled ?? true,
+		presetId: raw.presetId,
+		model: { ...raw.model },
+		interruptedTurn: raw.interruptedTurn ?? null,
+	};
+}
 
 export type TranscriptItem =
 	| { kind: "user"; entryId: number; text: string }
@@ -70,7 +149,17 @@ export type TranscriptItem =
 			toolCalls: { id: string; name: string; arguments: string }[];
 			error?: string;
 	  }
-	| { kind: "tool"; entryId: number; toolCallId: string; toolName: string; output: string; isError: boolean }
+	| {
+			kind: "tool";
+			entryId: number;
+			toolCallId: string;
+			toolName: string;
+			output: string;
+			isError: boolean;
+			quizId?: string;
+			quizPresented?: boolean;
+			quizDuplicate?: boolean;
+	  }
 	| { kind: "compaction"; entryId: number; summary: string; reason: string };
 
 export type PendingPurgeRecord = {
@@ -78,7 +167,7 @@ export type PendingPurgeRecord = {
 	bookKey: string;
 };
 
-export const StudySessionsDoc = defineDoc<{ sessions: StudySessionMeta[]; pendingPurges?: PendingPurgeRecord[] }>({
+export const StudySessionsDoc = defineDoc<{ sessions: RawStudySessionMeta[]; pendingPurges?: PendingPurgeRecord[] }>({
 	kind: "abook.study_sessions",
 	version: 1,
 	scope: "conversation",
@@ -132,6 +221,7 @@ export class StudyEngineRuntime {
 	private db: SqliteDatabase | null = null;
 	private harness: Harness | null = null;
 	private codemodeSandbox: BoundedInlineCodemodeSandbox | null = null;
+	private quizOnlyTool: ToolRegistration | null = null;
 	private isReadOnly = true;
 	private recoveryVerified = false;
 	private writableRecoveryPromise: Promise<RecoverySummary> | null = null;
@@ -169,7 +259,11 @@ export class StudyEngineRuntime {
 	 * Opens the durable store strictly read-only without running migrations or creating files.
 	 * Projects any unfinished tasks or unsettled submissions as interrupted with zero DB writes.
 	 */
-	async openReadOnly(): Promise<{ sessions: StudySessionMeta[]; interruptedSessionIds: number[] }> {
+	async openReadOnly(): Promise<{
+		sessions: StudySessionMeta[];
+		interruptedSessionIds: number[];
+		pendingPurgeIds: number[];
+	}> {
 		await this.closeHarness();
 		this.activeTurn = null;
 		this.reservedTurnId = null;
@@ -179,20 +273,23 @@ export class StudyEngineRuntime {
 
 		const db = await this.openDatabase(this.generation, "readOnly");
 		if (!db) {
-			return { sessions: [], interruptedSessionIds: [] };
+			return { sessions: [], interruptedSessionIds: [], pendingPurgeIds: [] };
 		}
 		this.db = db;
 
 		const hasSchema = await this.hasDurableTables(db);
 		if (!hasSchema) {
-			return { sessions: [], interruptedSessionIds: [] };
+			return { sessions: [], interruptedSessionIds: [], pendingPurgeIds: [] };
 		}
 
 		this.interruptedSessionIds = await this.queryUnfinishedConversationsReadOnly(db);
-		const sessions = await this.readSessionsReadOnly(db);
+		const doc = await this.readSessionsDocReadOnly(db);
+		const sessions = doc.sessions.map(normalizeSessionMeta);
+		const pendingPurgeIds = [...new Set(doc.pendingPurges.map((p) => p.sessionId))];
 		return {
 			sessions: this.projectInterruptedState(sessions),
 			interruptedSessionIds: [...this.interruptedSessionIds],
+			pendingPurgeIds,
 		};
 	}
 
@@ -234,10 +331,11 @@ export class StudyEngineRuntime {
 		this.activeTurn = null;
 		await this.closeHarness();
 
-		const { db, harness, sandbox } = await this.openWritableHarnessInstance();
+		const { db, harness, sandbox, quizOnlyTool } = await this.openWritableHarnessInstance();
 		this.db = db;
 		this.harness = harness;
 		this.codemodeSandbox = sandbox;
+		this.quizOnlyTool = quizOnlyTool;
 		this.isReadOnly = false;
 		this.recoveryVerified = false;
 
@@ -344,74 +442,139 @@ export class StudyEngineRuntime {
 	private async listSessionsInternal(bookKey?: string): Promise<StudySessionMeta[]> {
 		const sessions = await this.readSessionsFromCurrentStore();
 		const projected = this.projectInterruptedState(sessions);
-		return bookKey ? projected.filter((s) => s.bookKey === bookKey) : projected;
+		return bookKey
+			? projected.filter((s) => s.attachments.some((att) => att.bookKey === bookKey))
+			: projected;
 	}
 
 	async listSessions(bookKey?: string): Promise<StudySessionMeta[]> {
 		return this.withReadBarrier(() => this.listSessionsInternal(bookKey));
 	}
 
-	async getTranscript(sessionId: number): Promise<{
+	async getTranscript(
+		sessionId: number,
+		options?: { limit?: number; beforeEntryId?: number },
+	): Promise<{
 		session: StudySessionMeta | null;
 		items: TranscriptItem[];
 		interrupted: boolean;
+		hasMoreOlder: boolean;
+		oldestEntryId: number | null;
 	}> {
 		return this.withReadBarrier(async () => {
 			const sessions = await this.listSessionsInternal();
 			const session = sessions.find((s) => s.id === sessionId) ?? null;
 			if (!session) {
-				return { session: null, items: [], interrupted: false };
+				return { session: null, items: [], interrupted: false, hasMoreOlder: false, oldestEntryId: null };
+			}
+
+			const limit = Math.min(500, Math.max(1, Math.floor(options?.limit ?? 200)));
+			const beforeEntryId = options?.beforeEntryId;
+			const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
+
+			if (beforeEntryId !== undefined && beforeEntryId <= 1) {
+				return { session, items: [], interrupted, hasMoreOlder: false, oldestEntryId: null };
 			}
 
 			if (this.isReadOnly) {
 				if (!this.db) {
-					return { session, items: [], interrupted: false };
+					return { session, items: [], interrupted: false, hasMoreOlder: false, oldestEntryId: null };
 				}
-				const rows = await this.db.all<{ record: string }>(
-					"SELECT record FROM entries WHERE conversation_id = ? ORDER BY id ASC",
+				const rows =
+					beforeEntryId !== undefined
+						? await this.db.all<{ id: number; record: string }>(
+								"SELECT id, record FROM entries WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
+								sessionId,
+								beforeEntryId,
+								limit + 1,
+							)
+						: await this.db.all<{ id: number; record: string }>(
+								"SELECT id, record FROM entries WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
+								sessionId,
+								limit + 1,
+							);
+				const hasMoreOlder = rows.length > limit;
+				const pageRows = rows.slice(0, limit).reverse();
+				const entries = pageRows.map((row) => JSON.parse(row.record) as EntryRecord);
+				const oldestEntryId = pageRows[0]?.id !== undefined ? Number(pageRows[0].id) : null;
+				const extraQuizIds = await this.resolveLegacyQuizIdsAcrossPageReadOnly(
+					this.db,
 					sessionId,
+					entries,
+					oldestEntryId,
 				);
-				const entries = rows.map((row) => JSON.parse(row.record) as EntryRecord);
-				const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
-				return { session, items: transcriptOf(entries), interrupted };
+				return {
+					session,
+					items: transcriptOf(entries, extraQuizIds),
+					interrupted,
+					hasMoreOlder,
+					oldestEntryId,
+				};
 			}
 
 			const harness = this.requireHarness();
 			const conversation = await harness.conversation(sessionId as ConversationId, BG_CONTEXT);
 			if (!conversation) {
-				return { session, items: [], interrupted: this.interruptedSessionIds.has(sessionId) };
+				return { session, items: [], interrupted, hasMoreOlder: false, oldestEntryId: null };
 			}
-			const entries: EntryRecord[] = [];
-			let cursor: Parameters<Conversation["entries"]>[2] = undefined;
-			for (;;) {
-				const page = await conversation.entries({}, 200, cursor, BG_CONTEXT);
-				entries.push(...page.items);
-				if (!page.next) break;
-				cursor = page.next;
-			}
-			const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
-			return { session, items: transcriptOf(entries), interrupted };
+			const query =
+				beforeEntryId !== undefined
+					? { maxEntryId: (beforeEntryId - 1) as EntryId, order: "descending" as const }
+					: { order: "descending" as const };
+			const page = await conversation.entries(query, limit + 1, undefined, BG_CONTEXT);
+			const hasMoreOlder = page.items.length > limit;
+			const entries = page.items.slice(0, limit).reverse();
+			const oldestEntryId = entries[0]?.id !== undefined ? Number(entries[0].id) : null;
+			const extraQuizIds = await this.resolveLegacyQuizIdsAcrossPageWritable(conversation, entries, oldestEntryId);
+			return {
+				session,
+				items: transcriptOf(entries, extraQuizIds),
+				interrupted,
+				hasMoreOlder,
+				oldestEntryId,
+			};
 		});
 	}
 
 	async createSession(params: {
-		bookKey: string;
-		importId: string;
+		bookKey?: string | null;
+		importId?: string | null;
+		bookTitle?: string;
 		title: string;
-		spoilerGuardEnabled: boolean;
+		spoilerGuardEnabled?: boolean;
 		presetId: string;
 		model: { provider: string; modelId: string };
 	}): Promise<StudySessionMeta> {
 		if (this.isDeleting) {
 			throw new Error("Cannot create a study session while study history deletion is in progress");
 		}
+		const trimmedBookKey = (params.bookKey ?? "").trim();
+		const trimmedImportId = (params.importId ?? "").trim();
+		if (trimmedBookKey.length > 0 && trimmedImportId.length === 0) {
+			throw new Error("Cannot attach a book without an importId");
+		}
+		const spoilerGuard = params.spoilerGuardEnabled ?? true;
+		const attachments: BookAttachment[] =
+			trimmedBookKey.length > 0
+				? [
+						{
+							alias: "b1",
+							bookKey: trimmedBookKey,
+							importId: trimmedImportId,
+							title: params.bookTitle ?? "",
+							spoilerGuardEnabled: spoilerGuard,
+						},
+					]
+				: [];
+		const nextAttachmentAliasIndex = attachments.length > 0 ? 2 : 1;
+
 		this.activeHarnessOps += 1;
 		try {
 			await this.ensureWritableAndRecovered();
 			const harness = this.requireHarness();
 			const root = await harness.root(BG_CONTEXT);
 			if (this.onBeforeCreateCommit) {
-				await this.onBeforeCreateCommit(params.bookKey);
+				await this.onBeforeCreateCommit(trimmedBookKey);
 			}
 			return await root.commit(async (tx) => {
 				const doc = await tx.doc(StudySessionsDoc, root.id);
@@ -419,24 +582,98 @@ export class StudyEngineRuntime {
 				(await tx.doc(AgentDoc, conversation.id)).model = { ...params.model };
 				const created: StudySessionMeta = {
 					id: conversation.id,
-					bookKey: params.bookKey,
-					importId: params.importId,
+					bookKey: trimmedBookKey,
+					importId: trimmedImportId,
+					attachments,
+					nextAttachmentAliasIndex,
 					title: params.title,
 					createdAt: Date.now(),
-					spoilerGuardEnabled: params.spoilerGuardEnabled,
+					spoilerGuardEnabled: spoilerGuard,
 					presetId: params.presetId,
 					model: { ...params.model },
 					interruptedTurn: null,
 				};
 				doc.sessions.push(created);
-				return created;
+				return normalizeSessionMeta(created);
 			}, BG_CONTEXT);
 		} finally {
 			this.activeHarnessOps -= 1;
 		}
 	}
 
-	async deleteSession(sessionId: number): Promise<void> {
+	async updateAttachment(params: {
+		sessionId: number;
+		expectedAlias: string | null;
+		expectedNextAliasIndex: number;
+		attachment: { bookKey: string; importId: string; title: string; spoilerGuardEnabled: boolean } | null;
+	}): Promise<StudySessionMeta> {
+		if (this.isDeleting) {
+			throw new Error("Cannot update conversation attachments while study history deletion is in progress");
+		}
+		if (this.reservedTurnId !== null || this.activeTurn !== null) {
+			throw new Error("Cannot update conversation attachments while a turn is active");
+		}
+		if (params.attachment) {
+			if (!params.attachment.bookKey.trim() || !params.attachment.importId.trim()) {
+				throw new Error("Attachment requires non-empty bookKey and importId");
+			}
+		}
+		this.activeHarnessOps += 1;
+		try {
+			await this.ensureWritableAndRecovered();
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			const updated = await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const idx = doc.sessions.findIndex((s) => s.id === params.sessionId);
+				if (idx < 0) {
+					throw new Error(`Study session not found: ${params.sessionId}`);
+				}
+				const current = normalizeSessionMeta(doc.sessions[idx]);
+				const currentAlias = current.attachments[0]?.alias ?? null;
+				if (
+					currentAlias !== params.expectedAlias ||
+					current.nextAttachmentAliasIndex !== params.expectedNextAliasIndex
+				) {
+					throw new Error("Attachment state changed concurrently; reload and retry");
+				}
+
+				if (params.attachment === null) {
+					current.attachments = [];
+					current.bookKey = "";
+					current.importId = "";
+					current.interruptedTurn = null;
+				} else {
+					const newAlias = `b${current.nextAttachmentAliasIndex}`;
+					current.nextAttachmentAliasIndex += 1;
+					current.attachments = [
+						{
+							alias: newAlias,
+							bookKey: params.attachment.bookKey,
+							importId: params.attachment.importId,
+							title: params.attachment.title,
+							spoilerGuardEnabled: params.attachment.spoilerGuardEnabled,
+						},
+					];
+					current.bookKey = params.attachment.bookKey;
+					current.importId = params.attachment.importId;
+					current.spoilerGuardEnabled = params.attachment.spoilerGuardEnabled;
+					current.interruptedTurn = null;
+				}
+				doc.sessions[idx] = current;
+				return normalizeSessionMeta(current);
+			}, BG_CONTEXT);
+			this.interruptedSessionIds.delete(params.sessionId);
+			return updated;
+		} finally {
+			this.activeHarnessOps -= 1;
+		}
+	}
+
+	async deleteSession(
+		sessionId: number,
+		options?: { deferClearPending?: boolean },
+	): Promise<{ purgedSessionIds: number[] }> {
 		if (this.isDeleting) {
 			throw new Error("Another study history deletion is already in progress");
 		}
@@ -451,29 +688,78 @@ export class StudyEngineRuntime {
 			}
 			const harness = this.requireHarness();
 			const root = await harness.root(BG_CONTEXT);
-			let shouldPurge = false;
+			const targetIds = new Set<number>();
 			await root.commit(async (tx) => {
 				const doc = await tx.doc(StudySessionsDoc, root.id);
-				const existing = doc.sessions.find((s) => s.id === sessionId);
 				const pending = doc.pendingPurges ?? [];
+				for (const entry of pending) {
+					targetIds.add(entry.sessionId);
+				}
+				const existing = doc.sessions.find((s) => s.id === sessionId);
 				const alreadyPending = pending.some((p) => p.sessionId === sessionId);
 				if (existing) {
 					doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
+					const normalized = normalizeSessionMeta(existing);
 					if (!alreadyPending) {
-						pending.push({ sessionId: existing.id, bookKey: existing.bookKey });
+						pending.push({ sessionId: normalized.id, bookKey: normalized.bookKey });
 					}
 					doc.pendingPurges = pending;
-					shouldPurge = true;
+					targetIds.add(sessionId);
 				} else if (alreadyPending) {
-					shouldPurge = true;
+					targetIds.add(sessionId);
 				}
 			}, BG_CONTEXT);
-			this.interruptedSessionIds.delete(sessionId);
-			if (!shouldPurge) {
-				return;
+			const purgedSessionIds = [...targetIds];
+			for (const id of purgedSessionIds) {
+				this.interruptedSessionIds.delete(id);
 			}
-			await this.purgeDurableConversations([sessionId]);
-			await this.clearPendingPurges([sessionId]);
+			if (purgedSessionIds.length === 0) {
+				return { purgedSessionIds: [] };
+			}
+			await this.purgeDurableConversations(purgedSessionIds);
+			if (!options?.deferClearPending) {
+				await this.clearPendingPurges(purgedSessionIds);
+			}
+			return { purgedSessionIds };
+		} finally {
+			this.isDeleting = false;
+		}
+	}
+
+	async confirmPurged(sessionIds: number[]): Promise<void> {
+		if (sessionIds.length === 0) return;
+		if (this.isDeleting) {
+			throw new Error("Another study history deletion is already in progress");
+		}
+		await this.ensureWritableAndRecovered();
+		await this.clearPendingPurges(sessionIds);
+	}
+
+	async flushPendingPurges(options?: { deferClearPending?: boolean }): Promise<{ purgedSessionIds: number[] }> {
+		if (this.isDeleting) {
+			throw new Error("Another study history deletion is already in progress");
+		}
+		if (this.reservedTurnId !== null || this.activeTurn !== null || this.activeHarnessOps > 0) {
+			throw new Error("Cannot flush pending purges while another study operation is active");
+		}
+		this.isDeleting = true;
+		try {
+			await this.ensureWritableAndRecovered();
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			const snap = await harness.snapshot(StudySessionsDoc, root.id, BG_CONTEXT);
+			const pendingIds = [...new Set((snap?.pendingPurges ?? []).map((p) => p.sessionId))];
+			if (pendingIds.length === 0) {
+				return { purgedSessionIds: [] };
+			}
+			for (const id of pendingIds) {
+				this.interruptedSessionIds.delete(id);
+			}
+			await this.purgeDurableConversations(pendingIds);
+			if (!options?.deferClearPending) {
+				await this.clearPendingPurges(pendingIds);
+			}
+			return { purgedSessionIds: pendingIds };
 		} finally {
 			this.isDeleting = false;
 		}
@@ -503,14 +789,18 @@ export class StudyEngineRuntime {
 						targetIds.add(entry.sessionId);
 					}
 				}
-				const matching = doc.sessions.filter((s) => s.bookKey === bookKey);
+				const matching = doc.sessions.filter((s) =>
+					normalizeSessionMeta(s).attachments.some((att) => att.bookKey === bookKey),
+				);
 				for (const session of matching) {
 					targetIds.add(session.id);
 					if (!pending.some((p) => p.sessionId === session.id)) {
-						pending.push({ sessionId: session.id, bookKey: session.bookKey });
+						pending.push({ sessionId: session.id, bookKey });
 					}
 				}
-				doc.sessions = doc.sessions.filter((s) => s.bookKey !== bookKey);
+				doc.sessions = doc.sessions.filter(
+					(s) => !normalizeSessionMeta(s).attachments.some((att) => att.bookKey === bookKey),
+				);
 				doc.pendingPurges = pending;
 			}, BG_CONTEXT);
 			const deletedIds = [...targetIds];
@@ -544,8 +834,11 @@ export class StudyEngineRuntime {
 		capabilityToken: string;
 		text?: string;
 		continueInterrupted?: boolean;
-		bookKey: string;
-		importId: string;
+		bookKey?: string | null;
+		importId?: string | null;
+		attachmentAlias?: string | null;
+		bookFormat?: "epub" | "pdf" | null;
+		committedUnitIndex?: number | null;
 		spoilerGuardEnabled: boolean;
 		maxAllowedUnit: number;
 		presetId: string;
@@ -578,8 +871,24 @@ export class StudyEngineRuntime {
 			if (!session) {
 				throw new Error(`Study session not found: ${params.sessionId}`);
 			}
-			if (session.bookKey !== params.bookKey || session.importId !== params.importId) {
-				throw new Error("Session is read-only because the book revision changed");
+
+			const primaryAttachment = session.attachments[0] ?? null;
+			const paramBookKey = (params.bookKey ?? "").trim();
+			const paramImportId = (params.importId ?? "").trim();
+			const paramAlias = (params.attachmentAlias ?? "").trim();
+			const hasBook = primaryAttachment !== null;
+
+			if (!primaryAttachment) {
+				if (paramBookKey.length > 0 || paramImportId.length > 0 || paramAlias.length > 0) {
+					throw new Error("Session has no attached book; cannot send with book context");
+				}
+			} else {
+				if (paramBookKey !== primaryAttachment.bookKey || paramImportId !== primaryAttachment.importId) {
+					throw new Error("Session is read-only because the book revision changed");
+				}
+				if (paramAlias.length > 0 && paramAlias !== primaryAttachment.alias) {
+					throw new Error("Session attachment alias mismatch; reload and retry");
+				}
 			}
 
 			const conversation = await harness.conversation(params.sessionId as ConversationId, BG_CONTEXT);
@@ -588,12 +897,25 @@ export class StudyEngineRuntime {
 			}
 
 			await conversation.configure(
-				{ model: { ...params.model }, thinkingLevel: normalizeThinkingLevel(params.thinkingLevel) },
+				{
+					model: { ...params.model },
+					thinkingLevel: normalizeThinkingLevel(params.thinkingLevel),
+					tools: hasBook ? null : this.quizOnlyTool ? [this.quizOnlyTool] : [],
+				},
 				BG_CONTEXT,
 			);
 			if (this.cancelledTurnIds.has(params.turnId)) {
 				return this.emitAbortedResult(params.sessionId, params.turnId);
 			}
+
+			const inferredFormat: "epub" | "pdf" | null = hasBook
+				? params.bookFormat ??
+					(primaryAttachment.bookKey.startsWith("epub:")
+						? "epub"
+						: primaryAttachment.bookKey.startsWith("pdf:")
+							? "pdf"
+							: null)
+				: null;
 
 			// Arm transport & native tools strictly for this turn's capability.
 			this.activeTurn = {
@@ -604,8 +926,10 @@ export class StudyEngineRuntime {
 					capabilityToken: params.capabilityToken,
 				},
 				sessionId: params.sessionId,
-				bookKey: params.bookKey,
-				importId: params.importId,
+				bookKey: hasBook ? primaryAttachment.bookKey : null,
+				importId: hasBook ? primaryAttachment.importId : null,
+				bookFormat: inferredFormat,
+				committedUnitIndex: hasBook ? (params.committedUnitIndex ?? params.maxAllowedUnit) : null,
 				spoilerGuardEnabled: params.spoilerGuardEnabled,
 				maxAllowedUnit: params.maxAllowedUnit,
 				presetPrompt: params.presetPrompt,
@@ -655,13 +979,18 @@ export class StudyEngineRuntime {
 			// Clear prior interrupted marker ONLY after the replacement turn is durably admitted.
 			await root.commit(async (tx) => {
 				const doc = await tx.doc(StudySessionsDoc, root.id);
-				const target = doc.sessions.find((s) => s.id === params.sessionId);
-				if (target) {
+				const idx = doc.sessions.findIndex((s) => s.id === params.sessionId);
+				if (idx >= 0) {
+					const target = normalizeSessionMeta(doc.sessions[idx]);
 					target.lastActiveAt = Date.now();
 					target.spoilerGuardEnabled = params.spoilerGuardEnabled;
+					if (target.attachments.length > 0) {
+						target.attachments[0].spoilerGuardEnabled = params.spoilerGuardEnabled;
+					}
 					target.presetId = params.presetId;
 					target.model = { ...params.model };
 					target.interruptedTurn = null;
+					doc.sessions[idx] = target;
 				}
 			}, BG_CONTEXT);
 			this.interruptedSessionIds.delete(params.sessionId);
@@ -862,6 +1191,7 @@ export class StudyEngineRuntime {
 		this.db = reopened.db;
 		this.harness = reopened.harness;
 		this.codemodeSandbox = reopened.sandbox;
+		this.quizOnlyTool = reopened.quizOnlyTool;
 		this.isReadOnly = false;
 		this.recoveryVerified = true;
 	}
@@ -870,6 +1200,7 @@ export class StudyEngineRuntime {
 		db: SqliteDatabase;
 		harness: Harness;
 		sandbox: BoundedInlineCodemodeSandbox;
+		quizOnlyTool: ToolRegistration;
 	}> {
 		const db = await this.openDatabase(this.generation, "readWrite");
 		if (!db) {
@@ -878,9 +1209,12 @@ export class StudyEngineRuntime {
 		const storage = await SqliteStorage.open(db);
 		const registry = createRegistry();
 		const maxBookToolCalls = this.codemodeOptions?.maxNestedCalls ?? 24;
-		const studyExtension = createStudyExtension(() => this.activeTurn, maxBookToolCalls);
+		const { extension: studyExtension, studyPresentQuizTool } = createStudyExtension(
+			() => this.activeTurn,
+			maxBookToolCalls,
+		);
 		const sandbox = new BoundedInlineCodemodeSandbox({
-			isArmed: () => this.activeTurn !== null,
+			isArmed: () => this.activeTurn !== null && Boolean(this.activeTurn.bookKey),
 			loadWasm: this.codemodeOptions?.loadWasm ?? (() => loadBundledQuickJSWasm(this.codemodeOptions?.wasmUrl)),
 			interruptBudget: this.codemodeOptions?.interruptBudget,
 			memoryLimitBytes: this.codemodeOptions?.memoryLimitBytes,
@@ -888,7 +1222,7 @@ export class StudyEngineRuntime {
 			maxNestedCalls: maxBookToolCalls,
 			tryAdmitNestedCall: () => {
 				const turn = this.activeTurn;
-				if (!turn) return false;
+				if (!turn || !turn.bookKey) return false;
 				const used = turn.bookToolCalls ?? 0;
 				if (used >= maxBookToolCalls) return false;
 				turn.bookToolCalls = used + 1;
@@ -921,7 +1255,7 @@ export class StudyEngineRuntime {
 			},
 			BG_CONTEXT,
 		);
-		return { db, harness, sandbox };
+		return { db, harness, sandbox, quizOnlyTool: studyPresentQuizTool };
 	}
 
 	private async hasDurableTables(db: SqliteDatabase): Promise<boolean> {
@@ -944,21 +1278,23 @@ export class StudyEngineRuntime {
 		return ids;
 	}
 
-	private async readSessionsReadOnly(db: SqliteDatabase): Promise<StudySessionMeta[]> {
+	private async readSessionsDocReadOnly(
+		db: SqliteDatabase,
+	): Promise<{ sessions: RawStudySessionMeta[]; pendingPurges: PendingPurgeRecord[] }> {
 		const docRow = await db.get<{ id: number }>(
 			`SELECT id FROM documents
 			 WHERE kind IN ('"abook.study_sessions"', 'abook.study_sessions')
 			   AND scope_kind = 'conversation' AND retired_at IS NULL
 			 ORDER BY created_at DESC LIMIT 1`,
 		);
-		if (!docRow) return [];
+		if (!docRow) return { sessions: [], pendingPurges: [] };
 		const base = await db.get<{ seq: number; version: number; content: string }>(
 			`SELECT seq, version, content FROM document_revisions
 			 WHERE document_id = ? AND kind = 'base' ORDER BY seq DESC LIMIT 1`,
 			docRow.id,
 		);
-		if (!base) return [];
-		let value = JSON.parse(base.content) as { sessions?: StudySessionMeta[] };
+		if (!base) return { sessions: [], pendingPurges: [] };
+		let value = JSON.parse(base.content) as { sessions?: RawStudySessionMeta[]; pendingPurges?: PendingPurgeRecord[] };
 		const deltas = await db.all<{ content: string }>(
 			`SELECT content FROM document_revisions
 			 WHERE document_id = ? AND seq > ? ORDER BY seq ASC`,
@@ -968,7 +1304,15 @@ export class StudyEngineRuntime {
 		for (const delta of deltas) {
 			value = apply(value, JSON.parse(delta.content) as readonly Op[]);
 		}
-		return (value.sessions ?? []).map((s) => ({ ...s, model: { ...s.model } }));
+		return {
+			sessions: value.sessions ?? [],
+			pendingPurges: value.pendingPurges ?? [],
+		};
+	}
+
+	private async readSessionsReadOnly(db: SqliteDatabase): Promise<StudySessionMeta[]> {
+		const doc = await this.readSessionsDocReadOnly(db);
+		return doc.sessions.map(normalizeSessionMeta);
 	}
 
 	private async readSessionsFromCurrentStore(): Promise<StudySessionMeta[]> {
@@ -980,7 +1324,40 @@ export class StudyEngineRuntime {
 		const harness = this.requireHarness();
 		const root = await harness.root(BG_CONTEXT);
 		const snap = await harness.snapshot(StudySessionsDoc, root.id, BG_CONTEXT);
-		return snap ? snap.sessions.map((s) => ({ ...s, model: { ...s.model } })) : [];
+		return snap ? snap.sessions.map(normalizeSessionMeta) : [];
+	}
+
+	private async resolveLegacyQuizIdsAcrossPageReadOnly(
+		db: SqliteDatabase,
+		sessionId: number,
+		entries: readonly EntryRecord[],
+		oldestEntryId: number | null,
+	): Promise<Map<string, string>> {
+		const unresolvedCallIds = findUnresolvedLegacyQuizCallIds(entries);
+		if (unresolvedCallIds.size === 0 || oldestEntryId === null) return new Map();
+		const rows = await db.all<{ record: string }>(
+			"SELECT record FROM entries WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT 100",
+			sessionId,
+			oldestEntryId,
+		);
+		const olderEntries = rows.map((r) => JSON.parse(r.record) as EntryRecord);
+		return extractQuizIdsFromAssistantEntries(olderEntries, unresolvedCallIds);
+	}
+
+	private async resolveLegacyQuizIdsAcrossPageWritable(
+		conversation: Conversation,
+		entries: readonly EntryRecord[],
+		oldestEntryId: number | null,
+	): Promise<Map<string, string>> {
+		const unresolvedCallIds = findUnresolvedLegacyQuizCallIds(entries);
+		if (unresolvedCallIds.size === 0 || oldestEntryId === null || oldestEntryId <= 1) return new Map();
+		const older = await conversation.entries(
+			{ maxEntryId: (oldestEntryId - 1) as EntryId, order: "descending" },
+			100,
+			undefined,
+			BG_CONTEXT,
+		);
+		return extractQuizIdsFromAssistantEntries(older.items, unresolvedCallIds);
 	}
 
 	private projectInterruptedState(sessions: StudySessionMeta[]): StudySessionMeta[] {
@@ -1064,14 +1441,81 @@ function extractThinking(content: unknown): string {
 		.join("");
 }
 
-export function transcriptOf(entries: readonly EntryRecord[]): TranscriptItem[] {
+type RawEntryShape = {
+	id: number;
+	kind: string;
+	model?: Record<string, unknown>[];
+	data?: Record<string, unknown>;
+};
+
+function parseQuizToolOutput(output: string): { quizId?: string; presented?: boolean; duplicate?: boolean } {
+	try {
+		const parsed = JSON.parse(output) as Record<string, unknown>;
+		const rawId = typeof parsed.quizId === "string" ? parsed.quizId.trim() : "";
+		return {
+			quizId: rawId.length > 0 ? rawId : undefined,
+			presented: parsed.presented === true,
+			duplicate: parsed.duplicate === true,
+		};
+	} catch {
+		return {};
+	}
+}
+
+function extractQuizIdFromToolCallArgs(rawArgs: unknown): string | undefined {
+	try {
+		const parsed =
+			typeof rawArgs === "string" ? (JSON.parse(rawArgs) as Record<string, unknown>) : (rawArgs as Record<string, unknown>);
+		const rawId = typeof parsed?.quizId === "string" ? parsed.quizId.trim() : "";
+		return rawId.length > 0 ? rawId : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function extractQuizIdsFromAssistantEntries(
+	entries: readonly EntryRecord[],
+	wantedCallIds?: ReadonlySet<string>,
+): Map<string, string> {
+	const map = new Map<string, string>();
+	for (const entry of entries as unknown as RawEntryShape[]) {
+		if (entry.kind !== "pi.assistant") continue;
+		const blocks = (entry.model?.[0]?.content as ContentBlock[] | undefined) ?? [];
+		for (const block of blocks) {
+			if (block.type !== "toolCall" || block.name !== "study_present_quiz" || !block.id) continue;
+			if (wantedCallIds && !wantedCallIds.has(block.id)) continue;
+			const quizId = extractQuizIdFromToolCallArgs(block.arguments);
+			if (quizId) {
+				map.set(block.id, quizId);
+			}
+		}
+	}
+	return map;
+}
+
+function findUnresolvedLegacyQuizCallIds(entries: readonly EntryRecord[]): Set<string> {
+	const localMap = extractQuizIdsFromAssistantEntries(entries);
+	const unresolved = new Set<string>();
+	for (const entry of entries as unknown as RawEntryShape[]) {
+		if (entry.kind !== "pi.tool-result") continue;
+		const message = entry.model?.[0];
+		if (!message || String(message.toolName ?? "") !== "study_present_quiz" || Boolean(message.isError)) continue;
+		const callId = String(message.toolCallId ?? "");
+		const out = parseQuizToolOutput(extractText(message.content));
+		if (out.presented && !out.quizId && callId && !localMap.has(callId)) {
+			unresolved.add(callId);
+		}
+	}
+	return unresolved;
+}
+
+export function transcriptOf(
+	entries: readonly EntryRecord[],
+	extraQuizIds?: ReadonlyMap<string, string>,
+): TranscriptItem[] {
 	const items: TranscriptItem[] = [];
-	for (const entry of entries as unknown as {
-		id: number;
-		kind: string;
-		model?: Record<string, unknown>[];
-		data?: Record<string, unknown>;
-	}[]) {
+	const localQuizIds = extractQuizIdsFromAssistantEntries(entries);
+	for (const entry of entries as unknown as RawEntryShape[]) {
 		const message = entry.model?.[0];
 		const data = entry.data ?? {};
 		if (!message) continue;
@@ -1108,16 +1552,40 @@ export function transcriptOf(entries: readonly EntryRecord[]): TranscriptItem[] 
 				});
 				break;
 			}
-			case "pi.tool-result":
-				items.push({
-					kind: "tool",
-					entryId: entry.id,
-					toolCallId: String(message.toolCallId ?? ""),
-					toolName: String(message.toolName ?? ""),
-					output: extractText(message.content),
-					isError: Boolean(message.isError),
-				});
+			case "pi.tool-result": {
+				const toolCallId = String(message.toolCallId ?? "");
+				const toolName = String(message.toolName ?? "");
+				const output = extractText(message.content);
+				const isError = Boolean(message.isError);
+				if (toolName === "study_present_quiz") {
+					const parsedOut = parseQuizToolOutput(output);
+					const resolvedQuizId =
+						!isError && parsedOut.presented
+							? (parsedOut.quizId ?? localQuizIds.get(toolCallId) ?? extraQuizIds?.get(toolCallId))
+							: undefined;
+					items.push({
+						kind: "tool",
+						entryId: entry.id,
+						toolCallId,
+						toolName,
+						output,
+						isError,
+						...(resolvedQuizId ? { quizId: resolvedQuizId } : {}),
+						...(parsedOut.presented !== undefined ? { quizPresented: parsedOut.presented } : {}),
+						...(parsedOut.duplicate !== undefined ? { quizDuplicate: parsedOut.duplicate } : {}),
+					});
+				} else {
+					items.push({
+						kind: "tool",
+						entryId: entry.id,
+						toolCallId,
+						toolName,
+						output,
+						isError,
+					});
+				}
 				break;
+			}
 		}
 	}
 	return items;

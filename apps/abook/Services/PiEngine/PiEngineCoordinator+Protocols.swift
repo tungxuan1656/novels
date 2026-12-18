@@ -1,0 +1,102 @@
+import Foundation
+
+extension Notification.Name {
+    static let abookStudySessionsDidChange = Notification.Name("com.tungxuan.abook.studySessionsDidChange")
+}
+
+nonisolated enum StudyCoordinatorError: LocalizedError, Equatable {
+    case missingEngineBundle
+    case bookMutationInProgress
+    case anotherTurnActive
+
+    var errorDescription: String? {
+        // swiftlint:disable switch_case_alignment
+        switch self {
+            case .missingEngineBundle:
+                return String(
+                    localized: "ai.error.missingEngine",
+                    defaultValue: "Không tìm thấy gói AI pi-mobile trong ứng dụng."
+                )
+            case .bookMutationInProgress:
+                return String(
+                    localized: "ai.error.bookBusy",
+                    defaultValue: "Sách đang được cập nhật hoặc xóa, vui lòng đợi hoàn tất."
+                )
+            case .anotherTurnActive:
+                return String(
+                    localized: "ai.error.anotherTurnActive",
+                    defaultValue: "Đang có một phiên AI khác chạy. Vui lòng đợi hoặc dừng phiên đó trước."
+                )
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+}
+
+/// Clean boundary for `LibraryViewModel` book mutation reservations and active-turn invalidation.
+@MainActor
+protocol StudySessionCleanup: AnyObject {
+    func reserveBookMutation(bookKey: String) -> Bool
+    func releaseBookMutation(bookKey: String)
+    func invalidateActiveTurn(forBookKey bookKey: String) async
+}
+
+/// Clean boundary for `AIStudyViewModel` and `ConversationsListViewModel` to drive the shared embedded `PiEngine`.
+@MainActor
+protocol StudyEngineControlling: AnyObject {
+    var isTurnActive: Bool { get }
+    func registerEventHandler(ownerId: UUID, handler: @escaping (PiEngineStreamEvent) -> Void)
+    func unregisterEventHandler(ownerId: UUID)
+    func registerTerminationHandler(ownerId: UUID, handler: @escaping (PiOpenSnapshot?) -> Void)
+    func unregisterTerminationHandler(ownerId: UUID)
+    func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot
+    func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async
+    func listSessions(bookKey: String?) async throws -> [StudySessionSummary]
+    func transcript(sessionId: Int, limit: Int?, beforeEntryId: Int?) async throws -> PiTranscriptSnapshot
+    func createSession(
+        context: TurnBookContext?,
+        bookTitle: String,
+        title: String,
+        presetId: StudyPromptPresetID,
+        model: ActiveModelSelection
+    ) async throws -> StudySessionSummary
+    // swiftlint:disable:next function_parameter_count
+    func updateAttachment(
+        sessionId: Int,
+        expectedAlias: String?,
+        expectedNextAliasIndex: Int,
+        oldBookKey: String?,
+        newContext: TurnBookContext?,
+        newBookTitle: String
+    ) async throws -> StudySessionSummary
+    func deleteSession(sessionId: Int) async throws
+    // swiftlint:disable:next function_parameter_count
+    func sendTurn(
+        ownerId: UUID,
+        sessionId: Int,
+        context: TurnBookContext?,
+        text: String?,
+        continueInterrupted: Bool,
+        presetId: StudyPromptPresetID,
+        presetPrompt: String,
+        model: ActiveModelSelection,
+        provider: AIProviderConfig,
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel
+    ) async throws -> PiTurnResult
+    func stopTurn(ownerId: UUID, sessionId: Int?) async
+}
+
+extension StudyEngineControlling {
+    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
+        try await transcript(sessionId: sessionId, limit: nil, beforeEntryId: nil)
+    }
+
+    func createSession(
+        context: TurnBookContext?,
+        title: String,
+        presetId: StudyPromptPresetID,
+        model: ActiveModelSelection
+    ) async throws -> StudySessionSummary {
+        try await createSession(context: context, bookTitle: "", title: title, presetId: presetId, model: model)
+    }
+}

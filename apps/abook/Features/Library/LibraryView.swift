@@ -114,7 +114,7 @@ struct LibraryView: View {
                     Text(
                         String(
                             localized: "library.delete.message",
-                            defaultValue: "Bạn có chắc muốn xóa “\(epub.title)” không?"
+                            defaultValue: "Bạn có chắc muốn xóa “\(epub.title)” không? Các cuộc hội thoại AI trước đó vẫn được giữ lại."
                         )
                     )
                 }
@@ -144,7 +144,7 @@ struct LibraryView: View {
                     Text(
                         String(
                             localized: "library.delete.message",
-                            defaultValue: "Bạn có chắc muốn xóa “\(pdf.title)” không?"
+                            defaultValue: "Bạn có chắc muốn xóa “\(pdf.title)” không? Các cuộc hội thoại AI trước đó vẫn được giữ lại."
                         )
                     )
                 }

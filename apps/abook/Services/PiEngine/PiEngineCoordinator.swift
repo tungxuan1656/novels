@@ -1,78 +1,5 @@
 import Foundation
 
-nonisolated enum StudyCoordinatorError: LocalizedError, Equatable {
-    case missingEngineBundle
-    case bookMutationInProgress
-    case anotherTurnActive
-
-    var errorDescription: String? {
-        // swiftlint:disable switch_case_alignment
-        switch self {
-            case .missingEngineBundle:
-                return String(
-                    localized: "ai.error.missingEngine",
-                    defaultValue: "Không tìm thấy gói AI pi-mobile trong ứng dụng."
-                )
-            case .bookMutationInProgress:
-                return String(
-                    localized: "ai.error.bookBusy",
-                    defaultValue: "Sách đang được cập nhật hoặc xóa, vui lòng đợi hoàn tất."
-                )
-            case .anotherTurnActive:
-                return String(
-                    localized: "ai.error.anotherTurnActive",
-                    defaultValue: "Đang có một phiên AI khác chạy. Vui lòng đợi hoặc dừng phiên đó trước."
-                )
-        }
-        // swiftlint:enable switch_case_alignment
-    }
-}
-
-/// Clean boundary for `LibraryViewModel` book-delete session cleanup and per-book mutation reservations.
-@MainActor
-protocol StudySessionCleanup: AnyObject {
-    func reserveBookMutation(bookKey: String) -> Bool
-    func releaseBookMutation(bookKey: String)
-    func deleteAllStudyData(forBookKey bookKey: String) async throws
-    func invalidateActiveTurn(forBookKey bookKey: String) async
-}
-
-/// Clean boundary for `AIStudyViewModel` to drive the shared embedded `PiEngine` with owner-scoped turns & events.
-@MainActor
-protocol StudyEngineControlling: AnyObject {
-    var isTurnActive: Bool { get }
-    func registerEventHandler(ownerId: UUID, handler: @escaping (PiEngineStreamEvent) -> Void)
-    func unregisterEventHandler(ownerId: UUID)
-    func registerTerminationHandler(ownerId: UUID, handler: @escaping (PiOpenSnapshot?) -> Void)
-    func unregisterTerminationHandler(ownerId: UUID)
-    func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot
-    func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async
-    func listSessions(bookKey: String) async throws -> [StudySessionSummary]
-    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot
-    func createSession(
-        context: TurnBookContext,
-        title: String,
-        presetId: StudyPromptPresetID,
-        model: ActiveModelSelection
-    ) async throws -> StudySessionSummary
-    func deleteSession(sessionId: Int) async throws
-    // swiftlint:disable:next function_parameter_count
-    func sendTurn(
-        ownerId: UUID,
-        sessionId: Int,
-        context: TurnBookContext,
-        text: String?,
-        continueInterrupted: Bool,
-        presetId: StudyPromptPresetID,
-        presetPrompt: String,
-        model: ActiveModelSelection,
-        provider: AIProviderConfig,
-        providers: [AIProviderConfig],
-        thinkingLevel: AIThinkingLevel
-    ) async throws -> PiTurnResult
-    func stopTurn(ownerId: UUID, sessionId: Int?) async
-}
-
 /// App-owned lazy singleton coordinating the single embedded `PiEngine` across multiwindow scenes.
 ///
 /// Guarantees:
@@ -100,6 +27,9 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     private var cancelledAttemptIds: Set<UUID> = []
     private var mutatingBookKeys: Set<String> = []
     private var inFlightSessionCreations: [String: Int] = [:]
+    private var inFlightZeroBookCreations = 0
+    private var isUpdatingAttachment = false
+    private var inFlightAttachmentBookKeys: [String: Int] = [:]
     private var isDeletingStudyData = false
     private var pendingProvidersToSync: [AIProviderConfig]?
     private var eventHandlers: [UUID: (PiEngineStreamEvent) -> Void] = [:]
@@ -157,7 +87,9 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 
     func reserveBookMutation(bookKey: String) -> Bool {
-        guard inFlightSessionCreations[bookKey, default: 0] == 0 else { return false }
+        guard inFlightSessionCreations[bookKey, default: 0] == 0,
+              inFlightAttachmentBookKeys[bookKey, default: 0] == 0
+        else { return false }
         return mutatingBookKeys.insert(bookKey).inserted
     }
 
@@ -190,46 +122,120 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         try? await engine.syncProviders(providers)
     }
 
-    func listSessions(bookKey: String) async throws -> [StudySessionSummary] {
+    func listSessions(bookKey: String? = nil) async throws -> [StudySessionSummary] {
         let activeEngine = try resolveOrCreateEngine()
         return try await activeEngine.listSessions(bookKey: bookKey)
     }
 
-    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
+    func transcript(
+        sessionId: Int,
+        limit: Int? = nil,
+        beforeEntryId: Int? = nil
+    ) async throws -> PiTranscriptSnapshot {
         let activeEngine = try resolveOrCreateEngine()
-        return try await activeEngine.transcript(sessionId: sessionId)
+        return try await activeEngine.transcript(sessionId: sessionId, limit: limit, beforeEntryId: beforeEntryId)
     }
 
     func createSession(
-        context: TurnBookContext,
+        context: TurnBookContext?,
+        bookTitle: String = "",
         title: String,
         presetId: StudyPromptPresetID,
         model: ActiveModelSelection
     ) async throws -> StudySessionSummary {
-        guard !isDeletingStudyData, !mutatingBookKeys.contains(context.bookKey) else {
+        guard !isDeletingStudyData, !isUpdatingAttachment else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
-        try verifyLiveBookRevision(for: context)
-        inFlightSessionCreations[context.bookKey, default: 0] += 1
+        if let context {
+            guard !mutatingBookKeys.contains(context.bookKey) else {
+                throw StudyCoordinatorError.bookMutationInProgress
+            }
+            try verifyLiveBookRevision(for: context)
+            inFlightSessionCreations[context.bookKey, default: 0] += 1
+        } else {
+            inFlightZeroBookCreations += 1
+        }
         defer {
-            let remaining = inFlightSessionCreations[context.bookKey, default: 1] - 1
-            if remaining <= 0 {
-                inFlightSessionCreations.removeValue(forKey: context.bookKey)
+            if let context {
+                let remaining = inFlightSessionCreations[context.bookKey, default: 1] - 1
+                if remaining <= 0 {
+                    inFlightSessionCreations.removeValue(forKey: context.bookKey)
+                } else {
+                    inFlightSessionCreations[context.bookKey] = remaining
+                }
             } else {
-                inFlightSessionCreations[context.bookKey] = remaining
+                inFlightZeroBookCreations = max(0, inFlightZeroBookCreations - 1)
             }
         }
         let activeEngine = try resolveOrCreateEngine()
-        return try await activeEngine.createSession(
+        let created = try await activeEngine.createSession(
             context: context,
+            bookTitle: bookTitle,
             title: title,
             presetId: presetId,
             model: model
         )
+        postSessionsDidChange(sessionId: created.id)
+        return created
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func updateAttachment(
+        sessionId: Int,
+        expectedAlias: String?,
+        expectedNextAliasIndex: Int,
+        oldBookKey: String?,
+        newContext: TurnBookContext?,
+        newBookTitle: String
+    ) async throws -> StudySessionSummary {
+        guard !isDeletingStudyData, !isUpdatingAttachment else {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+        guard activeTurnOwnerId == nil else {
+            throw StudyCoordinatorError.anotherTurnActive
+        }
+        let fencedKeys = Set([oldBookKey, newContext?.bookKey].compactMap { $0 }.filter { !$0.isEmpty })
+        for key in fencedKeys where mutatingBookKeys.contains(key) {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+        if let newContext {
+            try verifyLiveBookRevision(for: newContext)
+        }
+
+        isUpdatingAttachment = true
+        for key in fencedKeys {
+            inFlightAttachmentBookKeys[key, default: 0] += 1
+        }
+        defer {
+            isUpdatingAttachment = false
+            for key in fencedKeys {
+                let remaining = inFlightAttachmentBookKeys[key, default: 1] - 1
+                if remaining <= 0 {
+                    inFlightAttachmentBookKeys.removeValue(forKey: key)
+                } else {
+                    inFlightAttachmentBookKeys[key] = remaining
+                }
+            }
+        }
+
+        let activeEngine = try resolveOrCreateEngine()
+        let updated = try await activeEngine.updateAttachment(
+            sessionId: sessionId,
+            expectedAlias: expectedAlias,
+            expectedNextAliasIndex: expectedNextAliasIndex,
+            context: newContext,
+            bookTitle: newBookTitle
+        )
+        postSessionsDidChange(sessionId: updated.id)
+        return updated
     }
 
     func deleteSession(sessionId: Int) async throws {
-        guard !isDeletingStudyData, inFlightSessionCreations.isEmpty else {
+        guard !isDeletingStudyData,
+              !isUpdatingAttachment,
+              inFlightSessionCreations.isEmpty,
+              inFlightZeroBookCreations == 0
+        else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
         if isTurnActive, activeTurnSessionId != sessionId {
@@ -245,76 +251,22 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         }
         let activeEngine = try resolveOrCreateEngine()
         try await activeEngine.deleteSession(sessionId: sessionId)
+        postSessionsDidChange(sessionId: sessionId)
     }
 
-    // swiftlint:disable:next function_parameter_count
-    func sendTurn(
-        ownerId: UUID,
-        sessionId: Int,
-        context: TurnBookContext,
-        text: String?,
-        continueInterrupted: Bool,
-        presetId: StudyPromptPresetID,
-        presetPrompt: String,
-        model: ActiveModelSelection,
-        provider: AIProviderConfig,
-        providers: [AIProviderConfig],
-        thinkingLevel: AIThinkingLevel = .off
-    ) async throws -> PiTurnResult {
-        guard !isDeletingStudyData, !mutatingBookKeys.contains(context.bookKey) else {
-            throw StudyCoordinatorError.bookMutationInProgress
+    func flushPendingPurgesIfIdle() async throws {
+        guard !isDeletingStudyData,
+              !isUpdatingAttachment,
+              !isTurnActive,
+              inFlightSessionCreations.isEmpty,
+              inFlightZeroBookCreations == 0
+        else {
+            return
         }
-        guard activeTurnOwnerId == nil else {
-            throw StudyCoordinatorError.anotherTurnActive
-        }
-
+        isDeletingStudyData = true
+        defer { isDeletingStudyData = false }
         let activeEngine = try resolveOrCreateEngine()
-        let attemptId = UUID()
-        activeTurnOwnerId = ownerId
-        activeTurnBookKey = context.bookKey
-        activeTurnSessionId = sessionId
-        activeAttemptId = attemptId
-        defer { finishTurnAttempt(attemptId: attemptId, ownerId: ownerId) }
-
-        var providersForTurn = pendingProvidersToSync ?? providers
-        var keepPendingForAfterTurn = false
-        if let existingIdx = providersForTurn.firstIndex(where: { $0.id == provider.id }) {
-            if providersForTurn[existingIdx] != provider {
-                keepPendingForAfterTurn = pendingProvidersToSync != nil
-            }
-            providersForTurn[existingIdx] = provider
-        } else {
-            providersForTurn.append(provider)
-        }
-        if !keepPendingForAfterTurn {
-            pendingProvidersToSync = nil
-        }
-        try await activeEngine.syncProviders(providersForTurn)
-
-        if cancelledAttemptIds.contains(attemptId) {
-            return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
-        }
-        guard !mutatingBookKeys.contains(context.bookKey), activeTurnOwnerId == ownerId else {
-            throw StudyCoordinatorError.bookMutationInProgress
-        }
-
-        return try await activeEngine.sendTurn(
-            sessionId: sessionId,
-            context: context,
-            text: text,
-            continueInterrupted: continueInterrupted,
-            presetId: presetId,
-            presetPrompt: presetPrompt,
-            model: model,
-            provider: provider,
-            thinkingLevel: thinkingLevel,
-            shouldAbortBeforeAdmission: { [weak self] in
-                guard let self else { return true }
-                return self.cancelledAttemptIds.contains(attemptId)
-                    || self.mutatingBookKeys.contains(context.bookKey)
-                    || self.activeTurnOwnerId != ownerId
-            }
-        )
+        _ = try await activeEngine.flushPendingPurges()
     }
 
     func stopTurn(ownerId: UUID, sessionId: Int?) async {
@@ -335,42 +287,12 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         await engine?.invalidateActiveTurnForBookChange(bookKey: bookKey)
     }
 
-    func deleteAllStudyData(forBookKey bookKey: String) async throws {
-        guard !isDeletingStudyData, inFlightSessionCreations.isEmpty else {
-            throw StudyCoordinatorError.bookMutationInProgress
-        }
-        // Durable SQLite purge closes the shared harness, so refuse deletion while an unrelated book's turn is active.
-        if isTurnActive, activeTurnBookKey != bookKey {
-            throw StudyCoordinatorError.anotherTurnActive
-        }
-        isDeletingStudyData = true
-        defer { isDeletingStudyData = false }
-
-        await invalidateActiveTurn(forBookKey: bookKey)
-
-        // Skip booting WKWebView only when sessions directory is absent or provably empty.
-        if engine == nil, try !hasPersistedStudyArtifacts() {
-            return
-        }
-
-        let activeEngine = try resolveOrCreateEngine()
-        let providers = SettingsStore.shared.allProviders()
-        _ = try await activeEngine.startIfNeeded(
-            providers: providers,
-            syncProvidersIfAlreadyOpen: !isTurnActive
+    private func postSessionsDidChange(sessionId: Int) {
+        notificationCenter.post(
+            name: .abookStudySessionsDidChange,
+            object: self,
+            userInfo: ["sessionId": sessionId]
         )
-        _ = try await activeEngine.deleteSessionsForBook(bookKey: bookKey)
-    }
-
-    private func hasPersistedStudyArtifacts() throws -> Bool {
-        do {
-            let entries = try FileManager.default.contentsOfDirectory(atPath: sessionsDirectory.path)
-            return !entries.isEmpty
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return false
-        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
-            return false
-        }
     }
 
     private func resolveOrCreateEngine() throws -> PiEngine {
@@ -406,7 +328,98 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 }
 
+extension PiEngineCoordinator {
+    // swiftlint:disable:next function_parameter_count
+    func sendTurn(
+        ownerId: UUID,
+        sessionId: Int,
+        context: TurnBookContext?,
+        text: String?,
+        continueInterrupted: Bool,
+        presetId: StudyPromptPresetID,
+        presetPrompt: String,
+        model: ActiveModelSelection,
+        provider: AIProviderConfig,
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel = .off
+    ) async throws -> PiTurnResult {
+        guard !isDeletingStudyData, !isUpdatingAttachment else {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+        if let context {
+            guard !mutatingBookKeys.contains(context.bookKey) else {
+                throw StudyCoordinatorError.bookMutationInProgress
+            }
+            try verifyLiveBookRevision(for: context)
+        }
+        guard activeTurnOwnerId == nil else {
+            throw StudyCoordinatorError.anotherTurnActive
+        }
+
+        let activeEngine = try resolveOrCreateEngine()
+        let attemptId = UUID()
+        activeTurnOwnerId = ownerId
+        activeTurnBookKey = context?.bookKey
+        activeTurnSessionId = sessionId
+        activeAttemptId = attemptId
+        defer { finishTurnAttempt(attemptId: attemptId, ownerId: ownerId) }
+
+        try await activeEngine.syncProviders(resolveProvidersForTurn(provider: provider, providers: providers))
+
+        if cancelledAttemptIds.contains(attemptId) {
+            return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
+        }
+        if let context, mutatingBookKeys.contains(context.bookKey) {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+        guard activeTurnOwnerId == ownerId else {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+
+        let result = try await activeEngine.sendTurn(
+            sessionId: sessionId,
+            context: context,
+            text: text,
+            continueInterrupted: continueInterrupted,
+            presetId: presetId,
+            presetPrompt: presetPrompt,
+            model: model,
+            provider: provider,
+            thinkingLevel: thinkingLevel,
+            shouldAbortBeforeAdmission: { [weak self] in
+                guard let self else { return true }
+                let bookMutating = context.map { self.mutatingBookKeys.contains($0.bookKey) } ?? false
+                return self.cancelledAttemptIds.contains(attemptId)
+                    || bookMutating
+                    || self.activeTurnOwnerId != ownerId
+            }
+        )
+        postSessionsDidChange(sessionId: sessionId)
+        return result
+    }
+}
+
 private extension PiEngineCoordinator {
+    func resolveProvidersForTurn(
+        provider: AIProviderConfig,
+        providers: [AIProviderConfig]
+    ) -> [AIProviderConfig] {
+        var providersForTurn = pendingProvidersToSync ?? providers
+        var keepPendingForAfterTurn = false
+        if let existingIdx = providersForTurn.firstIndex(where: { $0.id == provider.id }) {
+            if providersForTurn[existingIdx] != provider {
+                keepPendingForAfterTurn = pendingProvidersToSync != nil
+            }
+            providersForTurn[existingIdx] = provider
+        } else {
+            providersForTurn.append(provider)
+        }
+        if !keepPendingForAfterTurn {
+            pendingProvidersToSync = nil
+        }
+        return providersForTurn
+    }
+
     func finishTurnAttempt(attemptId: UUID, ownerId: UUID) {
         cancelledAttemptIds.remove(attemptId)
         guard activeAttemptId == attemptId, activeTurnOwnerId == ownerId else { return }

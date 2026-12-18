@@ -308,12 +308,13 @@ extension PiEngineCoreServicesTests {
         XCTAssertEqual(first["duplicate"] as? Bool, false)
         XCTAssertEqual(service1.quizzes(forSessionId: 42).count, 1)
 
-        // Reload fresh StudyToolService from disk -> replay is idempotent
+        // Reload fresh StudyToolService from disk -> replay is idempotent even if bookKey differs (sessionId-owned)
         let service2 = StudyToolService(sessionsDirectory: sessionsDir)
-        service2.arm(capability: capability, sessionId: 42, bookKey: "pdf:sample")
+        service2.arm(capability: capability, sessionId: 42, bookKey: "")
         let replay = try service2.handle(method: "study_present_quiz", params: params)
         XCTAssertEqual(replay["presented"] as? Bool, true)
         XCTAssertEqual(replay["duplicate"] as? Bool, true)
+        XCTAssertEqual(replay["quizId"] as? String, "quiz-ch1")
 
         // Conflicting reuse of same quizId with modified question MUST be rejected
         var tamperedQuestion = question
@@ -324,24 +325,19 @@ extension PiEngineCoreServicesTests {
         XCTAssertEqual(conflict["presented"] as? Bool, false)
         XCTAssertEqual(conflict["error"] as? String, "conflicting_quiz_id")
 
-        // Cleanup by bookKey preserves in-memory state if atomic disk write fails, then succeeds on retry.
+        // Cleanup by sessionId preserves in-memory state if atomic disk write fails, then succeeds on retry.
         let storeURL = sessionsDir.appendingPathComponent("presented_quizzes.json")
         let backupData = try Data(contentsOf: storeURL)
         try FileManager.default.removeItem(at: storeURL)
         try FileManager.default.createDirectory(at: storeURL, withIntermediateDirectories: true)
-        XCTAssertThrowsError(try service2.deleteQuizzes(forBookKey: "pdf:sample"))
-        XCTAssertEqual(
-            service2.quizzes(forSessionId: 42).count,
-            1,
-            "Failed quiz deletion MUST NOT discard in-memory records before disk write succeeds"
-        )
+        XCTAssertThrowsError(try service2.deleteQuizzes(forSessionIds: [42]))
+        XCTAssertEqual(service2.quizzes(forSessionId: 42).count, 1)
         try FileManager.default.removeItem(at: storeURL)
         try backupData.write(to: storeURL)
 
-        try service2.deleteQuizzes(forBookKey: "pdf:sample")
+        try service2.deleteQuizzes(forSessionIds: [42])
         XCTAssertTrue(service2.quizzes(forSessionId: 42).isEmpty)
-        let reloadedAfterDelete = StudyToolService(sessionsDirectory: sessionsDir)
-        XCTAssertTrue(reloadedAfterDelete.quizzes(forSessionId: 42).isEmpty)
+        XCTAssertTrue(StudyToolService(sessionsDirectory: sessionsDir).quizzes(forSessionId: 42).isEmpty)
     }
 
     private func seedNotesDB(at dbURL: URL, bodies: [String]) async throws -> SQLiteService {
