@@ -4,7 +4,7 @@ import Foundation
 import XCTest
 
 @MainActor
-final class Phase4aCoreFixesTests: XCTestCase {
+final class AIStudyAndSettingsTests: XCTestCase {
     private var suiteName: String!
     private var defaults: UserDefaults!
     private var center: NotificationCenter!
@@ -253,7 +253,7 @@ final class Phase4aCoreFixesTests: XCTestCase {
     }
 }
 
-extension Phase4aCoreFixesTests {
+extension AIStudyAndSettingsTests {
     func testSettingsOriginBindingFailsClosedOnKeyFaultsRejectedURLAndKeylessProbe() async {
         let faultStore = FaultingAPIKeyStore()
         faultStore.seed("sk-origin-A", forProvider: "openai")
