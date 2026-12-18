@@ -1,7 +1,8 @@
 import { emit, forwardConsole, installCommandBridge, onCommand } from "./bridge.ts";
 import type { CustomProvider } from "./providers.ts";
-import { StudyEngineRuntime, type ThinkingLevel } from "./sessions.ts";
+import { type AttachmentMutationAction, StudyEngineRuntime, type ThinkingLevel } from "./sessions.ts";
 import { NativeSqliteDatabase } from "./storage.ts";
+import type { StudySourceReference, TurnBookScope } from "./tools.ts";
 
 /**
  * Browser entrypoint for ABook's static `pi-mobile` bundle (`dist/engine.js`).
@@ -65,6 +66,16 @@ onCommand(
 );
 
 onCommand(
+	"session.updateAttachments",
+	(params: {
+		sessionId: number;
+		expectedAliases: string[];
+		expectedNextAliasIndex: number;
+		action: AttachmentMutationAction;
+	}) => requireRuntime().updateAttachments(params),
+);
+
+onCommand(
 	"session.updateAttachment",
 	(params: {
 		sessionId: number;
@@ -99,13 +110,15 @@ onCommand(
 		capabilityToken: string;
 		text?: string;
 		continueInterrupted?: boolean;
+		books?: TurnBookScope[];
+		userSources?: StudySourceReference[];
 		bookKey?: string | null;
 		importId?: string | null;
 		attachmentAlias?: string | null;
 		bookFormat?: "epub" | "pdf" | null;
 		committedUnitIndex?: number | null;
-		spoilerGuardEnabled: boolean;
-		maxAllowedUnit: number;
+		spoilerGuardEnabled?: boolean;
+		maxAllowedUnit?: number;
 		presetId: string;
 		presetPrompt: string;
 		model: { provider: string; modelId: string };

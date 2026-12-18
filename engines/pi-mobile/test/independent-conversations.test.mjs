@@ -535,6 +535,135 @@ test("transcript pagination returns identical ascending order on read-only & wri
 	}
 });
 
+test("multi-book updateAttachments CAS (cap 5, duplicates, monotonic aliases, per-book guard) and abook.user sources parity", async () => {
+	const dbPath = join(workDir, "multibook_cas.sqlite");
+	const rt = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_g, m) => openSqliteWithMode(dbPath, m),
+		providers: providerConfig,
+		customFetch: async () => sseText("Multi-book answer"),
+	});
+	try {
+		await rt.openReadOnly();
+		let s = await rt.createSession({
+			title: "Multi-book",
+			presetId: "qa_tutor",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		for (let i = 1; i <= 5; i += 1) {
+			s = await rt.updateAttachments({
+				sessionId: s.id,
+				expectedAliases: s.attachments.map((a) => a.alias),
+				expectedNextAliasIndex: s.nextAttachmentAliasIndex,
+				action: { type: "attach", bookKey: `pdf:b${i}`, importId: `imp-${i}`, title: `Book ${i}`, spoilerGuardEnabled: true },
+			});
+		}
+		assert.deepEqual(s.attachments.map((a) => a.alias), ["b1", "b2", "b3", "b4", "b5"]);
+
+		// 6th attach rejected (cap = 5)
+		await assert.rejects(
+			() => rt.updateAttachments({
+				sessionId: s.id,
+				expectedAliases: s.attachments.map((a) => a.alias),
+				expectedNextAliasIndex: s.nextAttachmentAliasIndex,
+				action: { type: "attach", bookKey: "pdf:b6", importId: "imp-6", title: "Book 6", spoilerGuardEnabled: true },
+			}),
+			/max 5/,
+		);
+
+		// Detach b2 then reject duplicate b1 and verify re-attach of b2 gets never-reused alias b6
+		s = await rt.updateAttachments({
+			sessionId: s.id,
+			expectedAliases: s.attachments.map((a) => a.alias),
+			expectedNextAliasIndex: s.nextAttachmentAliasIndex,
+			action: { type: "detach", alias: "b2" },
+		});
+		await assert.rejects(
+			() => rt.updateAttachments({
+				sessionId: s.id,
+				expectedAliases: s.attachments.map((a) => a.alias),
+				expectedNextAliasIndex: s.nextAttachmentAliasIndex,
+				action: { type: "attach", bookKey: "pdf:b1", importId: "imp-1", title: "Dup", spoilerGuardEnabled: true },
+			}),
+			/already attached/,
+		);
+		s = await rt.updateAttachments({
+			sessionId: s.id,
+			expectedAliases: s.attachments.map((a) => a.alias),
+			expectedNextAliasIndex: s.nextAttachmentAliasIndex,
+			action: { type: "attach", bookKey: "pdf:b2", importId: "imp-2v2", title: "Book 2 v2", spoilerGuardEnabled: true },
+		});
+		assert.equal(s.attachments.find((a) => a.bookKey === "pdf:b2")?.alias, "b6");
+
+		// Per-book setSpoilerGuard CAS rejects stale expectedSpoilerGuardEnabled and succeeds on matching expectation
+		await assert.rejects(
+			() => rt.updateAttachments({
+				sessionId: s.id,
+				expectedAliases: s.attachments.map((a) => a.alias),
+				expectedNextAliasIndex: s.nextAttachmentAliasIndex,
+				action: { type: "setSpoilerGuard", alias: "b6", expectedSpoilerGuardEnabled: false, spoilerGuardEnabled: false },
+			}),
+			/Spoiler Guard state changed concurrently/,
+		);
+		s = await rt.updateAttachments({
+			sessionId: s.id,
+			expectedAliases: s.attachments.map((a) => a.alias),
+			expectedNextAliasIndex: s.nextAttachmentAliasIndex,
+			action: { type: "setSpoilerGuard", alias: "b6", expectedSpoilerGuardEnabled: true, spoilerGuardEnabled: false },
+		});
+		assert.equal(s.attachments.find((a) => a.alias === "b1")?.spoilerGuardEnabled, true);
+		assert.equal(s.attachments.find((a) => a.alias === "b6")?.spoilerGuardEnabled, false);
+
+		// Send multi-book turn with vetted abook.user passage source; verify identical projection on RW and RO reads
+		const books = s.attachments.map((a) => ({
+			alias: a.alias,
+			bookKey: a.bookKey,
+			importId: a.importId,
+			format: "pdf",
+			title: a.title,
+			spoilerGuardEnabled: a.spoilerGuardEnabled,
+			maxAllowedUnit: 0,
+			committedUnitIndex: 0,
+		}));
+		const sendRes = await rt.sendTurn({
+			sessionId: s.id,
+			turnId: "t-mb-1",
+			requestId: "r-mb-1",
+			capabilityToken: "c-mb-1",
+			text: "> [Trang 1] Quote\n\nExplain",
+			books,
+			userSources: [{ bookKey: "pdf:b1", importId: "imp-1", unitIndex: 0, bookTitle: "Book 1", format: "pdf" }],
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(sendRes.status, "done");
+
+		const rwSnap = await rt.getTranscript(s.id, { limit: 50 });
+		const userRowRW = rwSnap.items.find((it) => it.kind === "user");
+		assert.equal(userRowRW?.sources?.length, 1);
+		assert.equal(userRowRW?.sources?.[0].bookKey, "pdf:b1");
+		assert.equal(userRowRW?.sources?.[0].unitIndex, 0);
+
+		await rt.closeHarness();
+		const rtRO = new StudyEngineRuntime({
+			generation: 2,
+			openDatabase: async (_g, m) => openSqliteWithMode(dbPath, m),
+			providers: providerConfig,
+		});
+		try {
+			await rtRO.openReadOnly();
+			const roSnap = await rtRO.getTranscript(s.id, { limit: 50 });
+			const userRowRO = roSnap.items.find((it) => it.kind === "user");
+			assert.deepEqual(userRowRO?.sources, userRowRW?.sources);
+		} finally {
+			await rtRO.closeHarness();
+		}
+	} finally {
+		await rt.closeHarness();
+	}
+});
+
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 });

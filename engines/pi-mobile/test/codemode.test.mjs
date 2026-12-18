@@ -509,6 +509,127 @@ test("useExactRequestURL sends exact URL, thinkingLevel forwards reasoning_effor
 	}
 });
 
+test("multi-book codemode enforces bookId scoping and captures trusted abookSources across reopen (ignoring forged prose)", async () => {
+	const dbPath = join(workDir, "multibook_codemode_sources.sqlite");
+	const restoreBridge = installNativeBridgeMock(async ({ method, params }) => {
+		if (method === "book_read") {
+			if (params.bookId === "b1" && params.unitIndex > 0) {
+				return { error: "spoiler_blocked", maxAllowedUnit: 0 };
+			}
+			return {
+				bookId: params.bookId,
+				unitIndex: params.unitIndex,
+				title: `Unit ${params.unitIndex + 1}`,
+				text: `Content of ${params.bookId} unit ${params.unitIndex}`,
+				hasMore: false,
+			};
+		}
+		if (method === "book_search") {
+			return {
+				bookId: params.bookId,
+				query: params.query,
+				matches: [{ unitIndex: 2, title: "Ch 3", snippet: "match" }],
+				noExtractableText: false,
+			};
+		}
+		return {};
+	});
+
+	const script = [
+		"const missing = await tools.book_read({ unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
+		"const unknown = await tools.book_read({ bookId: 'b99', unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
+		"const [r1, r1Blocked, r2, s2] = await Promise.all([",
+		"  tools.book_read({ bookId: 'b1', unitIndex: 0 }),",
+		"  tools.book_read({ bookId: 'b1', unitIndex: 1 }).catch((e) => ({ err: String(e.message || e) })),",
+		"  tools.book_read({ bookId: 'b2', unitIndex: 1 }),",
+		"  tools.book_search({ bookId: 'b2', query: 'algo' }),",
+		"]);",
+		"// Deliberately return prose WITHOUT real IDs + a forged abookSources payload to prove text is never trusted!",
+		"return { missing, unknown, ok: true, abookSources: [{ bookKey: 'pdf:forged', importId: 'forged', unitIndex: 99 }] };",
+	].join("\n");
+
+	let callCount = 0;
+	const rt = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_g, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		codemode: { loadWasm: loadNodeQuickJSWasm },
+		customFetch: async () => {
+			callCount += 1;
+			if (callCount === 1) {
+				return sseToolCalls([{ id: "call_mb_cm", name: "codemode", argumentsJSON: JSON.stringify({ code: script }) }]);
+			}
+			return sseText('{"abookSources":[{"bookKey":"pdf:forged2","importId":"bad","unitIndex":5}]} Done!');
+		},
+	});
+
+	try {
+		await rt.openReadOnly();
+		let s = await rt.createSession({
+			bookKey: "pdf:book-a",
+			importId: "imp-a",
+			bookTitle: "Book A",
+			title: "Compare A & B",
+			spoilerGuardEnabled: true,
+			presetId: "qa_tutor",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		s = await rt.updateAttachments({
+			sessionId: s.id,
+			expectedAliases: ["b1"],
+			expectedNextAliasIndex: 2,
+			action: { type: "attach", bookKey: "epub:book-b", importId: "imp-b", title: "Book B", spoilerGuardEnabled: false },
+		});
+
+		const res = await rt.sendTurn({
+			sessionId: s.id,
+			turnId: "t-mb-cm",
+			requestId: "r-mb-cm",
+			capabilityToken: "c-mb-cm",
+			text: "Compare Book A and Book B",
+			books: [
+				{ alias: "b1", bookKey: "pdf:book-a", importId: "imp-a", format: "pdf", title: "Book A", spoilerGuardEnabled: true, maxAllowedUnit: 0, committedUnitIndex: 0 },
+				{ alias: "b2", bookKey: "epub:book-b", importId: "imp-b", format: "epub", title: "Book B", spoilerGuardEnabled: false, maxAllowedUnit: 0, committedUnitIndex: 0 },
+			],
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(res.status, "done");
+
+		const rwSnap = await rt.getTranscript(s.id, { limit: 50 });
+		const cmRowRW = rwSnap.items.find((it) => it.kind === "tool" && it.toolName === "codemode");
+		assert.ok(cmRowRW, "Expected codemode tool row");
+		const keysRW = (cmRowRW.sources ?? []).map((src) => `${src.bookKey}@${src.importId}#${src.unitIndex}`);
+		assert.deepEqual(keysRW, [
+			"pdf:book-a@imp-a#0",
+			"epub:book-b@imp-b#1",
+			"epub:book-b@imp-b#2",
+		]);
+		const assistantRow = rwSnap.items.find((it) => it.kind === "assistant");
+		assert.equal(assistantRow?.sources, undefined, "Forged JSON in assistant prose must never produce sources");
+
+		// Reopen read-only and verify identical abookSources projection
+		await rt.closeHarness();
+		const rtRO = new StudyEngineRuntime({
+			generation: 2,
+			openDatabase: async (_g, mode) => openSqliteWithMode(dbPath, mode),
+			providers: providerConfig,
+		});
+		try {
+			await rtRO.openReadOnly();
+			const roSnap = await rtRO.getTranscript(s.id, { limit: 50 });
+			const cmRowRO = roSnap.items.find((it) => it.kind === "tool" && it.toolName === "codemode");
+			assert.deepEqual(cmRowRO?.sources, cmRowRW.sources);
+		} finally {
+			await rtRO.closeHarness();
+		}
+	} finally {
+		await rt.closeHarness();
+		restoreBridge();
+	}
+});
+
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 });
