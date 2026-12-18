@@ -19,8 +19,9 @@ struct EPUBReaderView: View {
     @State var showAIPanel = false
     @State var studyViewModel: AIStudyViewModel?
     @State var settingsStore: SettingsStore
-    @State private var showSheet = false
-    @State private var showSearch = false
+    @State var showSheet = false
+    @State var showSearch = false
+    @State var readAloudSource: EPUBReadAloudSource?
     @State var annotationsModel = BookAnnotationsModel()
     @State var studyLoopModel = BookStudyLoopModel()
     @State var selectedPassage: PassageSelection?
@@ -58,7 +59,7 @@ struct EPUBReaderView: View {
         ))
     }
 
-    private var theme: ReadingTheme {
+    var theme: ReadingTheme {
         settingsStore.readingTheme
     }
 
@@ -95,7 +96,7 @@ struct EPUBReaderView: View {
                     }
                 )
 
-                headerBar
+                headerBar(width: outer.size.width)
 
                 if viewModel.book != nil {
                     VStack(spacing: DesignTokens.spacing8) {
@@ -166,6 +167,11 @@ struct EPUBReaderView: View {
                     onDismiss: { showSearch = false }
                 )
             })
+            .sheet(item: $readAloudSource) { source in
+                ReadAloudPlayerView(theme: theme, load: source.load) {
+                    viewModel.isReadAloudSourceCurrent(source)
+                }
+            }
             .sheet(isPresented: $showAnnotations) {
                 epubAnnotationsSheet
             }
@@ -198,6 +204,7 @@ struct EPUBReaderView: View {
             .onChange(of: viewModel.loadGeneration) { _, _ in
                 selectedPassage = nil
                 selectedLocator = nil
+                readAloudSource = nil
             }
             .onChange(of: viewModel.book?.importId) { _, newImportId in
                 if let newImportId {
@@ -221,6 +228,7 @@ struct EPUBReaderView: View {
                 }
             }
             .onDisappear {
+                readAloudSource = nil
                 isExiting = false
                 selectedPassage = nil
                 studyViewModel?.teardown()
@@ -311,86 +319,6 @@ private extension EPUBReaderView {
         .background(theme.background)
     }
 
-    var headerBar: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("【\(viewModel.displayChapterCounter)】 \(viewModel.currentChapterTitle)")
-                    .font(DesignTokens.Typography.caption2)
-                    .foregroundStyle(theme.textPrimary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("epubChapterText")
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 2)
-            .background(theme.headerBackground)
-
-            HStack(spacing: ReaderHeaderLayout.spacing) {
-                ReaderIconButton(symbol: "chevron.left", theme: theme, iconSize: 13) {
-                    exitReader()
-                }
-                .keyboardShortcut(isActive ? KeyboardShortcut("[") : nil)
-                .accessibilityIdentifier("epubBackButton")
-                .accessibilityLabel(String(localized: "reader.backToLibrary", defaultValue: "Quay lại Thư viện"))
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: ReaderHeaderLayout.actionSpacing) {
-                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "note.text", theme: theme) {
-                            loadAnnotationsIfReady()
-                            showAnnotations = true
-                        }
-                        .disabled(viewModel.book == nil)
-                        .accessibilityIdentifier("epubAnnotationsButton")
-                        .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
-
-                        ReaderPillButton(symbol: "magnifyingglass", theme: theme) {
-                            showSearch = true
-                        }
-                        .disabled(viewModel.book == nil)
-                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
-                        .accessibilityIdentifier("epubSearchButton")
-                        .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
-                    }
-                    .readerHeaderPill(theme: theme)
-
-                    ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 12) {
-                        showSheet = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("epubTypographyButton")
-                    .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
-
-                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
-                            viewModel.goPrev()
-                        }
-                        .disabled(!viewModel.canGoPrev)
-                        .accessibilityIdentifier("epubPrevButton")
-                        .accessibilityLabel(String(localized: "reader.previousChapter", defaultValue: "Chương trước"))
-
-                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
-                            viewModel.goNext()
-                        }
-                        .disabled(!viewModel.canGoNext)
-                        .accessibilityIdentifier("epubNextButton")
-                        .accessibilityLabel(String(localized: "reader.nextChapter", defaultValue: "Chương sau"))
-                    }
-                    .readerHeaderPill(theme: theme)
-
-                    ReaderIconButton(symbol: "list.bullet", theme: theme) {
-                        openContents()
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("epubTocButton")
-                    .accessibilityLabel(String(localized: "reader.contents", defaultValue: "Mục lục"))
-                }
-            }
-            .padding(.horizontal, ReaderHeaderLayout.sidePadding)
-        }
-    }
-
     func toggleAIPanel() {
         if showAIPanel {
             showAIPanel = false
@@ -416,21 +344,6 @@ private extension EPUBReaderView {
     var epubSearchSource: BookSearchSource? {
         guard let book = viewModel.book, let archive = viewModel.archive else { return nil }
         return .epub(book: book, archiveURL: archive.url, archive: archive)
-    }
-
-    func exitReader() {
-        guard !isExiting else { return }
-        isExiting = true
-        Task { await viewModel.flushLiveProgress(); onBack() }
-    }
-
-    func openContents() {
-        guard !isExiting, let pinnedBook = viewModel.book else { return }
-        Task {
-            await viewModel.flushLiveProgress()
-            guard !isExiting else { return }
-            onContents(pinnedBook, viewModel.spineIndex)
-        }
     }
 
     func applyPendingContentsSelection() {
@@ -467,4 +380,21 @@ private extension EPUBReaderView {
         }
     }
     #endif
+}
+
+extension EPUBReaderView {
+    func exitReader() {
+        guard !isExiting else { return }
+        isExiting = true
+        Task { await viewModel.flushLiveProgress(); onBack() }
+    }
+
+    func openContents() {
+        guard !isExiting, let pinnedBook = viewModel.book else { return }
+        Task {
+            await viewModel.flushLiveProgress()
+            guard !isExiting else { return }
+            onContents(pinnedBook, viewModel.spineIndex)
+        }
+    }
 }

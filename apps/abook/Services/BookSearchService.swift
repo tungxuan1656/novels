@@ -7,7 +7,7 @@ nonisolated enum BookSearchSource: Sendable {
     case pdf(book: PDFBook, handle: PinnedPDFHandle)
 }
 
-/// Shared EPUB body text projection used identically by Swift search and the WebKit bridge.
+/// EPUB body text projection. The flat output matches the WebKit bridge.
 nonisolated enum EPUBTextProjection {
     static let skipTags: [String] = ["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]
 
@@ -38,29 +38,29 @@ nonisolated enum EPUBTextProjection {
         }
     }
 
-    static func projectPreparedHTML(_ rawData: Data) -> String {
+    static func projectPreparedHTML(_ rawData: Data, preserveBlocks: Bool = false) -> String {
         let preparedData = EPUBHTMLPreparer.prepareChapterHTML(rawData, css: "")
         guard let html = String(data: preparedData, encoding: .utf8), !html.isEmpty else { return "" }
-        return projectHTMLString(html)
+        return projectHTMLString(html, preserveBlocks: preserveBlocks)
     }
 
-    static func projectHTMLString(_ html: String) -> String {
+    static func projectHTMLString(_ html: String, preserveBlocks: Bool = false) -> String {
         guard !html.isEmpty, let doc = try? SwiftSoup.parse(html) else { return "" }
         let root: Node = doc.body() ?? doc
         var units: [UInt16] = []
-        var pendingSpace = false
+        var separator: UInt16?
 
         func walk(_ node: Node) {
             if let textNode = node as? TextNode {
                 for unit in textNode.getWholeText().utf16 {
                     if isWhitespace(unit) {
-                        if !units.isEmpty {
-                            pendingSpace = true
+                        if !units.isEmpty, separator == nil {
+                            separator = 0x0020
                         }
                     } else {
-                        if pendingSpace {
-                            units.append(0x0020)
-                            pendingSpace = false
+                        if let pending = separator {
+                            units.append(pending)
+                            separator = nil
                         }
                         units.append(unit)
                     }
@@ -74,13 +74,13 @@ nonisolated enum EPUBTextProjection {
             }
             let isBlock = blockTagSet.contains(tag)
             if isBlock, !units.isEmpty {
-                pendingSpace = true
+                separator = preserveBlocks ? 0x000A : 0x0020
             }
             for child in element.getChildNodes() {
                 walk(child)
             }
             if isBlock, !units.isEmpty {
-                pendingSpace = true
+                separator = preserveBlocks ? 0x000A : 0x0020
             }
         }
 

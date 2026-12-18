@@ -21,6 +21,8 @@
 
 ## 3. Reading Behavior
 
+EPUB-only read aloud: [VieNeu-TTS settings, player, and release checks](./epub-read-aloud.md).
+
 ### EPUB Reader
 
 - Uses a hardened offline EPUB stack (`ZIPFoundation`, `SwiftSoup`, script-disabled `WKWebView` + `WKURLSchemeHandler` using `abook-epub://`, strict CSP, fail-closed `WKContentRuleList`, isolated `WKContentWorld` bridge).

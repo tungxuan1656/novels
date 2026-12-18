@@ -59,7 +59,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sách cần quyền truy cập mạng cục bộ để kết nối tới máy chủ AI tự lưu trữ (như Ollama hoặc vLLM) trên mạng LAN của bạn.</string>
+	<string>Sách cần quyền truy cập mạng cục bộ để kết nối tới máy chủ AI hoặc máy chủ đọc thành tiếng riêng mà bạn cấu hình.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>BeVietnamPro-Regular.ttf</string>

@@ -88,6 +88,27 @@ final class EPUBReaderViewModel {
         return book.title
     }
 
+    var canReadAloud: Bool {
+        guard let book, archive != nil, !isRestoring, chapterLoadError == nil,
+              book.spine.indices.contains(spineIndex) else { return false }
+        let item = book.spine[spineIndex]
+        return EPUBSchemeHandler.isHTMLResource(path: item.href, mediaType: item.mediaType)
+    }
+
+    func readAloudSource() -> EPUBReadAloudSource? {
+        guard canReadAloud, let book, let archive else { return nil }
+        return EPUBReadAloudSource(
+            book: book, archive: archive, spineIndex: spineIndex,
+            generation: loadGeneration, sectionTitle: currentChapterTitle
+        )
+    }
+
+    func isReadAloudSourceCurrent(_ source: EPUBReadAloudSource) -> Bool {
+        guard book?.importId == source.book.importId, source.spineIndex == spineIndex,
+              source.generation == loadGeneration, chapterLoadError == nil else { return false }
+        return (try? repository.book(slug: bookId))?.importId == source.book.importId
+    }
+
     var displayChapterCounter: String {
         guard let book else { return "" }
         let linear = book.linearSpineIndices

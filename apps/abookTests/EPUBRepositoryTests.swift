@@ -82,6 +82,31 @@ final class EPUBRepositoryTests: XCTestCase {
         XCTAssertEqual(try repo.book(slug: existing.id)?.author, "Tác Giả 2")
     }
 
+    func testReadAloudUsesPinnedChapterWithoutSavingProgressAndRejectsReplacement() async throws {
+        let sourceURL = tempDir.appendingPathComponent("book.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: sourceURL)
+        let repo = FileEPUBRepository(root: repoRoot)
+        let original = try repo.stageImport(from: sourceURL)
+        try repo.commitImport(original)
+        let book = original.book
+        let progressStore = EPUBProgressStore(defaults: defaults, repository: repo)
+        let reader = EPUBReaderViewModel(bookId: book.id, repository: repo, progressStore: progressStore)
+        reader.book = book
+        reader.archive = try EPUBArchive(url: repo.archiveURL(slug: book.id))
+        reader.isRestoring = false
+        reader.latestScrollProgress = 0.42
+        let source = try XCTUnwrap(reader.readAloudSource())
+        XCTAssertTrue(reader.isReadAloudSourceCurrent(source))
+        let input = try await source.load()
+        XCTAssertEqual(input.bookTitle, book.title)
+        XCTAssertFalse(input.plainText.isEmpty)
+        XCTAssertNil(progressStore.position(for: book))
+        XCTAssertEqual(reader.latestScrollProgress, 0.42)
+        let replacement = try repo.stageImport(from: sourceURL)
+        try repo.commitImport(replacement)
+        XCTAssertFalse(reader.isReadAloudSourceCurrent(source))
+    }
+
     func testCommitAndDeleteRejectStaleRevisions() throws {
         let v1URL = tempDir.appendingPathComponent("v1.epub")
         let v2URL = tempDir.appendingPathComponent("v2.epub")

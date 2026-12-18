@@ -1,0 +1,262 @@
+import AVFoundation
+import Foundation
+import Observation
+
+@MainActor
+protocol ReadAloudAudio: AnyObject {
+    func play() -> Bool
+    func pause()
+    func stop()
+}
+
+@MainActor
+final class ReadAloudNativeAudio: NSObject, ReadAloudAudio, AVAudioPlayerDelegate {
+    private let player: AVAudioPlayer
+    private let completion: @MainActor @Sendable (Bool) -> Void
+
+    init(data: Data, completion: @escaping @MainActor @Sendable (Bool) -> Void) throws {
+        player = try AVAudioPlayer(data: data)
+        self.completion = completion
+        super.init()
+        player.delegate = self
+    }
+
+    func play() -> Bool {
+        #if os(iOS)
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio)
+            try session.setActive(true)
+        } catch {
+            return false
+        }
+        #endif
+        return player.play()
+    }
+
+    func pause() {
+        player.pause()
+    }
+
+    func stop() {
+        player.stop()
+    }
+
+    static func deactivate() {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in completion(flag) }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_: AVAudioPlayer, error _: (any Error)?) {
+        Task { @MainActor in completion(false) }
+    }
+}
+
+@MainActor
+@Observable
+final class ReadAloudPlayback {
+    enum Phase: Equatable {
+        case ready, loading, playing, paused, finished, failed(VieNeuError)
+
+        var needsSettings: Bool {
+            // swiftlint:disable switch_case_alignment
+            switch self {
+                case .failed(.unauthorized), .failed(.endpointNotFound), .failed(.invalidRequest): true
+                default: false
+            }
+            // swiftlint:enable switch_case_alignment
+        }
+    }
+
+    typealias Synthesis = @MainActor (String) async throws -> Data
+    typealias AudioFactory = @MainActor (Data, @escaping @MainActor @Sendable (Bool) -> Void) throws
+        -> any ReadAloudAudio
+
+    private weak static var owner: ReadAloudPlayback?
+    let rows: [String]
+    private(set) var index = 0
+    private(set) var phase = Phase.ready
+    private(set) var playStartCount = 0
+    private let makeAudio: AudioFactory
+    private let deactivateAudio: () -> Void
+    private var synthesize: Synthesis?
+    private var isCurrent: (() -> Bool)?
+    private var current: Task<Void, Never>?
+    private var lookahead: Task<Data, any Error>?
+    private var audio: (any ReadAloudAudio)?
+    private var audioID: UUID?
+
+    init(
+        rows: [String],
+        makeAudio: AudioFactory? = nil,
+        deactivateAudio: (() -> Void)? = nil
+    ) {
+        self.rows = rows
+        self.makeAudio = makeAudio ?? { try ReadAloudNativeAudio(data: $0, completion: $1) }
+        self.deactivateAudio = deactivateAudio ?? ReadAloudNativeAudio.deactivate
+    }
+
+    isolated deinit {
+        current?.cancel()
+        lookahead?.cancel()
+        audio?.stop()
+    }
+
+    var isActive: Bool {
+        phase == .loading || phase == .playing
+    }
+
+    func play(whileValid: @escaping () -> Bool = { true }, using synthesis: @escaping Synthesis) {
+        guard !rows.isEmpty, !isActive, whileValid() else { return }
+        if Self.owner !== self {
+            Self.owner?.stop(deactivateSession: false)
+            Self.owner = self
+        }
+        synthesize = synthesis
+        isCurrent = whileValid
+        if phase == .finished {
+            index = 0
+        }
+        if let audio {
+            guard audio.play() else { fail(VieNeuError.invalidAudio); return }
+            phase = .playing
+            playStartCount += 1
+            prefetch()
+        } else {
+            load()
+        }
+    }
+
+    func select(_ offset: Int) {
+        guard rows.indices.contains(offset) else { return }
+        index = offset
+        if isActive {
+            discardClips()
+            load()
+        } else {
+            stop()
+        }
+    }
+
+    func pause(deactivateSession: Bool = true) {
+        guard isActive else { return }
+        current?.cancel()
+        current = nil
+        lookahead?.cancel()
+        lookahead = nil
+        audio?.pause()
+        if deactivateSession, Self.owner === self {
+            deactivateAudio()
+        }
+        phase = .paused
+    }
+
+    func stop(deactivateSession: Bool = true) {
+        discardClips()
+        synthesize = nil
+        isCurrent = nil
+        if Self.owner === self {
+            Self.owner = nil
+            if deactivateSession {
+                deactivateAudio()
+            }
+        }
+        phase = .ready
+    }
+
+    private func discardClips() {
+        current?.cancel()
+        current = nil
+        lookahead?.cancel()
+        lookahead = nil
+        clearAudio()
+    }
+
+    private func clearAudio() {
+        audioID = nil
+        audio?.stop()
+        audio = nil
+    }
+
+    private func fail(_ error: any Error) {
+        stop()
+        phase = .failed(error as? VieNeuError ?? .unreachable)
+    }
+
+    private func load(prefetched: Task<Data, any Error>? = nil) {
+        guard let synthesize, let isCurrent, isCurrent() else { stop(); return }
+        phase = .loading
+        let text = rows[index]
+        current = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            guard isCurrent() else { self?.stop(); return }
+            do {
+                let data: Data
+                if let prefetched {
+                    data = try await withTaskCancellationHandler {
+                        try await prefetched.value
+                    } onCancel: {
+                        prefetched.cancel()
+                    }
+                } else {
+                    data = try await synthesize(text)
+                }
+                try Task.checkCancellation()
+                self?.startAudio(data)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.fail(error)
+            }
+        }
+    }
+
+    private func startAudio(_ data: Data) {
+        current = nil
+        guard isCurrent?() == true else { stop(); return }
+        let id = UUID()
+        do {
+            let clip = try makeAudio(data) { [weak self] success in
+                self?.finishedAudio(id: id, success: success)
+            }
+            audio = clip
+            audioID = id
+            guard clip.play() else { fail(VieNeuError.invalidAudio); return }
+            phase = .playing
+            playStartCount += 1
+            prefetch()
+        } catch {
+            fail(VieNeuError.invalidAudio)
+        }
+    }
+
+    private func prefetch() {
+        guard let synthesize, let isCurrent, rows.indices.contains(index + 1) else { return }
+        let text = rows[index + 1]
+        lookahead = Task {
+            try Task.checkCancellation()
+            guard isCurrent() else { throw CancellationError() }
+            return try await synthesize(text)
+        }
+    }
+
+    private func finishedAudio(id: UUID, success: Bool) {
+        guard phase == .playing, audioID == id else { return }
+        guard isCurrent?() == true else { stop(); return }
+        guard success else { fail(VieNeuError.invalidAudio); return }
+        clearAudio()
+        if rows.indices.contains(index + 1) {
+            index += 1
+            let next = lookahead
+            lookahead = nil
+            load(prefetched: next)
+        } else {
+            stop()
+            phase = .finished
+        }
+    }
+}
