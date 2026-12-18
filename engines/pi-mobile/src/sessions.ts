@@ -173,6 +173,9 @@ export type TranscriptItem =
 			quizId?: string;
 			quizPresented?: boolean;
 			quizDuplicate?: boolean;
+			lessonProposalId?: string;
+			lessonPresented?: boolean;
+			lessonDuplicate?: boolean;
 			sources?: StudySourceReference[];
 	  }
 	| { kind: "compaction"; entryId: number; summary: string; reason: string };
@@ -833,7 +836,10 @@ export class StudyEngineRuntime {
 		}
 	}
 
-	async deleteSessionsForBook(bookKey: string): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
+	async deleteSessionsForBook(
+		bookKey: string,
+		options?: { deferClearPending?: boolean },
+	): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
 		if (this.isDeleting) {
 			throw new Error("Another study history deletion is already in progress");
 		}
@@ -877,7 +883,9 @@ export class StudyEngineRuntime {
 			}
 			if (deletedIds.length > 0) {
 				await this.purgeDurableConversations(deletedIds);
-				await this.clearPendingPurges(deletedIds);
+				if (!options?.deferClearPending) {
+					await this.clearPendingPurges(deletedIds);
+				}
 			}
 			return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
 		} finally {
@@ -1517,6 +1525,20 @@ function parseQuizToolOutput(output: string): { quizId?: string; presented?: boo
 	}
 }
 
+function parseLessonToolOutput(output: string): { proposalId?: string; presented?: boolean; duplicate?: boolean } {
+	try {
+		const parsed = JSON.parse(output) as Record<string, unknown>;
+		const rawId = typeof parsed.proposalId === "string" ? parsed.proposalId.trim() : "";
+		return {
+			proposalId: rawId.length > 0 ? rawId : undefined,
+			presented: parsed.presented === true,
+			duplicate: parsed.duplicate === true,
+		};
+	} catch {
+		return {};
+	}
+}
+
 function extractQuizIdFromToolCallArgs(rawArgs: unknown): string | undefined {
 	try {
 		const parsed =
@@ -1638,6 +1660,21 @@ export function transcriptOf(
 						...(resolvedQuizId ? { quizId: resolvedQuizId } : {}),
 						...(parsedOut.presented !== undefined ? { quizPresented: parsedOut.presented } : {}),
 						...(parsedOut.duplicate !== undefined ? { quizDuplicate: parsedOut.duplicate } : {}),
+					});
+				} else if (toolName === "study_propose_lesson") {
+					const parsedOut = parseLessonToolOutput(output);
+					const resolvedProposalId =
+						!isError && parsedOut.presented && parsedOut.proposalId ? parsedOut.proposalId : undefined;
+					items.push({
+						kind: "tool",
+						entryId: entry.id,
+						toolCallId,
+						toolName,
+						output,
+						isError,
+						...(resolvedProposalId ? { lessonProposalId: resolvedProposalId } : {}),
+						...(parsedOut.presented !== undefined ? { lessonPresented: parsedOut.presented } : {}),
+						...(parsedOut.duplicate !== undefined ? { lessonDuplicate: parsedOut.duplicate } : {}),
 					});
 				} else {
 					const sources = !isError ? extractAbookSources(message.details) : [];

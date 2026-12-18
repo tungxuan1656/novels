@@ -1,3 +1,4 @@
+// swiftlint:disable trailing_comma
 @testable import abook
 import Foundation
 import PDFKit
@@ -382,4 +383,104 @@ extension PDFReaderAndSearchTests {
         XCTAssertTrue(sent.contains("Trang 2 tiết lộ cốt truyện."))
         XCTAssertTrue(sent.contains("Ghi chú bí mật không được lộ"))
     }
+
+    func testBookStudyLoopOfflineFlowRepairRevealPlacementAndGuidedPromptCaps() throws {
+        let pdfURL = tempDir.appendingPathComponent("guided.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Tài Chính", pages: ["Trang 1", "Trang 2"])
+        let repo = FilePDFRepository(root: pdfsRoot)
+        let staged = try repo.stageImport(from: pdfURL)
+        try repo.commitImport(staged)
+        let store = StudyLoopStore(epubsRoot: tempDir.appendingPathComponent("epubs"), pdfsRoot: pdfsRoot)
+        let proposal = makeBondProposal(for: staged.book)
+        _ = try store.saveProposal(proposal, format: .pdf, slug: staged.book.id, expectedImportId: staged.book.importId)
+
+        let model = BookStudyLoopModel(store: store, notificationCenter: NotificationCenter())
+        model.load(format: .pdf, slug: staged.book.id, importId: staged.book.importId)
+        XCTAssertFalse(model.submitStepReasoning())
+        model.revealStepWithoutAttempt()
+        model.stepDraftText = "Gõ sau khi đã xem"
+        XCTAssertTrue(model.recordStepOutcome(
+            .needsReview, format: .pdf, slug: staged.book.id, importId: staged.book.importId
+        ))
+        XCTAssertEqual(model.snapshot.attempts.last?.revealedBeforeAttempt, true)
+        XCTAssertNil(model.snapshot.attempts.last?.learnerAnswer)
+
+        model.startStepRepair()
+        model.stepDraftText = "Vì chiết khấu lớn hơn"
+        XCTAssertTrue(model.submitStepReasoning())
+        XCTAssertTrue(model.recordStepOutcome(
+            .skipped, format: .pdf, slug: staged.book.id, importId: staged.book.importId
+        ))
+        XCTAssertEqual(model.activeStep?.status, .skipped)
+        XCTAssertTrue(model.advanceToNextStep(format: .pdf, slug: staged.book.id, importId: staged.book.importId))
+        XCTAssertEqual(model.activeLesson?.currentStepIndex, 1)
+
+        try model.openTransferPractice(for: XCTUnwrap(model.activeLesson?.id))
+        model.practiceDraftText = "Kỳ hạn dài nhạy lãi suất hơn"
+        XCTAssertTrue(model.submitPracticeReasoning())
+        XCTAssertTrue(model.recordPracticeOutcome(
+            .understood, format: .pdf, slug: staged.book.id, importId: staged.book.importId
+        ))
+        XCTAssertEqual(model.activePracticeCard?.status, .understood)
+        assertPlacementAndGuidedPromptCaps(proposal: proposal)
+    }
+
+    private func makeBondProposal(for book: PDFBook) -> StudyLessonProposal {
+        StudyLessonProposal(
+            sessionId: 3, proposalId: "prop-bond", bookKey: book.bookKey,
+            importId: book.importId.uuidString, goal: "Giá trái phiếu và lãi suất",
+            steps: [
+                StudyLessonProposalStep(
+                    id: "s1",
+                    title: "Dòng tiền",
+                    checkQuestion: "Q1?",
+                    rationale: "R1",
+                    unitIndex: 0
+                ),
+                StudyLessonProposalStep(
+                    id: "s2",
+                    title: "Chiết khấu",
+                    checkQuestion: "Q2?",
+                    rationale: "R2",
+                    unitIndex: 1
+                ),
+            ],
+            practicePrompt: StudyLessonProposalPractice(
+                id: "pr1", prompt: "Kỳ hạn 2 vs 10 năm?", rationale: "R3", unitIndex: 1
+            )
+        )
+    }
+
+    private func assertPlacementAndGuidedPromptCaps(proposal: StudyLessonProposal) {
+        let origRow = StudyTranscriptItem(
+            id: 10, kind: .tool, text: "{}", thinking: "", toolName: "study_propose_lesson",
+            isError: false, errorMessage: nil, lessonProposalId: "prop-bond", lessonPresented: true,
+            lessonDuplicate: false
+        )
+        let dupRow = StudyTranscriptItem(
+            id: 11, kind: .tool, text: "{}", thinking: "", toolName: "study_propose_lesson",
+            isError: false, errorMessage: nil, lessonProposalId: "prop-bond", lessonPresented: true,
+            lessonDuplicate: true
+        )
+        XCTAssertEqual(
+            StudyTranscriptLessonPlacement.build(items: [origRow, dupRow], durableProposals: [proposal])
+                .anchoredByItemId.keys.sorted(),
+            [10]
+        )
+        XCTAssertEqual(
+            StudyTranscriptLessonPlacement.build(items: [dupRow], durableProposals: [proposal])
+                .anchoredByItemId.keys.sorted(),
+            [11]
+        )
+        let settings = SettingsStore(userDefaults: defaults, notificationCenter: NotificationCenter())
+        settings.setGuidedPhasePrompt(String(repeating: "x", count: 700), for: .measure)
+        XCTAssertEqual(settings.guidedPhasePrompt(for: .measure).count, GuidedStudyPhase.maxCustomChars)
+        XCTAssertTrue(settings.promptText(for: .guidedStudy).contains("[1. Đo lường (Measure)]"))
+        settings.setPromptText(String(repeating: "y", count: 1700), for: .qaTutor)
+        XCTAssertEqual(settings.promptText(for: .qaTutor).count, StudyPromptPresetID.maxCustomChars)
+        settings.resetAllGuidedPhasePrompts()
+        XCTAssertEqual(settings.guidedPhasePrompt(for: .measure), GuidedStudyPhase.measure.defaultPrompt)
+    }
 }
+
+// swiftlint:enable trailing_comma

@@ -167,4 +167,62 @@ extension EPUBReaderView {
         selectedLocator = nil
         clearSelectionTrigger += 1
     }
+
+    @ViewBuilder var epubStudyLoopSheet: some View {
+        if let book = viewModel.book {
+            StudyLoopSheet(
+                model: studyLoopModel,
+                format: .epub,
+                slug: book.id,
+                importId: book.importId,
+                unitTitleProvider: { epubUnitTitle(for: $0) },
+                onOpenSourceUnit: { openEPUBStudySource(unitIndex: $0) },
+                onStartGuidedAI: { openEPUBGuidedAI() },
+                onClose: { showStudyLoop = false }
+            )
+            .onReceive(NotificationCenter.default.publisher(for: .abookStudyLoopDidChange)) { _ in
+                loadStudyLoopIfReady()
+            }
+        }
+    }
+
+    func loadStudyLoopIfReady() {
+        guard let book = viewModel.book else { return }
+        studyLoopModel.load(format: .epub, slug: book.id, importId: book.importId)
+    }
+
+    func openEPUBStudySource(unitIndex: Int) {
+        guard let book = viewModel.book else { return }
+        let ref = StudySourceReference(
+            bookKey: BookFormat.epub.bookKey(slug: book.id),
+            importId: book.importId.uuidString,
+            unitIndex: unitIndex,
+            title: epubUnitTitle(for: unitIndex),
+            bookTitle: book.title,
+            format: .epub
+        )
+        guard let jump = StudyAttachmentResolver.resolveSourceJump(
+            for: ref,
+            epubRepository: FileEPUBRepository(),
+            pdfRepository: FilePDFRepository()
+        ) else {
+            toast?.show(StudyLoopStoreError.revisionMismatch.localizedDescription, type: .error)
+            return
+        }
+        showStudyLoop = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            openStudySource?(jump)
+        }
+    }
+
+    func openEPUBGuidedAI() {
+        showStudyLoop = false
+        guard let vm = ensureStudyViewModel() else { return }
+        vm.selectPresetForNextOpen(.guidedStudy)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            showAIPanel = true
+        }
+    }
 }

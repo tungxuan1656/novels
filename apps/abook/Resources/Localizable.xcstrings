@@ -956,7 +956,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bạn có chắc muốn xóa “%@” không? Đánh dấu và ghi chú của sách sẽ bị xóa vĩnh viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại."
+            "value": "Bạn có chắc muốn xóa “%@” không? Đánh dấu, ghi chú và dữ liệu học tập của sách sẽ bị xóa vĩnh viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại."
           }
         }
       }
@@ -1199,7 +1199,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thư mục sách “%@” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh viễn dữ liệu, đánh dấu và ghi chú cũ. Bạn có muốn tiếp tục không?"
+            "value": "Thư mục sách “%@” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh viễn dữ liệu, đánh dấu, ghi chú và dữ liệu học tập cũ. Bạn có muốn tiếp tục không?"
           }
         }
       }
@@ -1209,7 +1209,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bạn có muốn ghi đè sách này không? Đánh dấu và ghi chú bản cũ sẽ bị xóa vĩnh viễn."
+            "value": "Bạn có muốn ghi đè sách này không? Đánh dấu, ghi chú và dữ liệu học tập bản cũ sẽ bị xóa vĩnh viễn."
           }
         }
       }
@@ -1219,7 +1219,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu và ghi chú của bản cũ. Bạn có muốn tiếp tục không?"
+            "value": "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?"
           }
         }
       }
@@ -1239,7 +1239,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu và ghi chú của bản cũ. Bạn có muốn tiếp tục không?"
+            "value": "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?"
           }
         }
       }

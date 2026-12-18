@@ -24,7 +24,12 @@ extension PiEngine {
         } else {
             bookToolService.disarm()
         }
-        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: contexts.first?.bookKey ?? "")
+        studyToolService.arm(
+            capability: capability,
+            sessionId: sessionId,
+            bookKey: contexts.first?.bookKey ?? "",
+            armedBooks: bookToolService.armedBookScopes
+        )
         netProxy.arm(ArmedProviderTransport(
             capability: capability,
             baseURL: baseURL,

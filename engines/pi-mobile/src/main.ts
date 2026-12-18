@@ -87,8 +87,8 @@ onCommand("session.flushPendingPurges", (params?: { deferClearPending?: boolean 
 	requireRuntime().flushPendingPurges({ deferClearPending: params?.deferClearPending }),
 );
 
-onCommand("session.deleteForBook", (params: { bookKey: string }) =>
-	requireRuntime().deleteSessionsForBook(params.bookKey),
+onCommand("session.deleteForBook", (params: { bookKey: string; deferClearPending?: boolean }) =>
+	requireRuntime().deleteSessionsForBook(params.bookKey, { deferClearPending: params.deferClearPending }),
 );
 
 onCommand(

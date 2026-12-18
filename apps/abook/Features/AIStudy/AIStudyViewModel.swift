@@ -26,15 +26,18 @@ final class AIStudyViewModel {
     let bookToolService: BookToolService
     let epubRepository: any EPUBBookRepository
     let pdfRepository: any PDFBookRepository
+    let studyLoopStore: StudyLoopStore
     let progressStore: EPUBProgressStore
     let notificationCenter: NotificationCenter
     @ObservationIgnored var libraryObserver: NSObjectProtocol?
     @ObservationIgnored var sessionsObserver: NSObjectProtocol?
+    @ObservationIgnored var studyLoopObserver: NSObjectProtocol?
     @ObservationIgnored var activeSendGeneration = 0
     @ObservationIgnored var cancelledSendGeneration = 0
     @ObservationIgnored var transcriptLoadGeneration = 0
     @ObservationIgnored var sessionListGeneration = 0
     @ObservationIgnored var pendingSessionRefresh = false
+    @ObservationIgnored var pendingInitialPreset: StudyPromptPresetID?
 
     var sessions: [StudySessionSummary] = []
     var selectedSessionId: Int?
@@ -45,6 +48,9 @@ final class AIStudyViewModel {
     var isLoadingOlderTranscript = false
     var quizzes: [StudyQuizPresentation] = []
     var pendingLiveQuizzes: [StudyQuizPresentation] = []
+    var lessonProposals: [StudyLessonProposal] = []
+    var savedProposalKeys: Set<String> = []
+    var proposalSaveErrors: [String: String] = [:]
     var isSessionInterrupted = false
     var attachmentStatuses: [StudyAttachmentStatus] = []
     var pendingAttachmentMutation: PendingAttachmentMutation?
@@ -53,7 +59,14 @@ final class AIStudyViewModel {
     var didDeletePinnedSession = false
 
     var spoilerGuardEnabled = true
-    var selectedPreset: StudyPromptPresetID = .qaTutor
+    var selectedPreset: StudyPromptPresetID = .qaTutor {
+        didSet {
+            if selectedPreset != pendingInitialPreset {
+                pendingInitialPreset = nil
+            }
+        }
+    }
+
     var draftText = ""
     var attachedPassage: PassageSelection?
     var pendingSpoilerPassage: PassageSelection?
@@ -90,6 +103,7 @@ final class AIStudyViewModel {
         bookToolService: BookToolService? = nil,
         epubRepository: (any EPUBBookRepository)? = nil,
         pdfRepository: (any PDFBookRepository)? = nil,
+        studyLoopStore: StudyLoopStore = StudyLoopStore(),
         progressStore: EPUBProgressStore? = nil,
         notificationCenter: NotificationCenter = .default
     ) {
@@ -105,6 +119,7 @@ final class AIStudyViewModel {
         self.keyStore = keyStore ?? KeychainService()
         self.epubRepository = epubRepository ?? FileEPUBRepository()
         self.pdfRepository = pdfRepository ?? FilePDFRepository()
+        self.studyLoopStore = studyLoopStore
         self.progressStore = progressStore ?? .shared
         self.bookToolService = bookToolService ?? BookToolService(
             epubRepository: self.epubRepository,
@@ -115,6 +130,7 @@ final class AIStudyViewModel {
         bindCoordinatorHandlers()
         observeLibraryChanges()
         observeSessionChanges()
+        observeStudyLoopChanges()
     }
 
     init(
@@ -124,6 +140,7 @@ final class AIStudyViewModel {
         keyStore: (any APIKeyStore)? = nil,
         epubRepository: (any EPUBBookRepository)? = nil,
         pdfRepository: (any PDFBookRepository)? = nil,
+        studyLoopStore: StudyLoopStore = StudyLoopStore(),
         progressStore: EPUBProgressStore? = nil,
         notificationCenter: NotificationCenter = .default
     ) {
@@ -140,6 +157,7 @@ final class AIStudyViewModel {
         self.keyStore = keyStore ?? KeychainService()
         self.epubRepository = epubRepository ?? FileEPUBRepository()
         self.pdfRepository = pdfRepository ?? FilePDFRepository()
+        self.studyLoopStore = studyLoopStore
         self.progressStore = progressStore ?? .shared
         bookToolService = BookToolService(
             epubRepository: self.epubRepository,
@@ -150,6 +168,7 @@ final class AIStudyViewModel {
         bindCoordinatorHandlers()
         observeLibraryChanges()
         observeSessionChanges()
+        observeStudyLoopChanges()
     }
 
     var bookKey: String {
@@ -268,6 +287,9 @@ final class AIStudyViewModel {
         if sessionsObserver == nil {
             observeSessionChanges()
         }
+        if studyLoopObserver == nil {
+            observeStudyLoopChanges()
+        }
     }
 
     func teardown() {
@@ -288,6 +310,10 @@ final class AIStudyViewModel {
             notificationCenter.removeObserver(observer)
             sessionsObserver = nil
         }
+        if let observer = studyLoopObserver {
+            notificationCenter.removeObserver(observer)
+            studyLoopObserver = nil
+        }
     }
 
     func onPanelOpened() async {
@@ -298,6 +324,7 @@ final class AIStudyViewModel {
         await performPanelBoot()
         isBooting = false
         await drainPendingSessionRefreshIfIdle()
+        pendingInitialPreset = nil
     }
 
     private func performPanelBoot() async {
@@ -308,5 +335,110 @@ final class AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+extension AIStudyViewModel {
+    private struct LiveProposalTarget {
+        let format: BookFormat
+        let slug: String
+        let importId: UUID
+    }
+
+    func observeStudyLoopChanges() {
+        studyLoopObserver = notificationCenter.addObserver(
+            forName: .abookStudyLoopDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshSavedProposalKeys()
+            }
+        }
+    }
+
+    func selectPresetForNextOpen(_ preset: StudyPromptPresetID) {
+        guard !isStreaming else { return }
+        pendingInitialPreset = preset
+        selectedPreset = preset
+    }
+
+    func canSaveLessonProposal(_ proposal: StudyLessonProposal) -> Bool {
+        _ = libraryVersion
+        return resolveLiveProposalTarget(for: proposal) != nil
+    }
+
+    func refreshSavedProposalKeys() {
+        var found = Set<String>()
+        var loadedByRevision: [String: StudyLoopSnapshot] = [:]
+        for proposal in lessonProposals {
+            guard let target = resolveLiveProposalTarget(for: proposal) else { continue }
+            let cacheKey = "\(proposal.bookKey)|\(proposal.importId)"
+            let snapshot: StudyLoopSnapshot?
+            if let cached = loadedByRevision[cacheKey] {
+                snapshot = cached
+            } else if let loaded = try? studyLoopStore.load(
+                format: target.format,
+                slug: target.slug,
+                expectedImportId: target.importId
+            ) {
+                loadedByRevision[cacheKey] = loaded
+                snapshot = loaded
+            } else {
+                snapshot = nil
+            }
+            if snapshot?.lessons.contains(where: { $0.sourceProposalKey == proposal.id }) == true {
+                found.insert(proposal.id)
+            }
+        }
+        savedProposalKeys = found
+    }
+
+    func saveLessonProposal(_ proposal: StudyLessonProposal) {
+        proposalSaveErrors[proposal.id] = nil
+        guard let target = resolveLiveProposalTarget(for: proposal) else {
+            proposalSaveErrors[proposal.id] = StudyLoopStoreError.revisionMismatch.localizedDescription
+            return
+        }
+        do {
+            _ = try studyLoopStore.saveProposal(
+                proposal,
+                format: target.format,
+                slug: target.slug,
+                expectedImportId: target.importId
+            )
+            savedProposalKeys.insert(proposal.id)
+            notificationCenter.post(
+                name: .abookStudyLoopDidChange,
+                object: nil,
+                userInfo: ["bookKey": proposal.bookKey, "importId": proposal.importId]
+            )
+        } catch {
+            proposalSaveErrors[proposal.id] = error.localizedDescription
+        }
+    }
+
+    private func resolveLiveProposalTarget(
+        for proposal: StudyLessonProposal
+    ) -> LiveProposalTarget? {
+        guard let importUUID = UUID(uuidString: proposal.importId),
+              let colon = proposal.bookKey.firstIndex(of: ":")
+        else { return nil }
+        let prefix = String(proposal.bookKey[..<colon])
+        let slug = String(proposal.bookKey[proposal.bookKey.index(after: colon)...])
+        guard !slug.isEmpty else { return nil }
+        if prefix == BookFormat.epub.rawValue,
+           let book = try? epubRepository.book(slug: slug),
+           book.importId == importUUID
+        { // swiftlint:disable:this opening_brace
+            return LiveProposalTarget(format: .epub, slug: slug, importId: importUUID)
+        }
+        if prefix == BookFormat.pdf.rawValue,
+           let book = try? pdfRepository.book(slug: slug),
+           book.importId == importUUID
+        { // swiftlint:disable:this opening_brace
+            return LiveProposalTarget(format: .pdf, slug: slug, importId: importUUID)
+        }
+        return nil
     }
 }

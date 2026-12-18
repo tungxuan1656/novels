@@ -295,7 +295,14 @@ test("0-book turn excludes book tools & codemode, rejects mismatched book contex
 		assert.equal(oneRes.status, "done");
 		assert.equal(requests.length, 2);
 		const oneToolNames = (requests[1].tools ?? []).map((t) => t.function?.name).sort();
-		assert.deepEqual(oneToolNames, ["book_outline", "book_read", "book_search", "codemode", "study_present_quiz"]);
+		assert.deepEqual(oneToolNames, [
+			"book_outline",
+			"book_read",
+			"book_search",
+			"codemode",
+			"study_present_quiz",
+			"study_propose_lesson",
+		]);
 		const systemMsg = requests[1].messages.find((m) => m.role === "system" || m.role === "developer");
 		const systemText = typeof systemMsg?.content === "string" ? systemMsg.content : JSON.stringify(systemMsg?.content ?? "");
 		assert.ok(
@@ -656,6 +663,120 @@ test("multi-book updateAttachments CAS (cap 5, duplicates, monotonic aliases, pe
 		}
 	} finally {
 		await rt.closeHarness();
+	}
+});
+
+test("study_propose_lesson requires bookId on multi-book turns and anchors committed tool result across page boundary on both read paths", async () => {
+	const dbPath = join(workDir, "lesson_proposal_page.sqlite");
+	const nativeCalls = [];
+	const restoreBridge = installNativeBridgeMock(async ({ service, method, params }) => {
+		if (service === "studyTools" && method === "study_propose_lesson") {
+			nativeCalls.push(params);
+			return { presented: true, duplicate: false, proposalId: params.proposalId, stepCount: params.steps.length };
+		}
+		return {};
+	});
+
+	let llmCalls = 0;
+	const validArgs = {
+		proposalId: "prop-page-1",
+		goal: "Hiểu vì sao giá trái phiếu giảm khi lãi suất tăng",
+		steps: [
+			{ id: "s1", title: "Dòng tiền cố định", checkQuestion: "Q1?", rationale: "R1", unitIndex: 0 },
+			{ id: "s2", title: "Chiết khấu", checkQuestion: "Q2?", rationale: "R2", unitIndex: 0 },
+		],
+		practicePrompt: { id: "p1", prompt: "So sánh kỳ hạn 2 năm và 10 năm", rationale: "R3", unitIndex: 0 },
+	};
+
+	const rt1 = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_g, m) => openSqliteWithMode(dbPath, m),
+		providers: providerConfig,
+		customFetch: async () => {
+			llmCalls += 1;
+			if (llmCalls === 1) {
+				return sseToolCalls([{ id: "call_missing_id", name: "study_propose_lesson", argumentsJSON: JSON.stringify(validArgs) }]);
+			}
+			if (llmCalls === 2) {
+				return sseToolCalls([
+					{ id: "call_ok_b2", name: "study_propose_lesson", argumentsJSON: JSON.stringify({ ...validArgs, bookId: "b2" }) },
+				]);
+			}
+			return sseText("Lộ trình học đã sẵn sàng.");
+		},
+	});
+
+	try {
+		await rt1.openReadOnly();
+		let s = await rt1.createSession({
+			bookKey: "pdf:b1",
+			importId: "imp-1",
+			bookTitle: "Book 1",
+			title: "Lesson Page Test",
+			spoilerGuardEnabled: true,
+			presetId: "guided_study",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		s = await rt1.updateAttachments({
+			sessionId: s.id,
+			expectedAliases: ["b1"],
+			expectedNextAliasIndex: 2,
+			action: { type: "attach", bookKey: "epub:b2", importId: "imp-2", title: "Book 2", spoilerGuardEnabled: true },
+		});
+		const res = await rt1.sendTurn({
+			sessionId: s.id,
+			turnId: "t-prop-1",
+			requestId: "r-prop-1",
+			capabilityToken: "c-prop-1",
+			text: "Dạy tôi về trái phiếu",
+			books: [
+				{ alias: "b1", bookKey: "pdf:b1", importId: "imp-1", title: "Book 1", format: "pdf", committedUnitIndex: 0, spoilerGuardEnabled: true, maxAllowedUnit: 0 },
+				{ alias: "b2", bookKey: "epub:b2", importId: "imp-2", title: "Book 2", format: "epub", committedUnitIndex: 0, spoilerGuardEnabled: true, maxAllowedUnit: 0 },
+			],
+			presetId: "guided_study",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(res.status, "done");
+		assert.equal(nativeCalls.length, 1, "Missing bookId must be rejected before native bridge");
+		assert.equal(nativeCalls[0].bookId, "b2");
+		await rt1.closeHarness();
+
+		const rt2 = new StudyEngineRuntime({
+			generation: 2,
+			openDatabase: async (_g, m) => openSqliteWithMode(dbPath, m),
+			providers: providerConfig,
+		});
+		try {
+			await rt2.openReadOnly();
+			const roPage = await rt2.getTranscript(s.id, { limit: 2 });
+			assert.equal(roPage.hasMoreOlder, true);
+			const roTool = roPage.items.find((it) => it.kind === "tool" && it.toolName === "study_propose_lesson");
+			assert.equal(roTool?.lessonProposalId, "prop-page-1");
+			assert.equal(roTool?.lessonPresented, true);
+			assert.equal(roTool?.lessonDuplicate, false);
+			assert.equal(roTool?.sources, undefined, "study_propose_lesson must never fabricate abookSources");
+
+			await rt2.ensureWritableAndRecovered();
+			const rwPage = await rt2.getTranscript(s.id, { limit: 2 });
+			const rwTool = rwPage.items.find((it) => it.kind === "tool" && it.toolName === "study_propose_lesson");
+			assert.deepEqual(
+				{ id: rwTool?.lessonProposalId, presented: rwTool?.lessonPresented, dup: rwTool?.lessonDuplicate, sources: rwTool?.sources },
+				{ id: roTool?.lessonProposalId, presented: roTool?.lessonPresented, dup: roTool?.lessonDuplicate, sources: roTool?.sources },
+			);
+			const byBook = await rt2.deleteSessionsForBook("pdf:b1", { deferClearPending: true });
+			assert.deepEqual(byBook.deletedSessionIds, [s.id]);
+			const stillPending = await rt2.flushPendingPurges({ deferClearPending: true });
+			assert.deepEqual(stillPending.purgedSessionIds, [s.id]);
+			await rt2.confirmPurged([s.id]);
+			const cleared = await rt2.flushPendingPurges({ deferClearPending: true });
+			assert.deepEqual(cleared.purgedSessionIds, []);
+		} finally {
+			await rt2.closeHarness();
+		}
+	} finally {
+		await rt1.closeHarness().catch(() => {});
+		restoreBridge();
 	}
 });
 

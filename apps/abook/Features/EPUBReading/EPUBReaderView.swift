@@ -8,19 +8,21 @@ struct EPUBReaderView: View {
     let onContents: (EPUBBook, Int) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openStudySource) private var openStudySource
+    @Environment(\.openStudySource) var openStudySource
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @Environment(ToastCenter.self) var toast: ToastCenter?
     @State var viewModel: EPUBReaderViewModel
     @State var showAnnotations = false
+    @State var showStudyLoop = false
     @State var showAIPanel = false
     @State var studyViewModel: AIStudyViewModel?
     @State var settingsStore: SettingsStore
     @State private var showSheet = false
     @State private var showSearch = false
     @State var annotationsModel = BookAnnotationsModel()
+    @State var studyLoopModel = BookStudyLoopModel()
     @State var selectedPassage: PassageSelection?
     @State var selectedLocator: AnnotationLocator?
     @State var clearSelectionTrigger = 0
@@ -162,6 +164,9 @@ struct EPUBReaderView: View {
             })
             .sheet(isPresented: $showAnnotations) {
                 epubAnnotationsSheet
+            }
+            .sheet(isPresented: $showStudyLoop) {
+                epubStudyLoopSheet
             }
             .sheet(
                 isPresented: Binding(
@@ -390,6 +395,14 @@ private extension EPUBReaderView {
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("epubAnnotationsButton")
                     .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
+
+                    ReaderIconButton(symbol: "graduationcap", theme: theme) {
+                        loadStudyLoopIfReady()
+                        showStudyLoop = true
+                    }
+                    .disabled(viewModel.book == nil)
+                    .accessibilityIdentifier("epubStudyLoopButton")
+                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
 
                     ReaderIconButton(symbol: "sparkles", theme: theme) {
                         toggleAIPanel()

@@ -190,4 +190,62 @@ extension PDFReaderView {
         selectionHint = nil
         clearSelectionTrigger += 1
     }
+
+    @ViewBuilder var pdfStudyLoopSheet: some View {
+        if let book = viewModel.book {
+            StudyLoopSheet(
+                model: studyLoopModel,
+                format: .pdf,
+                slug: book.id,
+                importId: book.importId,
+                unitTitleProvider: { pdfUnitTitle(for: $0) },
+                onOpenSourceUnit: { openPDFStudySource(unitIndex: $0) },
+                onStartGuidedAI: { openPDFGuidedAI() },
+                onClose: { showStudyLoop = false }
+            )
+            .onReceive(NotificationCenter.default.publisher(for: .abookStudyLoopDidChange)) { _ in
+                loadStudyLoopIfReady()
+            }
+        }
+    }
+
+    func loadStudyLoopIfReady() {
+        guard let book = viewModel.book else { return }
+        studyLoopModel.load(format: .pdf, slug: book.id, importId: book.importId)
+    }
+
+    func openPDFStudySource(unitIndex: Int) {
+        guard let book = viewModel.book else { return }
+        let ref = StudySourceReference(
+            bookKey: BookFormat.pdf.bookKey(slug: book.id),
+            importId: book.importId.uuidString,
+            unitIndex: unitIndex,
+            title: pdfUnitTitle(for: unitIndex),
+            bookTitle: book.title,
+            format: .pdf
+        )
+        guard let jump = StudyAttachmentResolver.resolveSourceJump(
+            for: ref,
+            epubRepository: FileEPUBRepository(),
+            pdfRepository: FilePDFRepository()
+        ) else {
+            toast?.show(StudyLoopStoreError.revisionMismatch.localizedDescription, type: .error)
+            return
+        }
+        showStudyLoop = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            openStudySource?(jump)
+        }
+    }
+
+    func openPDFGuidedAI() {
+        showStudyLoop = false
+        guard let vm = ensureStudyViewModel() else { return }
+        vm.selectPresetForNextOpen(.guidedStudy)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            showAIPanel = true
+        }
+    }
 }

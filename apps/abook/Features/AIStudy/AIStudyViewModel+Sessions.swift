@@ -45,6 +45,7 @@ extension AIStudyViewModel {
             await loadTranscript(sessionId: first.id)
         } else {
             selectedSessionId = nil
+            pendingInitialPreset = nil
             invalidatePendingConsentAndPassages()
             clearLoadedSessionState(resetSpoiler: hadSelectedSession)
         }
@@ -100,6 +101,7 @@ extension AIStudyViewModel {
 
     func selectSession(_ sessionId: Int) async {
         guard !isStandaloneMode, !isStreaming, !isCreatingSession, !isUpdatingAttachment else { return }
+        pendingInitialPreset = nil
         selectedSessionId = sessionId
         loadedTranscriptSessionId = nil
         // Fail closed until the selected session's saved Spoiler Guard finishes loading.
@@ -147,14 +149,14 @@ extension AIStudyViewModel {
             transcriptItems = snap.items
             quizzes = snap.quizzes
             pendingLiveQuizzes = []
+            lessonProposals = snap.lessonProposals
+            proposalSaveErrors = [:]
+            refreshSavedProposalKeys()
             hasMoreOlderTranscript = snap.hasMoreOlder
             oldestTranscriptEntryId = snap.oldestEntryId
             isSessionInterrupted = snap.interrupted || (session.interruptedTurn != nil)
             if !isStreaming {
-                spoilerGuardEnabled = session.spoilerGuardEnabled
-                if let preset = StudyPromptPresetID(rawValue: session.presetId) {
-                    selectedPreset = preset
-                }
+                applyLoadedSessionPreferences(session)
             }
             refreshAttachmentStatus()
             loadedTranscriptSessionId = sessionId
@@ -163,6 +165,18 @@ extension AIStudyViewModel {
             loadedTranscriptSessionId = nil
             spoilerGuardEnabled = true
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func applyLoadedSessionPreferences(_ session: StudySessionSummary) {
+        spoilerGuardEnabled = session.spoilerGuardEnabled
+        if let pending = pendingInitialPreset {
+            selectedPreset = pending
+            if !isBooting, !pendingSessionRefresh {
+                pendingInitialPreset = nil
+            }
+        } else if let preset = StudyPromptPresetID(rawValue: session.presetId) {
+            selectedPreset = preset
         }
     }
 
@@ -215,6 +229,9 @@ extension AIStudyViewModel {
             transcriptItems = []
             quizzes = []
             pendingLiveQuizzes = []
+            lessonProposals = []
+            savedProposalKeys = []
+            proposalSaveErrors = [:]
             hasMoreOlderTranscript = false
             oldestTranscriptEntryId = nil
             isSessionInterrupted = false
@@ -257,6 +274,9 @@ extension AIStudyViewModel {
         transcriptItems = []
         quizzes = []
         pendingLiveQuizzes = []
+        lessonProposals = []
+        savedProposalKeys = []
+        proposalSaveErrors = [:]
         hasMoreOlderTranscript = false
         oldestTranscriptEntryId = nil
         isSessionInterrupted = false

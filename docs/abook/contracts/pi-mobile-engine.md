@@ -16,7 +16,7 @@ PiEngineKit (Swift @MainActor)
   ├── SQLiteService       ──► fixed path Application Support/abook/sessions/pi_sessions.sqlite (rollback on lost engine)
   ├── NetProxy            ──► streaming URLSession fetch + native cancellation, scoped to active provider endpoint
   ├── BookToolService     ──► read-only EPUB/PDF outline, read, search (enforces Spoiler Guard + importId bound)
-  └── StudyToolService    ──► replay-idempotent MCQ quiz presentation
+  └── StudyToolService    ──► replay-idempotent MCQ quiz & guided lesson proposals (`presented_quizzes.json`, `presented_lessons.json`)
   ▲ WKScriptMessageHandler ("pi") + custom scheme RPC
   │
 engines/pi-mobile/dist/{engine.js,quickjs.wasm} (static esbuild bundle + pinned quickjs-wasi Wasm, platform: browser, target: safari17)
@@ -40,7 +40,7 @@ engines/pi-mobile/dist/{engine.js,quickjs.wasm} (static esbuild bundle + pinned 
   - MUST NOT bundle `Vendor/` binaries (a-Shell, dash, CPython, llama.cpp), Crabbox, GitHub tools, or browser automation.
   - Any unguarded Node built-in import, external import, or computed `require()`/`import(expr)` remaining in `dist/engine.js` fails `npm run build`.
 
-## 3. Native Book & Study Tools (`defineTool` — Multi-Book Set of 4 + Sandboxed `codemode`)
+## 3. Native Book & Study Tools (`defineTool` — Multi-Book Set of 5 + Sandboxed `codemode`)
 
 All book tools execute in Swift via `PiEngine` bridge and pin all 1–5 attached book revisions atomically at turn start `(alias, bookKey, importId, maxAllowedUnit, spoilerGuardEnabled)`. `bookId` is optional ONLY when omitted and exactly 1 book is attached; an unknown `bookId` always returns `unknown_book_id`, and omitting `bookId` with >1 book returns `book_id_required` with `availableBooks`.
 
@@ -50,6 +50,7 @@ All book tools execute in Swift via `PiEngine` bridge and pin all 1–5 attached
 | `book_read` | `{ bookId?: String, unitIndex: Int, offsetChars?: Int, maxChars?: Int }` | `{ bookId, bookKey, unitIndex, title, text, hasMore, nextOffset }` | **Spoiler Guard:** rejects `unitIndex > maxAllowedUnit` with structured `spoiler_blocked` error naming `maxAllowedUnit`; `maxChars` capped (default 6,000, max 12,000); emits verified `details.abookSources` on non-empty success |
 | `book_search` | `{ bookId?: String, query: String, ignoreDiacritics?: Bool, maxResults?: Int }` | `{ bookId, bookKey, query, matches, noExtractableText }` | Reuses offline EPUB/PDF search; **Spoiler Guard:** filters out `unitIndex > maxAllowedUnit`; default 10, max 20 results per call; emits verified `details.abookSources` on non-empty matches |
 | `study_present_quiz` | `{ quizId: String, questions: [ { id, question, options: [String], correctIndex: Int, explanation: String, citation?: String } ] }` | `{ presented: true, count, quizId }` | **MCQ only** (1–5 items per call). **Replay-idempotent** by `quizId` and owned strictly by `sessionId`. Excluded from `codemode` |
+| `study_propose_lesson` | `{ proposalId: String, bookId?: String, goal: String, steps: [2..4], practicePrompt: { id, prompt, rationale, unitIndex? } }` | `{ presented: true, duplicate, proposalId, stepCount }` | **Single-book guided study plan** (`callers: ["model"]`, excluded from `codemode` and 0-book turns). Swift resolves `bookId` against armed book pins, validates unit range unconditionally (`unit_out_of_range`), enforces `spoiler_blocked` when Guard ON, checks replay idempotency on normalized payload + `(bookKey, importId)`, persists in `presented_lessons.json`, and never fabricates `abookSources` chips |
 
 - **Shared per-turn caps & provenance:** Direct tool calls and nested `codemode` calls share a per-turn budget (24 tool calls, 64,000 chars of book evidence), and parent `codemode` text output is capped at 32,000 chars. `wrapCodemodeForProvenance` collects verified `details.abookSources` from child book-tool calls onto the parent `codemode` tool-result `details` without replacing upstream `calls`; vetted `"Hỏi AI"` user passages store `abookSources` on `abook.user` entry `data`. Neither prose nor forged script JSON can fabricate source chips.
 - **Attachment mutations (`session.updateAttachments`):** Supports `attach` (cap 5, no duplicate `bookKey`, monotonic aliases), `detach`, `upgradeRevision` (resets Spoiler Guard ON with a fresh alias), and `setSpoilerGuard`, fenced by `(expectedAliases, expectedNextAliasIndex)` and mutual-excluded against active turns/deletes.

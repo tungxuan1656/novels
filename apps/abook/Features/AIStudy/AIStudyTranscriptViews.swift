@@ -16,6 +16,13 @@ struct AIStudyTranscriptListView: View {
         )
     }
 
+    private var lessonPlacement: StudyTranscriptLessonPlacement {
+        StudyTranscriptLessonPlacement.build(
+            items: viewModel.transcriptItems,
+            durableProposals: viewModel.lessonProposals
+        )
+    }
+
     private var isEmptyTranscript: Bool {
         viewModel.transcriptItems.isEmpty
             && !viewModel.isStreaming
@@ -26,6 +33,7 @@ struct AIStudyTranscriptListView: View {
     var body: some View {
         ScrollViewReader { proxy in
             let placement = quizPlacement
+            let lessons = lessonPlacement
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DesignTokens.spacing12) {
                     if viewModel.hasMoreOlderTranscript {
@@ -43,6 +51,15 @@ struct AIStudyTranscriptListView: View {
                             .id(item.id)
                         if let anchoredQuiz = placement.anchoredByItemId[item.id] {
                             quizCard(anchoredQuiz)
+                        }
+                        if let anchoredProposal = lessons.anchoredByItemId[item.id] {
+                            GuidedLessonProposalCard(
+                                proposal: anchoredProposal,
+                                isSaved: viewModel.savedProposalKeys.contains(anchoredProposal.id),
+                                canSave: viewModel.canSaveLessonProposal(anchoredProposal),
+                                errorMessage: viewModel.proposalSaveErrors[anchoredProposal.id],
+                                onSave: { viewModel.saveLessonProposal(anchoredProposal) }
+                            )
                         }
                     }
 
@@ -343,6 +360,8 @@ private extension AIStudyTranscriptListView {
             case "book_search": String(localized: "ai.tool.search", defaultValue: "Đã tìm trong sách")
             case "codemode": String(localized: "ai.tool.codemode", defaultValue: "Đã chạy mã tổng hợp")
             case "study_present_quiz": String(localized: "ai.tool.quiz", defaultValue: "Đã tạo câu hỏi ôn tập")
+            case "study_propose_lesson":
+                String(localized: "ai.tool.lessonProposal", defaultValue: "Đã đề xuất lộ trình học")
             default: name ?? "tool"
         }
         if isError {

@@ -90,6 +90,9 @@ extension PiEngine {
                 quizId: dict["quizId"] as? String,
                 quizPresented: dict["quizPresented"] as? Bool ?? false,
                 quizDuplicate: dict["quizDuplicate"] as? Bool ?? false,
+                lessonProposalId: dict["lessonProposalId"] as? String,
+                lessonPresented: dict["lessonPresented"] as? Bool ?? false,
+                lessonDuplicate: dict["lessonDuplicate"] as? Bool ?? false,
                 sources: parseSources(dict["sources"])
             )
         }

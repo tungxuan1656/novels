@@ -10,14 +10,14 @@
    - **EPUB:** Enforces 100 MiB source/uncompressed cap (`100 * 1024 * 1024` bytes), 5,000-entry cap, path-traversal checks, CRC32 verification on all yielded entries, fail-closed `META-INF/encryption.xml` (font-only OCF obfuscation allowed, DRM rejected), and OPF/spine/TOC parsing. See [EPUB ADR](../decisions/epub-reader.md).
    - **PDF:** Enforces a **provisional 200 MiB (`200 * 1024 * 1024` bytes) pre-copy import/disk budget** (revisit with large real-world samples; this is a disk budget, not a PDF memory-safety guarantee), validates `PDFDocument(url:)` opens cleanly, rejects encrypted PDFs that fail unlock (`isLocked == true`), and extracts title/author metadata, page count, and outline without eagerly extracting full text of all pages at import. See [PDF & Platform ADR](../decisions/pdf-and-platform.md).
 4. If no book with the same `bookKey` (`<format>:<slug>`) exists, commit immediately, refresh Library, and show confirmation toast.
-5. If a matching `bookKey` exists, show overwrite confirmation (`"Ghi đè sách?"` / `"Ghi đè"` / `"Hủy"`) warning that reading progress and saved highlights/notes will be permanently deleted. Confirm replaces via same-volume `replaceItem`, assigns a new `importId`, resets `ReadingPosition`, and marks prior-revision chat attachments read-only; cancel discards staging.
+5. If a matching `bookKey` exists, show overwrite confirmation (`"Ghi đè sách?"` / `"Ghi đè"` / `"Hủy"`) warning that reading progress, saved highlights/notes, and guided study records will be permanently deleted. Confirm replaces via same-volume `replaceItem`, assigns a new `importId`, resets `ReadingPosition`, and marks prior-revision chat attachments read-only; cancel discards staging.
 
 ## 2. Library Rules
 
 - Scans `epubs/` and `pdfs/` repositories independently off the main thread. A failure in one repository preserves the other's loaded list.
 - Shows a quick filter (`"Tất cả"` / `"EPUB"` / `"PDF"`) when both formats exist and supports `.searchable` filtering by title and author (case- and diacritic-insensitive); each row shows cover/icon, title, author, format badge, and chapter/page count.
 - Swipe (iPhone/iPad) or context menu (iPad/Mac) exposes Info and Delete.
-- Delete requires confirmation (warning that saved highlights and notes are permanently deleted) and removes the book folder and its `ReadingPosition` after stopping any active AI turn targeting that book; existing study conversations are preserved with a missing-book indicator (`"Sách không còn trên máy"`).
+- Delete requires confirmation (warning that saved highlights, notes, and guided study records are permanently deleted) and removes the book folder and its `ReadingPosition` after stopping any active AI turn targeting that book; existing study conversations are preserved with a missing-book indicator (`"Sách không còn trên máy"`).
 
 ## 3. Reading Behavior
 
