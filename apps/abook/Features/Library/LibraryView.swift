@@ -119,8 +119,8 @@ struct LibraryView: View {
                         String(
                             localized: "library.delete.message",
                             defaultValue: """
-                            Bạn có chắc muốn xóa “\(epub.title)” không? Đánh dấu và ghi chú của sách sẽ bị xóa vĩnh \
-                            viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại.
+                            Bạn có chắc muốn xóa “\(epub.title)” không? Đánh dấu, ghi chú và dữ liệu học tập của sách \
+                            sẽ bị xóa vĩnh viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại.
                             """
                         )
                     )
@@ -152,8 +152,8 @@ struct LibraryView: View {
                         String(
                             localized: "library.delete.message",
                             defaultValue: """
-                            Bạn có chắc muốn xóa “\(pdf.title)” không? Đánh dấu và ghi chú của sách sẽ bị xóa vĩnh \
-                            viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại.
+                            Bạn có chắc muốn xóa “\(pdf.title)” không? Đánh dấu, ghi chú và dữ liệu học tập của sách \
+                            sẽ bị xóa vĩnh viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại.
                             """
                         )
                     )
@@ -441,8 +441,8 @@ private extension LibraryView {
                         return String(
                             localized: "library.overwrite.valid",
                             defaultValue: """
-                            Thư viện đã có “\(existing.title)”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu và ghi \
-                            chú của bản cũ. Bạn có muốn tiếp tục không?
+                            Thư viện đã có “\(existing.title)”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú \
+                            và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?
                             """
                         )
                     case .corrupt:
@@ -450,14 +450,15 @@ private extension LibraryView {
                             localized: "library.overwrite.corrupt",
                             defaultValue: """
                             Thư mục sách “\(staged.book.title)” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh \
-                            viễn dữ liệu, đánh dấu và ghi chú cũ. Bạn có muốn tiếp tục không?
+                            viễn dữ liệu, đánh dấu, ghi chú và dữ liệu học tập cũ. Bạn có muốn tiếp tục không?
                             """
                         )
                     case .none:
                         return String(
                             localized: "library.overwrite.generic",
                             defaultValue: """
-                            Bạn có muốn ghi đè sách này không? Đánh dấu và ghi chú bản cũ sẽ bị xóa vĩnh viễn.
+                            Bạn có muốn ghi đè sách này không? Đánh dấu, ghi chú và dữ liệu học tập bản cũ sẽ bị xóa \
+                            vĩnh viễn.
                             """
                         )
                 }
@@ -467,8 +468,8 @@ private extension LibraryView {
                         return String(
                             localized: "library.overwrite.pdfValid",
                             defaultValue: """
-                            Thư viện đã có “\(existing.title)”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu và ghi \
-                            chú của bản cũ. Bạn có muốn tiếp tục không?
+                            Thư viện đã có “\(existing.title)”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú \
+                            và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?
                             """
                         )
                     case .corrupt:
@@ -476,14 +477,15 @@ private extension LibraryView {
                             localized: "library.overwrite.corrupt",
                             defaultValue: """
                             Thư mục sách “\(staged.book.title)” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh \
-                            viễn dữ liệu, đánh dấu và ghi chú cũ. Bạn có muốn tiếp tục không?
+                            viễn dữ liệu, đánh dấu, ghi chú và dữ liệu học tập cũ. Bạn có muốn tiếp tục không?
                             """
                         )
                     case .none:
                         return String(
                             localized: "library.overwrite.generic",
                             defaultValue: """
-                            Bạn có muốn ghi đè sách này không? Đánh dấu và ghi chú bản cũ sẽ bị xóa vĩnh viễn.
+                            Bạn có muốn ghi đè sách này không? Đánh dấu, ghi chú và dữ liệu học tập bản cũ sẽ bị xóa \
+                            vĩnh viễn.
                             """
                         )
                 }

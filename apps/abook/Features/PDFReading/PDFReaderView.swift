@@ -9,7 +9,7 @@ struct PDFReaderView: View {
     let onOutline: (PDFBook, Int) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openStudySource) private var openStudySource
+    @Environment(\.openStudySource) var openStudySource
     @Environment(ToastCenter.self) var toast: ToastCenter?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -19,9 +19,11 @@ struct PDFReaderView: View {
     @State private var showThemeSheet = false
     @State private var showSearch = false
     @State var showAnnotations = false
+    @State var showStudyLoop = false
     @State var showAIPanel = false
     @State var studyViewModel: AIStudyViewModel?
     @State var annotationsModel = BookAnnotationsModel()
+    @State var studyLoopModel = BookStudyLoopModel()
     @State var selectedPassage: PassageSelection?
     @State var selectedLocator: AnnotationLocator?
     @State var selectionHint: String?
@@ -129,6 +131,9 @@ struct PDFReaderView: View {
             })
             .sheet(isPresented: $showAnnotations) {
                 pdfAnnotationsSheet
+            }
+            .sheet(isPresented: $showStudyLoop) {
+                pdfStudyLoopSheet
             }
             .sheet(
                 isPresented: Binding(
@@ -319,6 +324,14 @@ private extension PDFReaderView {
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("pdfAnnotationsButton")
                     .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
+
+                    ReaderIconButton(symbol: "graduationcap", theme: theme) {
+                        loadStudyLoopIfReady()
+                        showStudyLoop = true
+                    }
+                    .disabled(viewModel.book == nil)
+                    .accessibilityIdentifier("pdfStudyLoopButton")
+                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
 
                     ReaderIconButton(symbol: "sparkles", theme: theme) {
                         toggleAIPanel()

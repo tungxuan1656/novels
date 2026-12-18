@@ -147,6 +147,9 @@ extension AIStudyViewModel {
             transcriptItems = snap.items
             quizzes = snap.quizzes
             pendingLiveQuizzes = []
+            lessonProposals = snap.lessonProposals
+            proposalSaveErrors = [:]
+            refreshSavedProposalKeys()
             hasMoreOlderTranscript = snap.hasMoreOlder
             oldestTranscriptEntryId = snap.oldestEntryId
             isSessionInterrupted = snap.interrupted || (session.interruptedTurn != nil)
@@ -215,6 +218,9 @@ extension AIStudyViewModel {
             transcriptItems = []
             quizzes = []
             pendingLiveQuizzes = []
+            lessonProposals = []
+            savedProposalKeys = []
+            proposalSaveErrors = [:]
             hasMoreOlderTranscript = false
             oldestTranscriptEntryId = nil
             isSessionInterrupted = false
@@ -257,6 +263,9 @@ extension AIStudyViewModel {
         transcriptItems = []
         quizzes = []
         pendingLiveQuizzes = []
+        lessonProposals = []
+        savedProposalKeys = []
+        proposalSaveErrors = [:]
         hasMoreOlderTranscript = false
         oldestTranscriptEntryId = nil
         isSessionInterrupted = false

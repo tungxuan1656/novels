@@ -111,6 +111,8 @@ extension AIStudyViewModel {
             let older = snap.items.filter { !existingIds.contains($0.id) }
             transcriptItems = older + transcriptItems
             quizzes = snap.quizzes
+            lessonProposals = snap.lessonProposals
+            refreshSavedProposalKeys()
             hasMoreOlderTranscript = snap.hasMoreOlder
             if let oldest = snap.oldestEntryId {
                 oldestTranscriptEntryId = oldest

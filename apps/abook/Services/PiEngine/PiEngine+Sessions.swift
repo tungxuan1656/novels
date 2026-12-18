@@ -31,10 +31,12 @@ extension PiEngine {
         let hasMoreOlder = dict["hasMoreOlder"] as? Bool ?? false
         let oldestEntryId = dict["oldestEntryId"] as? Int
         let quizzes = session != nil ? studyToolService.quizzes(forSessionId: sessionId) : []
+        let lessonProposals = session != nil ? studyToolService.lessons(forSessionId: sessionId) : []
         return PiTranscriptSnapshot(
             session: session,
             items: items,
             quizzes: quizzes,
+            lessonProposals: lessonProposals,
             interrupted: interrupted,
             hasMoreOlder: hasMoreOlder,
             oldestEntryId: oldestEntryId
@@ -100,7 +102,7 @@ extension PiEngine {
         let dict = raw as? [String: Any] ?? [:]
         let purgedIds = dict["purgedSessionIds"] as? [Int] ?? [sessionId]
         let idSet = Set(purgedIds).union([sessionId])
-        try studyToolService.deleteQuizzes(forSessionIds: idSet)
+        try studyToolService.deletePresentations(forSessionIds: idSet)
         try await sqliteService.purgeReadOnlySnapshots()
         if !purgedIds.isEmpty {
             _ = try await sendCommand("session.confirmPurged", params: ["sessionIds": purgedIds])
@@ -113,7 +115,7 @@ extension PiEngine {
         let dict = raw as? [String: Any] ?? [:]
         let purgedIds = dict["purgedSessionIds"] as? [Int] ?? []
         guard !purgedIds.isEmpty else { return [] }
-        try studyToolService.deleteQuizzes(forSessionIds: Set(purgedIds))
+        try studyToolService.deletePresentations(forSessionIds: Set(purgedIds))
         try await sqliteService.purgeReadOnlySnapshots()
         _ = try await sendCommand("session.confirmPurged", params: ["sessionIds": purgedIds])
         return purgedIds
@@ -127,7 +129,7 @@ extension PiEngine {
             await stopActiveTurn(sessionId: activeSessionId)
         }
         let raw = try await sendCommand("session.deleteForBook", params: ["bookKey": bookKey])
-        try studyToolService.deleteQuizzes(forSessionIds: ids)
+        try studyToolService.deletePresentations(forSessionIds: ids)
         try await sqliteService.purgeReadOnlySnapshots()
         return (raw as? [String: Any])?["deletedCount"] as? Int ?? ids.count
     }

@@ -46,13 +46,13 @@ final class BookToolService {
         case pdf(book: PDFBook, handle: PinnedPDFHandle)
     }
 
-    private struct ArmedBookEntry {
+    struct ArmedBookEntry {
         let alias: String
         let context: TurnBookContext
         let pinned: PinnedBookRevision
     }
 
-    private struct ArmedBookTurn {
+    struct ArmedBookTurn {
         let capability: TurnCapability
         let orderedAliases: [String]
         let entriesByAlias: [String: ArmedBookEntry]
@@ -60,7 +60,7 @@ final class BookToolService {
 
     private let epubRepository: any EPUBBookRepository
     private let pdfRepository: any PDFBookRepository
-    private var armedTurn: ArmedBookTurn?
+    var armedTurn: ArmedBookTurn?
 
     init(
         epubRepository: any EPUBBookRepository = FileEPUBRepository(),

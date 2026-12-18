@@ -10,7 +10,7 @@ final class SettingsStore {
         static let legacyDefaultOpenAIModelIDs = ["gpt-4.1-mini", "gpt-4.1", "o4-mini"]
     }
 
-    private let userDefaults: UserDefaults
+    let userDefaults: UserDefaults
     let notificationCenter: NotificationCenter
 
     var readingTheme: ReadingTheme
@@ -22,7 +22,8 @@ final class SettingsStore {
     var aiThinkingLevel: AIThinkingLevel
     var aiOutboundConsentAccepted: Bool
     var aiConsentedDestinations: Set<String>
-    private var promptOverrides: [StudyPromptPresetID: String]
+    var promptOverrides: [StudyPromptPresetID: String]
+    var guidedPhaseOverrides: [GuidedStudyPhase: String]
 
     static let shared = SettingsStore()
 
@@ -42,6 +43,7 @@ final class SettingsStore {
         aiOutboundConsentAccepted = false
         aiConsentedDestinations = []
         promptOverrides = [:]
+        guidedPhaseOverrides = [:]
         load()
         sanitize()
     }
@@ -164,30 +166,6 @@ final class SettingsStore {
         saveAISettings()
     }
 
-    func promptText(for preset: StudyPromptPresetID) -> String {
-        if let override = promptOverrides[preset],
-           !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        { // swiftlint:disable:this opening_brace
-            return override
-        }
-        return preset.defaultPrompt
-    }
-
-    func setPromptText(_ text: String, for preset: StudyPromptPresetID) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed == preset.defaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines) {
-            promptOverrides.removeValue(forKey: preset)
-        } else {
-            promptOverrides[preset] = text
-        }
-        saveAISettings()
-    }
-
-    func resetPrompt(for preset: StudyPromptPresetID) {
-        promptOverrides.removeValue(forKey: preset)
-        userDefaults.removeObject(forKey: preset.defaultsKey)
-    }
-
     private func loadAISettings() {
         if let data = userDefaults.data(forKey: DefaultsKeys.aiActiveModel),
            let decoded = try? JSONDecoder().decode(ActiveModelSelection.self, from: data)
@@ -235,15 +213,7 @@ final class SettingsStore {
         } else {
             aiConsentedDestinations = []
         }
-        var loadedPrompts: [StudyPromptPresetID: String] = [:]
-        for preset in StudyPromptPresetID.allCases {
-            if let value = userDefaults.string(forKey: preset.defaultsKey),
-               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            { // swiftlint:disable:this opening_brace
-                loadedPrompts[preset] = value
-            }
-        }
-        promptOverrides = loadedPrompts
+        loadPromptOverrides()
         if didStripLegacyModels {
             saveAISettings()
         }
@@ -283,11 +253,18 @@ final class SettingsStore {
         if let data = try? JSONEncoder().encode(Array(aiConsentedDestinations).sorted()) {
             userDefaults.set(data, forKey: DefaultsKeys.aiConsentedDestinations)
         }
-        for preset in StudyPromptPresetID.allCases {
+        for preset in StudyPromptPresetID.standardPresets {
             if let value = promptOverrides[preset] {
                 userDefaults.set(value, forKey: preset.defaultsKey)
             } else {
                 userDefaults.removeObject(forKey: preset.defaultsKey)
+            }
+        }
+        for phase in GuidedStudyPhase.allCases {
+            if let value = guidedPhaseOverrides[phase] {
+                userDefaults.set(value, forKey: phase.defaultsKey)
+            } else {
+                userDefaults.removeObject(forKey: phase.defaultsKey)
             }
         }
     }
@@ -305,5 +282,96 @@ final class SettingsStore {
             return Double(text.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return nil
+    }
+}
+
+extension SettingsStore {
+    func promptText(for preset: StudyPromptPresetID) -> String {
+        if preset == .guidedStudy {
+            return GuidedStudyPhase.composedPrompt { guidedPhasePrompt(for: $0) }
+        }
+        if let override = promptOverrides[preset],
+           !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        { // swiftlint:disable:this opening_brace
+            return Self.clampedPrompt(override, maxChars: StudyPromptPresetID.maxCustomChars)
+        }
+        return preset.defaultPrompt
+    }
+
+    func setPromptText(_ text: String, for preset: StudyPromptPresetID) {
+        let clamped = Self.clampedPrompt(text, maxChars: StudyPromptPresetID.maxCustomChars)
+        let trimmed = clamped.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == preset.defaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines) {
+            promptOverrides.removeValue(forKey: preset)
+        } else {
+            promptOverrides[preset] = clamped
+        }
+        saveAISettings()
+    }
+
+    func resetPrompt(for preset: StudyPromptPresetID) {
+        if preset == .guidedStudy {
+            resetAllGuidedPhasePrompts()
+            return
+        }
+        promptOverrides.removeValue(forKey: preset)
+        userDefaults.removeObject(forKey: preset.defaultsKey)
+    }
+
+    func guidedPhasePrompt(for phase: GuidedStudyPhase) -> String {
+        if let override = guidedPhaseOverrides[phase],
+           !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        { // swiftlint:disable:this opening_brace
+            return Self.clampedPrompt(override, maxChars: GuidedStudyPhase.maxCustomChars)
+        }
+        return phase.defaultPrompt
+    }
+
+    func setGuidedPhasePrompt(_ text: String, for phase: GuidedStudyPhase) {
+        let clamped = Self.clampedPrompt(text, maxChars: GuidedStudyPhase.maxCustomChars)
+        let trimmed = clamped.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == phase.defaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines) {
+            guidedPhaseOverrides.removeValue(forKey: phase)
+        } else {
+            guidedPhaseOverrides[phase] = clamped
+        }
+        saveAISettings()
+    }
+
+    func resetGuidedPhasePrompt(for phase: GuidedStudyPhase) {
+        guidedPhaseOverrides.removeValue(forKey: phase)
+        userDefaults.removeObject(forKey: phase.defaultsKey)
+    }
+
+    func resetAllGuidedPhasePrompts() {
+        guidedPhaseOverrides.removeAll()
+        for phase in GuidedStudyPhase.allCases {
+            userDefaults.removeObject(forKey: phase.defaultsKey)
+        }
+    }
+
+    func loadPromptOverrides() {
+        var loadedPrompts: [StudyPromptPresetID: String] = [:]
+        for preset in StudyPromptPresetID.standardPresets {
+            if let value = userDefaults.string(forKey: preset.defaultsKey),
+               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            { // swiftlint:disable:this opening_brace
+                loadedPrompts[preset] = Self.clampedPrompt(value, maxChars: StudyPromptPresetID.maxCustomChars)
+            }
+        }
+        promptOverrides = loadedPrompts
+        var loadedPhases: [GuidedStudyPhase: String] = [:]
+        for phase in GuidedStudyPhase.allCases {
+            if let value = userDefaults.string(forKey: phase.defaultsKey),
+               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            { // swiftlint:disable:this opening_brace
+                loadedPhases[phase] = Self.clampedPrompt(value, maxChars: GuidedStudyPhase.maxCustomChars)
+            }
+        }
+        guidedPhaseOverrides = loadedPhases
+    }
+
+    private static func clampedPrompt(_ text: String, maxChars: Int) -> String {
+        text.count > maxChars ? String(text.prefix(maxChars)) : text
     }
 }

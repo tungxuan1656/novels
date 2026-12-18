@@ -19,26 +19,40 @@ nonisolated enum StudyToolError: LocalizedError, Equatable {
 /// `pi_sessions.sqlite` so transcript reloads and recovery never duplicate cards or accept conflicting reuse.
 @MainActor
 final class StudyToolService {
-    private nonisolated struct ArmedQuizTurn: Sendable {
+    nonisolated struct ArmedTurn: Sendable {
         let capability: TurnCapability
         let sessionId: Int
         let bookKey: String
+        let armedBooks: [StudyArmedBookScope]
     }
 
     private let storeURL: URL
-    private var armedTurn: ArmedQuizTurn?
+    let lessonStoreURL: URL
+    private var armedTurn: ArmedTurn?
     private var records: [String: StudyQuizPresentation] = [:]
+    var lessonRecords: [String: StudyLessonProposal] = [:]
 
     init(sessionsDirectory: URL? = nil) {
         let dir = sessionsDirectory ?? AppPaths.sessionsRoot()
         storeURL = dir.appendingPathComponent("presented_quizzes.json")
+        lessonStoreURL = dir.appendingPathComponent("presented_lessons.json")
         loadFromDisk()
     }
 
     nonisolated deinit {}
 
-    func arm(capability: TurnCapability, sessionId: Int, bookKey: String) {
-        armedTurn = ArmedQuizTurn(capability: capability, sessionId: sessionId, bookKey: bookKey)
+    func arm(
+        capability: TurnCapability,
+        sessionId: Int,
+        bookKey: String,
+        armedBooks: [StudyArmedBookScope] = []
+    ) {
+        armedTurn = ArmedTurn(
+            capability: capability,
+            sessionId: sessionId,
+            bookKey: bookKey,
+            armedBooks: armedBooks
+        )
     }
 
     func disarm() {
@@ -53,14 +67,25 @@ final class StudyToolService {
             .sorted { $0.quizId < $1.quizId }
     }
 
-    /// Preflights `presented_quizzes.json` before destructive SQLite purges so corrupt/unreadable quiz
-    /// state aborts cleanly without first erasing session chat history.
+    /// Preflights both `presented_quizzes.json` and `presented_lessons.json` before destructive SQLite purges
+    /// so corrupt/unreadable presentation state aborts cleanly without first erasing session chat history.
     func validateStoreForDeletion() throws {
         try reloadAndValidateFromDiskIfPresent()
+        try validateLessonStoreForDeletion()
+    }
+
+    func deletePresentations(forSessionIds sessionIds: Set<Int>) throws {
+        guard !sessionIds.isEmpty else { return }
+        try validateStoreForDeletion()
+        try deleteQuizzesOnly(forSessionIds: sessionIds)
+        try deleteLessons(forSessionIds: sessionIds)
     }
 
     func deleteQuizzes(forSessionIds sessionIds: Set<Int>) throws {
-        guard !sessionIds.isEmpty else { return }
+        try deletePresentations(forSessionIds: sessionIds)
+    }
+
+    private func deleteQuizzesOnly(forSessionIds sessionIds: Set<Int>) throws {
         try reloadAndValidateFromDiskIfPresent()
         let updated = records.filter { !sessionIds.contains($0.value.sessionId) }
         guard updated.count != records.count else { return }
@@ -75,13 +100,17 @@ final class StudyToolService {
         guard let cap = Self.decodeCapability(params["capability"]), cap == armed.capability else {
             throw StudyToolError.unauthorizedCapability
         }
-        guard method == "study_present_quiz" else {
-            throw StudyToolError.unknownMethod(method)
+        switch method {
+            case "study_present_quiz":
+                return presentQuiz(params: params, armed: armed)
+            case "study_propose_lesson":
+                return proposeLesson(params: params, armed: armed)
+            default:
+                throw StudyToolError.unknownMethod(method)
         }
-        return presentQuiz(params: params, armed: armed)
     }
 
-    private func presentQuiz(params: [String: Any], armed: ArmedQuizTurn) -> [String: Any] {
+    private func presentQuiz(params: [String: Any], armed: ArmedTurn) -> [String: Any] {
         if let requestedSessionId = params["sessionId"] as? Int, requestedSessionId != armed.sessionId {
             return ["presented": false, "count": 0, "error": "session_mismatch"]
         }

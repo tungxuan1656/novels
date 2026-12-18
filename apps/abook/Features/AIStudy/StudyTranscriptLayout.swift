@@ -60,3 +60,55 @@ nonisolated struct StudyTranscriptQuizPlacement: Equatable, Sendable {
         )
     }
 }
+
+/// Anchors guided lesson proposals strictly to committed successful `study_propose_lesson` tool-result rows.
+/// Never emits live unanchored cards or unmatched bottom fallbacks; deduplicates by `(sessionId, proposalId)`,
+/// preferring the non-duplicate row when both are present in the loaded transcript slice.
+nonisolated struct StudyTranscriptLessonPlacement: Equatable, Sendable {
+    let anchoredByItemId: [Int: StudyLessonProposal]
+
+    static func build(
+        items: [StudyTranscriptItem],
+        durableProposals: [StudyLessonProposal]
+    ) -> StudyTranscriptLessonPlacement {
+        var durableById: [String: StudyLessonProposal] = [:]
+        for proposal in durableProposals where durableById[proposal.proposalId] == nil {
+            durableById[proposal.proposalId] = proposal
+        }
+
+        var anchoredByItemId: [Int: StudyLessonProposal] = [:]
+        var anchoredProposalIds = Set<String>()
+
+        // Pass 1: prefer the original non-duplicate committed success row.
+        for item in items {
+            guard item.kind == .tool,
+                  item.toolName == "study_propose_lesson",
+                  !item.isError,
+                  item.lessonPresented,
+                  !item.lessonDuplicate,
+                  let proposalId = item.lessonProposalId,
+                  !proposalId.isEmpty,
+                  let proposal = durableById[proposalId],
+                  anchoredProposalIds.insert(proposalId).inserted
+            else { continue }
+            anchoredByItemId[item.id] = proposal
+        }
+
+        // Pass 2: if only a duplicate committed success row is loaded in this slice, anchor it there.
+        for item in items {
+            guard item.kind == .tool,
+                  item.toolName == "study_propose_lesson",
+                  !item.isError,
+                  item.lessonPresented,
+                  item.lessonDuplicate,
+                  let proposalId = item.lessonProposalId,
+                  !proposalId.isEmpty,
+                  let proposal = durableById[proposalId],
+                  anchoredProposalIds.insert(proposalId).inserted
+            else { continue }
+            anchoredByItemId[item.id] = proposal
+        }
+
+        return StudyTranscriptLessonPlacement(anchoredByItemId: anchoredByItemId)
+    }
+}

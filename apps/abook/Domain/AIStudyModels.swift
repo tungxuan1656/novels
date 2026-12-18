@@ -191,12 +191,16 @@ nonisolated struct ActiveModelSelection: Codable, Equatable, Hashable, Sendable 
     var modelId: String
 }
 
-/// Three fixed user-editable prompt presets stored in `UserDefaults` with per-preset reset.
+/// Four fixed user-editable prompt presets stored in `UserDefaults` with per-preset reset.
 /// Native Spoiler Guard and tool safety rules are always injected outside editable text.
 nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, Identifiable {
+    static let maxCustomChars = 1500
+    static let standardPresets: [StudyPromptPresetID] = [.qaTutor, .chapterAnalysis, .mcqQuiz]
+
     case qaTutor = "qa_tutor"
     case chapterAnalysis = "chapter_analysis"
     case mcqQuiz = "mcq_quiz"
+    case guidedStudy = "guided_study"
 
     var id: String {
         rawValue
@@ -210,6 +214,8 @@ nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, I
                 return String(localized: "ai.preset.chapterAnalysis", defaultValue: "Phân tích chương")
             case .mcqQuiz:
                 return String(localized: "ai.preset.mcqQuiz", defaultValue: "Tạo câu hỏi ôn tập")
+            case .guidedStudy:
+                return String(localized: "ai.preset.guidedStudy", defaultValue: "Học chủ động")
         }
     }
 
@@ -221,6 +227,8 @@ nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, I
                 return String(localized: "ai.preset.chapterAnalysisShort", defaultValue: "Phân tích")
             case .mcqQuiz:
                 return String(localized: "ai.preset.mcqQuizShort", defaultValue: "Trắc nghiệm")
+            case .guidedStudy:
+                return String(localized: "ai.preset.guidedStudyShort", defaultValue: "Học sâu")
         }
     }
 
@@ -229,6 +237,7 @@ nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, I
             case .qaTutor: DefaultsKeys.aiPromptQaTutor
             case .chapterAnalysis: DefaultsKeys.aiPromptChapterAnalysis
             case .mcqQuiz: DefaultsKeys.aiPromptMcqQuiz
+            case .guidedStudy: DefaultsKeys.aiPromptGuidedStudy
         }
     }
 
@@ -249,6 +258,8 @@ nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, I
                 Tạo 3–5 câu hỏi trắc nghiệm kiểm tra mức độ hiểu sâu nội dung đã đọc bằng công cụ \
                 study_present_quiz, kèm giải thích ngắn gọn và dẫn nguồn chương/trang cho từng câu.
                 """
+            case .guidedStudy:
+                return GuidedStudyPhase.composedPrompt { $0.defaultPrompt }
         }
     }
 }
@@ -406,37 +417,6 @@ nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendab
     }
 }
 
-nonisolated struct StudyQuizQuestion: Codable, Equatable, Identifiable, Sendable {
-    let id: String
-    let question: String
-    let options: [String]
-    let correctIndex: Int
-    let explanation: String
-    let citation: String?
-}
-
-nonisolated struct StudyQuizPresentation: Codable, Equatable, Identifiable, Sendable {
-    let sessionId: Int
-    let bookKey: String
-    let quizId: String
-    let questions: [StudyQuizQuestion]
-
-    init(sessionId: Int, bookKey: String = "", quizId: String, questions: [StudyQuizQuestion]) {
-        self.sessionId = sessionId
-        self.bookKey = bookKey
-        self.quizId = quizId
-        self.questions = questions
-    }
-
-    var id: String {
-        "\(sessionId)::\(quizId)"
-    }
-
-    func matchesReplay(_ other: StudyQuizPresentation) -> Bool {
-        sessionId == other.sessionId && quizId == other.quizId && questions == other.questions
-    }
-}
-
 nonisolated enum StudyTranscriptItemKind: String, Codable, Sendable {
     case user
     case assistant
@@ -455,6 +435,9 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
     let quizId: String?
     let quizPresented: Bool
     let quizDuplicate: Bool
+    let lessonProposalId: String?
+    let lessonPresented: Bool
+    let lessonDuplicate: Bool
     let sources: [StudySourceReference]
 
     init(
@@ -468,6 +451,9 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
         quizId: String? = nil,
         quizPresented: Bool = false,
         quizDuplicate: Bool = false,
+        lessonProposalId: String? = nil,
+        lessonPresented: Bool = false,
+        lessonDuplicate: Bool = false,
         sources: [StudySourceReference] = []
     ) {
         self.id = id
@@ -480,6 +466,9 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
         self.quizId = quizId
         self.quizPresented = quizPresented
         self.quizDuplicate = quizDuplicate
+        self.lessonProposalId = lessonProposalId
+        self.lessonPresented = lessonPresented
+        self.lessonDuplicate = lessonDuplicate
         self.sources = sources
     }
 }

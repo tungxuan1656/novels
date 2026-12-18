@@ -54,9 +54,10 @@ Instead of a filesystem Markdown skill loader, ABook provides **4 fixed editable
 | `qa_tutor` (default) | Grounded Q&A and concept explanation citing chapters/pages; invites active recall when useful |
 | `chapter_analysis` | Structured breakdown of main arguments, key terms, and core takeaways for the current chapter/section |
 | `mcq_quiz` | Generates 3–5 targeted MCQ cards via `study_present_quiz` to test comprehension |
-| `guided_study` | `LearnHarness` guided study (`Measure → Plan → Teach → Practice`): probes prediction + reasoning first, then proposes a 2–4 step outline and transfer practice card via `study_propose_lesson` |
+| `guided_study` | `LearnHarness` guided study (`Measure → Plan → Teach → Practice`): composed from 4 customizable phase prompts (`≤ 600` chars/phase, blank falls back to safe default), probing prediction + reasoning first and proposing a 2–4 step outline and transfer practice card via `study_propose_lesson` |
 
-- System-level Spoiler Guard instructions and native tool rules are injected by the app **outside** user-editable prompt text so editing a preset cannot bypass tool safety.
+- Customization bounds: each `guided_study` phase prompt is capped at **600 characters** and each of the other 3 presets (`qa_tutor`, `chapter_analysis`, `mcq_quiz`) is capped at **1,500 characters**, with live character counters and per-item reset-to-default in `Cấu hình học tập` (`StudySettingsView`).
+- System-level Spoiler Guard instructions, native tool schema/bounds, and offline recall-before-reveal gates are enforced by the app **outside** user-editable prompt text so editing any prompt cannot weaken safety boundaries.
 
 ## 4. Models & Providers (OpenAI-Compatible BYOK + Self-Hosted)
 

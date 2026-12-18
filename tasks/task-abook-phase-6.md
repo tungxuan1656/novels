@@ -8,7 +8,7 @@
 ## Scope (Lean, High-Signal `LearnHarness` Loop)
 
 1. **Guided Study Preset (`guided_study`) & One Static Validated Tool (`study_propose_lesson`):**
-   - Add 4th editable prompt preset `StudyPromptPresetID.guidedStudy` (`"guided_study"`, `"Học chủ động"`, short `"Học sâu"`) in `AIStudyModels`, `DefaultsKeys`, `SettingsStore`, and `StudySettingsView` (first-turn Measure is prompt-guided; proposal schema, spoiler ceiling, and offline recall gates are natively enforced).
+   - Add 4th editable prompt preset `StudyPromptPresetID.guidedStudy` (`"guided_study"`, `"Học chủ động"`, short `"Học sâu"`) composed from 4 customizable `GuidedStudyPhase` prompts (`measure`, `plan`, `teach`, `practice`, capped at `600` chars/phase) alongside the 3 standard presets (capped at `1,500` chars each), plus a `Phương pháp Học chủ động` intro & locked-guardrails section in `StudySettingsView` (first-turn Measure is prompt-guided; proposal schema, spoiler ceiling, and offline recall gates are natively enforced).
    - Add one static model-only tool `study_propose_lesson` in `engines/pi-mobile/src/tools.ts` (`callers: ["model"]`, excluded from `codemode`, excluded on 0-book standalone turns; `replay: "safe"`):
      - Scoped to one attached book via `resolveTurnBook` (optional `bookId` iff 1 book attached; required if >1; defensive `no_book_attached` if 0).
      - Parameters: `proposalId`, `bookId?`, `goal` (1–300 chars), `steps` (2–4 ordered steps: `id`, `title`, `checkQuestion`, `rationale`, `unitIndex?`), `practicePrompt` (`id`, `prompt`, `rationale`, `unitIndex?`).

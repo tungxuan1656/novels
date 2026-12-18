@@ -182,6 +182,28 @@ extension BookToolService {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
+
+    var armedBookScopes: [StudyArmedBookScope] {
+        guard let armed = armedTurn else { return [] }
+        return armed.orderedAliases.compactMap { alias -> StudyArmedBookScope? in
+            guard let entry = armed.entriesByAlias[alias] else { return nil }
+            let totalUnits: Int
+            switch entry.pinned {
+                case let .epub(book, _, _):
+                    totalUnits = book.spine.count
+                case let .pdf(book, _):
+                    totalUnits = book.pageCount
+            }
+            return StudyArmedBookScope(
+                alias: entry.alias,
+                bookKey: entry.context.bookKey,
+                importId: entry.context.importId,
+                totalUnits: totalUnits,
+                maxAllowedUnit: entry.context.maxAllowedUnit,
+                spoilerGuardEnabled: entry.context.spoilerGuardEnabled
+            )
+        }
+    }
 }
 
 // swiftlint:enable switch_case_alignment trailing_comma

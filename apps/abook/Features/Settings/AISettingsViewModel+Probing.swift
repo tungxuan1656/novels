@@ -129,14 +129,40 @@ extension AISettingsViewModel {
     }
 
     func updatePrompt(_ text: String, for preset: StudyPromptPresetID) {
-        promptTexts[preset] = text
-        settingsStore.setPromptText(text, for: preset)
+        let clamped = text.count > StudyPromptPresetID.maxCustomChars
+            ? String(text.prefix(StudyPromptPresetID.maxCustomChars))
+            : text
+        promptTexts[preset] = clamped
+        settingsStore.setPromptText(clamped, for: preset)
         settingsStore.notifySettingsDidChange()
     }
 
     func resetPrompt(for preset: StudyPromptPresetID) {
         settingsStore.resetPrompt(for: preset)
         promptTexts[preset] = settingsStore.promptText(for: preset)
+        settingsStore.notifySettingsDidChange()
+    }
+
+    func updateGuidedPhasePrompt(_ text: String, for phase: GuidedStudyPhase) {
+        let clamped = text.count > GuidedStudyPhase.maxCustomChars
+            ? String(text.prefix(GuidedStudyPhase.maxCustomChars))
+            : text
+        guidedPhasePrompts[phase] = clamped
+        settingsStore.setGuidedPhasePrompt(clamped, for: phase)
+        settingsStore.notifySettingsDidChange()
+    }
+
+    func resetGuidedPhasePrompt(for phase: GuidedStudyPhase) {
+        settingsStore.resetGuidedPhasePrompt(for: phase)
+        guidedPhasePrompts[phase] = settingsStore.guidedPhasePrompt(for: phase)
+        settingsStore.notifySettingsDidChange()
+    }
+
+    func resetAllGuidedPhasePrompts() {
+        settingsStore.resetAllGuidedPhasePrompts()
+        for phase in GuidedStudyPhase.allCases {
+            guidedPhasePrompts[phase] = settingsStore.guidedPhasePrompt(for: phase)
+        }
         settingsStore.notifySettingsDidChange()
     }
 

@@ -31,6 +31,7 @@ final class AISettingsViewModel {
     var activeModel: ActiveModelSelection?
     var thinkingLevel: AIThinkingLevel = .off
     var promptTexts: [StudyPromptPresetID: String] = [:]
+    var guidedPhasePrompts: [GuidedStudyPhase: String] = [:]
 
     var draftName = ""
     var draftAPIKey = ""
@@ -118,7 +119,10 @@ final class AISettingsViewModel {
             }
         )
         promptTexts = Dictionary(
-            uniqueKeysWithValues: StudyPromptPresetID.allCases.map { ($0, settingsStore.promptText(for: $0)) }
+            uniqueKeysWithValues: StudyPromptPresetID.standardPresets.map { ($0, settingsStore.promptText(for: $0)) }
+        )
+        guidedPhasePrompts = Dictionary(
+            uniqueKeysWithValues: GuidedStudyPhase.allCases.map { ($0, settingsStore.guidedPhasePrompt(for: $0)) }
         )
         if let activeId = activeModel?.providerId, providers.contains(where: { $0.id == activeId }) {
             activeProviderId = activeId

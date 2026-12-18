@@ -34,7 +34,7 @@ AI Study Panel --sessions--> Session Picker (switch / new / delete; missing-book
 AI Study Panel --preset--> Prompt Preset Picker (Q&A Tutor / Chapter Analysis / MCQ Quiz / Guided Study)
 AI Study Panel --settings--> AI Configuration (direct sheet)
 Settings (General Hub) ──► AI Configuration ──► Provider Detail
-Settings (General Hub) ──► Study Configuration (edit 4 built-in presets + reset to default)
+Settings (General Hub) ──► Study Configuration (LearnHarness methodology overview, 4 guided phase prompts ≤ 600 chars/phase, 3 other presets ≤ 1,500 chars + reset)
 Settings (General Hub) ──► About ("Sách" overview & version footer)
 ```
 
