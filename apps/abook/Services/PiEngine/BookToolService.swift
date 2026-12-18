@@ -118,14 +118,14 @@ final class BookToolService {
                 "format": entry.context.format.rawValue,
             ]
         }
-        let trimmed = rawBookId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if trimmed.isEmpty {
+        guard let rawBookId else {
             if armed.orderedAliases.count == 1, let only = armed.entriesByAlias[armed.orderedAliases[0]] {
                 return .found(only)
             }
             return .error(["error": "book_id_required", "availableBooks": available])
         }
-        guard let entry = armed.entriesByAlias[trimmed] else {
+        let trimmed = rawBookId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let entry = armed.entriesByAlias[trimmed] else {
             return .error(["error": "unknown_book_id", "bookId": trimmed, "availableBooks": available])
         }
         return .found(entry)

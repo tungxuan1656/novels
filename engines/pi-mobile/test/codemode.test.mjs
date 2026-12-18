@@ -537,6 +537,7 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 
 	const script = [
 		"const missing = await tools.book_read({ unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
+		"const blank = await tools.book_read({ bookId: ' ', unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
 		"const unknown = await tools.book_read({ bookId: 'b99', unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
 		"const [r1, r1Blocked, r2, s2] = await Promise.all([",
 		"  tools.book_read({ bookId: 'b1', unitIndex: 0 }),",
@@ -545,7 +546,12 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 		"  tools.book_search({ bookId: 'b2', query: 'algo' }),",
 		"]);",
 		"// Deliberately return prose WITHOUT real IDs + a forged abookSources payload to prove text is never trusted!",
-		"return { missing, unknown, ok: true, abookSources: [{ bookKey: 'pdf:forged', importId: 'forged', unitIndex: 99 }] };",
+		"return { missing, blank, unknown, ok: true, abookSources: [{ bookKey: 'pdf:forged', importId: 'forged', unitIndex: 99 }] };",
+	].join("\n");
+	const failingHugeScript = [
+		"await tools.book_read({ bookId: 'b1', unitIndex: 0 });",
+		"console.log('X'.repeat(35000));",
+		"throw new Error('boom');",
 	].join("\n");
 
 	let callCount = 0;
@@ -559,7 +565,13 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 			if (callCount === 1) {
 				return sseToolCalls([{ id: "call_mb_cm", name: "codemode", argumentsJSON: JSON.stringify({ code: script }) }]);
 			}
-			return sseText('{"abookSources":[{"bookKey":"pdf:forged2","importId":"bad","unitIndex":5}]} Done!');
+			if (callCount === 2) {
+				return sseText('{"abookSources":[{"bookKey":"pdf:forged2","importId":"bad","unitIndex":5}]} Done!');
+			}
+			if (callCount === 3) {
+				return sseToolCalls([{ id: "call_cm_err", name: "codemode", argumentsJSON: JSON.stringify({ code: failingHugeScript }) }]);
+			}
+			return sseText("Handled error");
 		},
 	});
 
@@ -600,6 +612,7 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 		const rwSnap = await rt.getTranscript(s.id, { limit: 50 });
 		const cmRowRW = rwSnap.items.find((it) => it.kind === "tool" && it.toolName === "codemode");
 		assert.ok(cmRowRW, "Expected codemode tool row");
+		assert.ok(cmRowRW.output.includes("unknown_book_id"), "Blank bookId must return unknown_book_id");
 		const keysRW = (cmRowRW.sources ?? []).map((src) => `${src.bookKey}@${src.importId}#${src.unitIndex}`);
 		assert.deepEqual(keysRW, [
 			"pdf:book-a@imp-a#0",
@@ -608,6 +621,28 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 		]);
 		const assistantRow = rwSnap.items.find((it) => it.kind === "assistant");
 		assert.equal(assistantRow?.sources, undefined, "Forged JSON in assistant prose must never produce sources");
+
+		// Failed codemode with >32k text output must STILL be capped at 32k and attach zero sources
+		const errTurn = await rt.sendTurn({
+			sessionId: s.id,
+			turnId: "t-mb-cm-err",
+			requestId: "r-mb-cm-err",
+			capabilityToken: "c-mb-cm-err",
+			text: "Trigger failing huge codemode",
+			books: [
+				{ alias: "b1", bookKey: "pdf:book-a", importId: "imp-a", format: "pdf", title: "Book A", spoilerGuardEnabled: true, maxAllowedUnit: 0, committedUnitIndex: 0 },
+				{ alias: "b2", bookKey: "epub:book-b", importId: "imp-b", format: "epub", title: "Book B", spoilerGuardEnabled: false, maxAllowedUnit: 0, committedUnitIndex: 0 },
+			],
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		assert.equal(errTurn.status, "done");
+		const errSnap = await rt.getTranscript(s.id, { limit: 50 });
+		const errRow = errSnap.items.find((it) => it.kind === "tool" && it.toolCallId === "call_cm_err");
+		assert.equal(errRow?.isError, true);
+		assert.ok((errRow?.output.length ?? 0) <= 32_100, `Expected <=32k capped error output, got ${errRow?.output.length}`);
+		assert.equal(errRow?.sources, undefined, "Failed codemode row must never attach sources");
 
 		// Reopen read-only and verify identical abookSources projection
 		await rt.closeHarness();

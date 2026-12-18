@@ -423,6 +423,7 @@ struct EPUBWebView {
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
     var onSearchLocatorFailed: ((Int) -> Void)?
     var onSelectionChange: ((Int, String) -> Void)?
+    var onLandingCompleted: ((UUID) -> Void)?
     let pagerDriver: VerticalPagerGestureDriver?
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
@@ -438,7 +439,8 @@ struct EPUBWebView {
                 onLoadFailed: onLoadFailed,
                 onSamplerChange: onSamplerChange,
                 onSearchLocatorFailed: onSearchLocatorFailed,
-                onSelectionChange: onSelectionChange
+                onSelectionChange: onSelectionChange,
+                onLandingCompleted: onLandingCompleted
             ),
             pagerDriver: pagerDriver
         )

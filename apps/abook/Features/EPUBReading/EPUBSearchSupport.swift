@@ -233,11 +233,15 @@ extension EPUBWebViewCoordinator {
         switch request.action {
             case let .progress(progress):
                 let clamped = min(max(0, progress), 1)
+                let requestId = request.id
                 webView.evaluateJavaScript(
                     "window.__abookBridge && window.__abookBridge.scrollToProgress(\(clamped));",
                     in: nil,
                     in: epubBridgeWorld
-                ) { _ in }
+                ) { [weak self] _ in
+                    guard let self, self.currentGeneration == generation else { return }
+                    self.callbacks.onLandingCompleted?(requestId)
+                }
             case let .searchLocator(locator):
                 guard let encoded = jsonEncodedLiteral(locator) else {
                     callbacks.onSearchLocatorFailed?(generation)
@@ -296,6 +300,7 @@ extension EPUBReaderViewModel {
               book.spine.indices.contains(target)
         else { return }
         cancelPendingScrollSave()
+        pendingSourceReturnLandingId = nil
         if searchOrigin == nil {
             searchOrigin = EPUBSearchOrigin(
                 spineIndex: spineIndex,
@@ -319,8 +324,13 @@ extension EPUBReaderViewModel {
         if origin.spineIndex == spineIndex {
             let clamped = min(max(0, origin.scrollProgress), 1)
             latestScrollProgress = clamped
-            liveLandingRequest = EPUBLandingRequest(id: UUID(), action: .progress(clamped))
-            if !wasSourcePeek {
+            let request = EPUBLandingRequest(id: UUID(), action: .progress(clamped))
+            if wasSourcePeek {
+                // Keep write suppression armed until WebKit acknowledges the scroll-back landing.
+                pendingSourceReturnLandingId = request.id
+                liveLandingRequest = request
+            } else {
+                liveLandingRequest = request
                 persistPosition(for: book, spineIndex: spineIndex, scrollProgress: clamped)
             }
             lastSavedProgress = clamped
@@ -344,11 +354,23 @@ extension EPUBReaderViewModel {
     }
 
     /// Commits an explicit TOC jump without flushing an unconfirmed search preview first.
+    /// During an active AI source peek or cold preview, TOC navigation preserves the peek without persisting.
     func navigateFromTOC(spineIndex target: Int, fragment: String?) {
         guard let book, book.spine.indices.contains(target) else { return }
         let normalizedFragment = fragment.flatMap { $0.isEmpty ? nil : $0 }
-        if isPreviewOnly {
-            beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: normalizedFragment)
+        if isPreviewOnly || isSourcePeek {
+            cancelPendingScrollSave()
+            pendingRestoreSearchLocator = nil
+            if target == spineIndex {
+                if let normalizedFragment {
+                    pendingRestoreFragment = normalizedFragment
+                    scrollToFragmentRequest = (UUID(), normalizedFragment)
+                } else {
+                    liveLandingRequest = EPUBLandingRequest(id: UUID(), action: .progress(0))
+                }
+            } else {
+                beginDocumentLoad(spineIndex: target, restoreProgress: 0, restoreFragment: normalizedFragment)
+            }
             return
         }
         if target == spineIndex {

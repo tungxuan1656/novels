@@ -437,21 +437,27 @@ extension PiEngineCoreServicesTests {
             method: "book_read", params: ["capability": capDict, "unitIndex": 0]
         ) as? [String: Any]
         XCTAssertEqual(omitted?["error"] as? String, "book_id_required")
-
-        let unknown = try await service.handle(
-            method: "book_read", params: ["capability": capDict, "bookId": "b9", "unitIndex": 0]
-        ) as? [String: Any]
-        XCTAssertEqual(unknown?["error"] as? String, "unknown_book_id")
+        for badId in ["b9", " "] {
+            let res = try await service.handle(
+                method: "book_read", params: ["capability": capDict, "bookId": badId, "unitIndex": 0]
+            ) as? [String: Any]
+            XCTAssertEqual(res?["error"] as? String, "unknown_book_id")
+        }
 
         let blockedA = try await service.handle(
             method: "book_read", params: ["capability": capDict, "bookId": "b1", "unitIndex": 1]
         ) as? [String: Any]
         XCTAssertEqual(blockedA?["error"] as? String, "spoiler_blocked")
-
         let openB = try await service.handle(
             method: "book_read", params: ["capability": capDict, "bookId": "b2", "unitIndex": 1]
         ) as? [String: Any]
         XCTAssertTrue((openB?["text"] as? String)?.contains("Beta P2 open") == true)
+
+        try service.arm(capability: cap, contexts: [ctxA])
+        let blankSingle = try await service.handle(
+            method: "book_read", params: ["capability": capDict, "bookId": " ", "unitIndex": 0]
+        ) as? [String: Any]
+        XCTAssertEqual(blankSingle?["error"] as? String, "unknown_book_id")
 
         // Atomic pinning: stale book #2 rejects the whole arm call
         let staleB = TurnBookContext(

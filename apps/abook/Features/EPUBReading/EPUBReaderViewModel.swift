@@ -27,6 +27,7 @@ final class EPUBReaderViewModel {
     var liveLandingRequest: EPUBLandingRequest?
     var searchOrigin: EPUBSearchOrigin?
     var isSourcePeek = false
+    var pendingSourceReturnLandingId: UUID?
     @ObservationIgnored var suppressNextReadyPersist = false
     var isLoading = true
     var errorMessage: String?
@@ -35,7 +36,7 @@ final class EPUBReaderViewModel {
     @ObservationIgnored var liveProgressSampler: EPUBProgressSampler?
 
     var isSearchPeeking: Bool {
-        searchOrigin != nil || isPreviewOnly
+        searchOrigin != nil || isPreviewOnly || pendingSourceReturnLandingId != nil
     }
 
     var latestScrollProgress: Double = 0
@@ -209,7 +210,7 @@ final class EPUBReaderViewModel {
 
     /// Samples the live WebKit offset before flushing so explicit exit never drops a pending throttled scroll.
     func flushLiveProgress(timeoutMilliseconds: Int = 100) async {
-        guard book != nil, !isRestoring else { return }
+        guard book != nil, !isRestoring, !isSearchPeeking else { return }
         let expectedGeneration = loadGeneration
         if let sampler = liveProgressSampler,
            let sample = await Self.sampleWithTimeout(milliseconds: timeoutMilliseconds, sampler: sampler)
@@ -253,6 +254,7 @@ final class EPUBReaderViewModel {
     ) {
         debounceTask?.cancel()
         debounceTask = nil
+        pendingSourceReturnLandingId = nil
         chapterLoadError = nil
         spineIndex = target
         loadGeneration += 1
@@ -331,7 +333,7 @@ extension EPUBReaderViewModel {
     }
 
     func handleBridgeScroll(generation: Int, progress: Double) {
-        guard generation == loadGeneration, !isRestoring else { return }
+        guard generation == loadGeneration, !isRestoring, pendingSourceReturnLandingId == nil else { return }
         let clamped = min(max(0, progress), 1)
         if clamped == lastSavedProgress {
             cancelPendingScrollSave()
@@ -349,6 +351,13 @@ extension EPUBReaderViewModel {
     func handleBridgeSwipeBlocked(generation: Int, isBlocked: Bool) {
         guard generation == loadGeneration else { return }
         isHorizontalSwipeBlocked = isBlocked
+    }
+
+    func markSourceReturnLandingCompleted(_ requestId: UUID) {
+        guard pendingSourceReturnLandingId == requestId else { return }
+        pendingSourceReturnLandingId = nil
+        lastSavedProgress = latestScrollProgress
+        hasUnsavedScrollProgress = false
     }
 }
 

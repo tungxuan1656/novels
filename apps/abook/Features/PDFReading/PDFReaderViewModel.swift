@@ -96,6 +96,7 @@ final class PDFReaderViewModel {
     var navigationCommand: PDFNavigationCommand?
     var searchOrigin: PDFSearchOrigin?
     var isSourcePeek = false
+    var pendingSourceReturnCommandId: UUID?
     var errorMessage: String?
 
     @ObservationIgnored var liveAnchorSampler: (() -> (pageIndex: Int, verticalOffset: Double)?)?
@@ -104,7 +105,7 @@ final class PDFReaderViewModel {
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
 
     var isSearchPeeking: Bool {
-        searchOrigin != nil || isPreviewOnly
+        searchOrigin != nil || isPreviewOnly || pendingSourceReturnCommandId != nil
     }
 
     /// Committed reading page for Spoiler Guard. Tracked independently from transient loads and search peeks.
@@ -207,7 +208,7 @@ final class PDFReaderViewModel {
     }
 
     func handleViewportChanged(pageIndex: Int, verticalOffset: Double) {
-        guard let book, !isRestoring else { return }
+        guard let book, !isRestoring, pendingSourceReturnCommandId == nil else { return }
         let clampedPage = min(max(0, pageIndex), max(0, book.pageCount - 1))
         let clampedOffset = min(max(0, verticalOffset), 1)
         currentPageIndex = clampedPage
@@ -239,6 +240,7 @@ final class PDFReaderViewModel {
 
     func navigateTo(pageIndex target: Int) {
         guard let book, target >= 0, target < book.pageCount else { return }
+        pendingSourceReturnCommandId = nil
         if isSearchPeeking {
             cancelPendingSave()
             currentPageIndex = target
@@ -261,6 +263,7 @@ final class PDFReaderViewModel {
         guard case let .pdf(pageIndex, utf16Start, utf16Length, _) = match.target,
               let book, pageIndex >= 0, pageIndex < book.pageCount
         else { return }
+        pendingSourceReturnCommandId = nil
 
         if searchOrigin == nil {
             if let sampled = liveAnchorSampler?() {
@@ -307,6 +310,7 @@ final class PDFReaderViewModel {
             )
         }
         isSourcePeek = true
+        pendingSourceReturnCommandId = nil
         cancelPendingSave()
         hasUnsavedAnchor = false
         currentPageIndex = target
@@ -324,15 +328,26 @@ final class PDFReaderViewModel {
         cancelPendingSave()
         currentPageIndex = origin.pageIndex
         currentVerticalOffset = origin.verticalOffset
-        navigationCommand = PDFNavigationCommand(
+        let command = PDFNavigationCommand(
             action: .anchor(pageIndex: origin.pageIndex, verticalOffset: origin.verticalOffset)
         )
         if wasSourcePeek {
+            // Keep write suppression armed until PDFKitView applies the return anchor command.
+            pendingSourceReturnCommandId = command.id
+            navigationCommand = command
             lastSavedAnchor = (origin.pageIndex, origin.verticalOffset)
             hasUnsavedAnchor = false
         } else {
+            navigationCommand = command
             persistCurrentAnchor()
         }
+    }
+
+    func markSourceReturnCommandApplied(_ commandId: UUID) {
+        guard pendingSourceReturnCommandId == commandId else { return }
+        pendingSourceReturnCommandId = nil
+        lastSavedAnchor = (currentPageIndex, currentVerticalOffset)
+        hasUnsavedAnchor = false
     }
 
     func confirmStayAtCurrentLocation() {

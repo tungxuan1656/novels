@@ -192,7 +192,8 @@ private extension PDFReaderView {
                         unitIndex: pageIndex,
                         text: text
                     )
-                }
+                },
+                onNavigationCommandApplied: { viewModel.markSourceReturnCommandApplied($0) }
             )
         }
     }

@@ -17,6 +17,7 @@ struct PDFKitView {
     let onViewportChanged: (Int, Double) -> Void
     let onSamplerChange: ((() -> (pageIndex: Int, verticalOffset: Double)?)?) -> Void
     var onSelectionChange: ((Int, String) -> Void)?
+    var onNavigationCommandApplied: ((UUID) -> Void)?
 }
 
 @MainActor
@@ -25,6 +26,7 @@ final class PDFKitViewCoordinator: NSObject {
     var onRestoreCompleted: () -> Void
     var onViewportChanged: (Int, Double) -> Void
     var onSelectionChange: ((Int, String) -> Void)?
+    var onNavigationCommandApplied: ((UUID) -> Void)?
     var didPerformInitialRestore = false
     var pendingRestoreAnchor: (pageIndex: Int, verticalOffset: Double)?
     var lastHandledCommandID: UUID?
@@ -184,6 +186,8 @@ final class PDFKitViewCoordinator: NSObject {
         }
         // swiftlint:enable switch_case_alignment
         settledScrollY = currentScrollOrigin(in: pdfView)?.y
+        let appliedId = command.id
+        DispatchQueue.main.async { [weak self] in self?.onNavigationCommandApplied?(appliedId) }
     }
 
     func sampleCurrentAnchor() -> (pageIndex: Int, verticalOffset: Double)? {
@@ -395,6 +399,7 @@ extension PDFKitView: UIViewRepresentable {
             onViewportChanged: onViewportChanged
         )
         coordinator.onSelectionChange = onSelectionChange
+        coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         return coordinator
     }
 
@@ -408,12 +413,8 @@ extension PDFKitView: UIViewRepresentable {
         view.document = document
         context.coordinator.pendingRestoreAnchor = initialRestoreAnchor
         context.coordinator.attach(to: view)
-        onSamplerChange { [weak coordinator = context.coordinator] in
-            coordinator?.sampleCurrentAnchor()
-        }
-        DispatchQueue.main.async {
-            context.coordinator.applyInitialRestoreIfReady()
-        }
+        onSamplerChange { [weak coordinator = context.coordinator] in coordinator?.sampleCurrentAnchor() }
+        DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         return view
     }
 
@@ -421,14 +422,13 @@ extension PDFKitView: UIViewRepresentable {
         context.coordinator.onRestoreCompleted = onRestoreCompleted
         context.coordinator.onViewportChanged = onViewportChanged
         context.coordinator.onSelectionChange = onSelectionChange
+        context.coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         uiView.backgroundColor = UIColor(chromeBackgroundColor)
         if uiView.document !== document {
             uiView.document = document
         }
         if !context.coordinator.didPerformInitialRestore {
-            DispatchQueue.main.async {
-                context.coordinator.applyInitialRestoreIfReady()
-            }
+            DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         } else {
             context.coordinator.handleViewSizeChangeIfNeeded()
         }
@@ -447,6 +447,7 @@ extension PDFKitView: NSViewRepresentable {
             onViewportChanged: onViewportChanged
         )
         coordinator.onSelectionChange = onSelectionChange
+        coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         return coordinator
     }
 
@@ -460,12 +461,8 @@ extension PDFKitView: NSViewRepresentable {
         view.document = document
         context.coordinator.pendingRestoreAnchor = initialRestoreAnchor
         context.coordinator.attach(to: view)
-        onSamplerChange { [weak coordinator = context.coordinator] in
-            coordinator?.sampleCurrentAnchor()
-        }
-        DispatchQueue.main.async {
-            context.coordinator.applyInitialRestoreIfReady()
-        }
+        onSamplerChange { [weak coordinator = context.coordinator] in coordinator?.sampleCurrentAnchor() }
+        DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         return view
     }
 
@@ -473,14 +470,13 @@ extension PDFKitView: NSViewRepresentable {
         context.coordinator.onRestoreCompleted = onRestoreCompleted
         context.coordinator.onViewportChanged = onViewportChanged
         context.coordinator.onSelectionChange = onSelectionChange
+        context.coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         nsView.backgroundColor = NSColor(chromeBackgroundColor)
         if nsView.document !== document {
             nsView.document = document
         }
         if !context.coordinator.didPerformInitialRestore {
-            DispatchQueue.main.async {
-                context.coordinator.applyInitialRestoreIfReady()
-            }
+            DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         } else {
             context.coordinator.handleViewSizeChangeIfNeeded()
         }

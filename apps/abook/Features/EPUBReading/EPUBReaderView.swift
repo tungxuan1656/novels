@@ -251,6 +251,7 @@ private extension EPUBReaderView {
                         }
                     },
                     onSelectionChange: { handleSelectionChange(generation: $0, text: $1) },
+                    onLandingCompleted: { viewModel.markSourceReturnLandingCompleted($0) },
                     pagerDriver: pagerDriver
                 )
                 if let chapterError = viewModel.chapterLoadError {

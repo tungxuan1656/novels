@@ -194,8 +194,7 @@ function resolveTurnBook(
 	if (turn.books.length === 0) {
 		return { error: { error: "no_book_attached" } };
 	}
-	const trimmed = (rawBookId ?? "").trim();
-	if (trimmed.length === 0) {
+	if (rawBookId === undefined) {
 		if (turn.books.length === 1) {
 			return { book: turn.books[0] };
 		}
@@ -206,7 +205,8 @@ function resolveTurnBook(
 			},
 		};
 	}
-	const matched = turn.books.find((b) => b.alias === trimmed);
+	const trimmed = rawBookId.trim();
+	const matched = trimmed.length > 0 ? turn.books.find((b) => b.alias === trimmed) : undefined;
 	if (!matched) {
 		return {
 			error: {
@@ -277,16 +277,13 @@ function wrapCodemodeForProvenance(codemodeTool: ToolRegistration) {
 			if ("kind" in baseResult && baseResult.kind !== undefined) {
 				return baseResult;
 			}
-			if (baseResult.isError) {
-				return baseResult;
-			}
 
 			const cappedOutput = capTextOutput(
 				baseResult.output as readonly ({ type: string; text?: string } & Record<string, unknown>)[] | undefined,
 				MAX_CODEMODE_OUTPUT_CHARS,
 			) as typeof baseResult.output;
 
-			if (collected.length === 0) {
+			if (baseResult.isError || collected.length === 0) {
 				return cappedOutput === baseResult.output ? baseResult : { ...baseResult, output: cappedOutput };
 			}
 
