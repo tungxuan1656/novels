@@ -12,12 +12,19 @@
 4. `pi-mobile` streams the response in real time, calling native read-only book tools (`book_outline`, `book_read`, `book_search`) and sandboxed `codemode` across 1–5 attached books on demand instead of pasting whole books into context.
 5. Verified tool outputs (`book_read`, `book_search`, including nested `codemode` calls) and vetted `"Hỏi AI"` user passages persist trusted `abookSources` metadata, rendered natively as `"Đã dựa trên"` chips next to their originating rows. Tapping a live exact-revision chip peeks that chapter/page without changing committed reading progress or `activeSession`; stale or deleted revisions render disabled.
 
-### Active Recall & Quiz Practice (v1)
+### Guided Study Loop (`Measure → Plan → Teach → Practice`)
+
+1. User chooses the **`Học chủ động` (`guided_study`)** preset in a book-attached conversation to study a concept or chapter deeply.
+2. **Measure (prompt-guided):** The tutor asks for a prediction and `"Vì sao bạn nghĩ vậy?"` before giving away the explanation (accepting `"Chưa chắc"` as valid).
+3. **Plan (`study_propose_lesson`):** Once the learner responds, the agent proposes a single-book 2–4 step outline and 1 varied transfer practice prompt (phrased without giving away the target concept). The proposal renders inline under its committed tool result row with an explicit **`"Lưu lộ trình học"`** button; native user action saves it atomically to the book's per-revision `study_loop.json` (independent of chat SQLite).
+4. **Teach & Practice (100% offline in `StudyLoopSheet`):** Opened from the reader's `graduationcap` button (`Lộ trình` | `Ôn luyện`). Each step and transfer card keeps explanations and source peeks hidden until the learner submits trimmed reasoning (`revealedBeforeAttempt = false`) or taps explicit `"Chưa chắc / Xem giải thích"` (`revealedBeforeAttempt = true`). Marking `"Cần ôn lại"` offers an immediate **"Thử giải thích lại"** repair pass; `"Đã nắm"` enables explicit step advancement and points to the transfer card; `"Bỏ qua"` records `.skipped` without equating it to mastery. Post-reveal source peeks use revision-verified `StudySourcePreviewSheet` without advancing committed progress.
+
+### Active Recall & Quiz Practice
 
 1. User triggers the Quiz preset or asks for practice questions over the current chapter/page or book (within the Spoiler Guard bound).
 2. For structured practice, the agent calls `study_present_quiz` to emit **1–5 interactive MCQ cards** (replay-idempotent).
    - User taps an option → immediate feedback showing correctness, explanation, and plain chapter/page reference.
-3. For open-ended recall or Socratic follow-ups, the agent simply asks and evaluates answers in normal chat turns (no separate structured short-answer card schema in v1).
+3. For open-ended recall or Socratic follow-ups, the agent asks and evaluates answers in normal chat turns or proposes a guided lesson via `study_propose_lesson`.
 
 ### Session Management (Independent Conversations)
 
@@ -38,15 +45,16 @@
   - Passage selection (`"Hỏi AI"`): blocked or prompts to unlock Spoiler Guard if the selected passage comes from a peeked unit past `maxAllowedUnit`.
 - **Turn binding & per-book guard:** Each attached book carries its own `spoilerGuardEnabled` setting (persisted via CAS `setSpoilerGuard`) and committed `maxAllowedUnit`, bound together at send time as `(alias, bookKey, importId, maxAllowedUnit, spoilerGuardEnabled)`. Turning Spoiler Guard back ON prevents future tool access past `maxAllowedUnit` for that book but cannot retract answers or context already sent in earlier turns.
 
-## 3. Fixed Editable Prompt Presets (v1)
+## 3. Fixed Editable Prompt Presets
 
-Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable prompt presets** stored in `UserDefaults` (`SettingsStore`) with one-tap reset-to-default per preset:
+Instead of a filesystem Markdown skill loader, ABook provides **4 fixed editable prompt presets** stored in `UserDefaults` (`SettingsStore`) with one-tap reset-to-default per preset:
 
 | Preset | Default Purpose |
 |---|---|
 | `qa_tutor` (default) | Grounded Q&A and concept explanation citing chapters/pages; invites active recall when useful |
 | `chapter_analysis` | Structured breakdown of main arguments, key terms, and core takeaways for the current chapter/section |
 | `mcq_quiz` | Generates 3–5 targeted MCQ cards via `study_present_quiz` to test comprehension |
+| `guided_study` | `LearnHarness` guided study (`Measure → Plan → Teach → Practice`): probes prediction + reasoning first, then proposes a 2–4 step outline and transfer practice card via `study_propose_lesson` |
 
 - System-level Spoiler Guard instructions and native tool rules are injected by the app **outside** user-editable prompt text so editing a preset cannot bypass tool safety.
 
