@@ -97,8 +97,15 @@ extension AIStudyViewModel {
         pendingAttachmentMutation = nil
         isUpdatingAttachment = true
         errorMessage = nil
-        defer { isUpdatingAttachment = false }
+        await performPendingAttachmentMutation(mutation, session: session)
+        isUpdatingAttachment = false
+        await drainPendingSessionRefreshIfIdle()
+    }
 
+    private func performPendingAttachmentMutation(
+        _ mutation: PendingAttachmentMutation,
+        session: StudySessionSummary
+    ) async {
         do {
             let updated: StudySessionSummary
             // swiftlint:disable switch_case_alignment
@@ -141,8 +148,6 @@ extension AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
-        isUpdatingAttachment = false
-        await drainPendingSessionRefreshIfIdle()
     }
 
     func attachBook(_ item: LibraryItem) async {
@@ -153,8 +158,12 @@ extension AIStudyViewModel {
         else { return }
         isUpdatingAttachment = true
         errorMessage = nil
-        defer { isUpdatingAttachment = false }
+        await performAttachBook(item, session: session)
+        isUpdatingAttachment = false
+        await drainPendingSessionRefreshIfIdle()
+    }
 
+    private func performAttachBook(_ item: LibraryItem, session: StudySessionSummary) async {
         let context: TurnBookContext
         let title: String
         // swiftlint:disable switch_case_alignment
@@ -193,8 +202,6 @@ extension AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
-        isUpdatingAttachment = false
-        await drainPendingSessionRefreshIfIdle()
     }
 
     func applyUpdatedSessionAfterAttachmentEdit(_ updated: StudySessionSummary) {

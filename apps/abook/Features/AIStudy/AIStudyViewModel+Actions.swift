@@ -329,12 +329,9 @@ private extension AIStudyViewModel {
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
             guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
-            // The session/attachment the user approved must be unchanged through admission.
-            if let admissionSignature, admissionSignature != currentAttachmentSignature {
-                errorMessage = BookToolError.revisionMismatch.localizedDescription
-                return false
-            }
-            guard !isSelectedSessionReadOnly, !isBookDeleted, !isBookRevisionStale else {
+            guard isAdmissionSignatureValid(admissionSignature),
+                  !isSelectedSessionReadOnly, !isBookDeleted, !isBookRevisionStale
+            else {
                 errorMessage = BookToolError.revisionMismatch.localizedDescription
                 return false
             }
@@ -342,10 +339,12 @@ private extension AIStudyViewModel {
             if action == .draft, !validateAttachedPassage(previousPassage, context: context) {
                 return false
             }
-            let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let sessionId = try await resolveSessionIdForSend(context: context, model: model)
             let finalContext = makeTurnContext()
-            if let admissionSignature, admissionSignature != currentAttachmentSignature {
+            if action == .draft, !validateAttachedPassage(previousPassage, context: finalContext) {
+                return false
+            }
+            guard isAdmissionSignatureValid(admissionSignature) else {
                 errorMessage = BookToolError.revisionMismatch.localizedDescription
                 return false
             }
@@ -353,6 +352,7 @@ private extension AIStudyViewModel {
             guard let immutableSnapshot = verifyConsentedProviderSnapshot(for: provider, action: action) else {
                 return false
             }
+            let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             if action == .draft {
                 draftText = ""
                 attachedPassage = nil
@@ -385,6 +385,11 @@ private extension AIStudyViewModel {
             }
             return false
         }
+    }
+
+    private func isAdmissionSignatureValid(_ admissionSignature: String?) -> Bool {
+        guard let admissionSignature else { return true }
+        return admissionSignature == currentAttachmentSignature
     }
 
     func verifyConsentedProviderSnapshot(

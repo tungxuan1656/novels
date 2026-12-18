@@ -1,13 +1,20 @@
 import Foundation
 
 extension AISettingsViewModel {
-    func saveAPIKey(_ rawKey: String, forProviderId providerId: String) {
+    @discardableResult
+    func saveAPIKey(_ rawKey: String, forProviderId providerId: String) -> Bool {
         errorMessage = nil
-        guard settingsStore.provider(withId: providerId) != nil else { return }
+        guard let live = settingsStore.provider(withId: providerId) else { return false }
+        do {
+            _ = try AIProviderURLResolver.resolve(baseUrl: live.baseUrl, useExactRequestURL: live.useExactRequestURL)
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
         let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             errorMessage = String(localized: "settings.ai.emptyKey", defaultValue: "Vui lòng nhập API key hợp lệ.")
-            return
+            return false
         }
         do {
             try keyStore.saveKey(trimmed, forProvider: providerId)
@@ -25,14 +32,17 @@ extension AISettingsViewModel {
             statusMessage = String(localized: "settings.ai.keySaved", defaultValue: "Đã lưu API key vào Keychain.")
             ensureDefaultActiveModelIfUnset(forProviderId: providerId)
             syncCoordinatorProviders()
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
-    func clearAPIKey(forProviderId providerId: String) {
+    @discardableResult
+    func clearAPIKey(forProviderId providerId: String) -> Bool {
         errorMessage = nil
-        guard let live = settingsStore.provider(withId: providerId) else { return }
+        guard let live = settingsStore.provider(withId: providerId) else { return false }
         do {
             try keyStore.deleteKey(forProvider: providerId)
             builtInKeyStatus[providerId] = false
@@ -47,8 +57,10 @@ extension AISettingsViewModel {
             }
             statusMessage = String(localized: "settings.ai.keyCleared", defaultValue: "Đã xóa API key khỏi Keychain.")
             syncCoordinatorProviders()
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
@@ -143,16 +155,41 @@ extension AISettingsViewModel {
         }
     }
 
+    private func resolveProbeKey(for provider: AIProviderConfig) throws -> String? {
+        if !provider.requiresAPIKey, provider.authHeaderStyle == .none {
+            return nil
+        }
+        let stored = try keyStore.readKey(forProvider: provider.id)
+        let trimmed = stored?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed?.isEmpty == false) ? trimmed : nil
+    }
+
+    private func currentProbeKeySignature(forProviderId id: String) -> String? {
+        guard let live = settingsStore.provider(withId: id) else { return nil }
+        do {
+            return try resolveProbeKey(for: live) ?? ""
+        } catch {
+            return nil
+        }
+    }
+
     func fetchModelsForSelectedProvider() async {
         guard !isFetchingModels, let live = prepareSelectedProviderForProbe() else { return }
         let id = live.id
+        let probedKey: String?
+        do {
+            probedKey = try resolveProbeKey(for: live)
+        } catch {
+            probeErrorMessage = error.localizedDescription
+            return
+        }
 
         fetchGeneration += 1
         let gen = fetchGeneration
         let probedBaseURL = live.baseUrl
         let probedExact = live.useExactRequestURL
-        let probedKey = try? keyStore.readKey(forProvider: id)
-        let probedKeyNormalized = (probedKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let probedKeyNormalized = probedKey ?? ""
+        let originalModelIds = live.models.map(\.id)
         isFetchingModels = true
         probeErrorMessage = nil
         probeStatusMessage = nil
@@ -168,12 +205,13 @@ extension AISettingsViewModel {
                 useExactRequestURL: probedExact,
                 apiKey: probedKey
             )
-            guard currentNormalizedKey(forProviderId: id) == probedKeyNormalized,
+            guard currentProbeKeySignature(forProviderId: id) == probedKeyNormalized,
                   settingsStore.mergeFetchedModels(
                       forProviderId: id,
                       modelIds: fetched,
                       expectedBaseUrl: probedBaseURL,
-                      expectedUseExactRequestURL: probedExact
+                      expectedUseExactRequestURL: probedExact,
+                      expectedModelIds: originalModelIds
                   ) != nil
             else { return }
             syncCoordinatorProviders()
@@ -198,10 +236,6 @@ extension AISettingsViewModel {
         }
     }
 
-    private func currentNormalizedKey(forProviderId id: String) -> String {
-        ((try? keyStore.readKey(forProvider: id)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     private func probeMatchesSelectedProvider(
         id: String,
         baseUrl: String,
@@ -211,21 +245,17 @@ extension AISettingsViewModel {
         selectedProviderId == id
             && selectedProvider?.baseUrl == baseUrl
             && selectedProvider?.useExactRequestURL == useExact
-            && currentNormalizedKey(forProviderId: id) == normalizedKey
+            && currentProbeKeySignature(forProviderId: id) == normalizedKey
     }
 
     func testConnectionForSelectedProvider() async {
-        guard let id = selectedProviderId, !isTestingConnection else { return }
-        guard commitSelectedProviderEdits() else { return }
-        guard commitDraftAPIKey(forProviderId: id) else { return }
-        guard let live = settingsStore.provider(withId: id) else { return }
+        guard !isTestingConnection, let live = prepareSelectedProviderForProbe() else { return }
+        let id = live.id
+        let probedKey: String?
         do {
-            _ = try AIProviderURLResolver.resolve(
-                baseUrl: live.baseUrl,
-                useExactRequestURL: live.useExactRequestURL
-            )
+            probedKey = try resolveProbeKey(for: live)
         } catch {
-            errorMessage = error.localizedDescription
+            probeErrorMessage = error.localizedDescription
             return
         }
 
@@ -233,8 +263,7 @@ extension AISettingsViewModel {
         let gen = testGeneration
         let probedBaseURL = live.baseUrl
         let probedExact = live.useExactRequestURL
-        let probedKey = try? keyStore.readKey(forProvider: id)
-        let probedKeyNormalized = (probedKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let probedKeyNormalized = probedKey ?? ""
         let modelId = selectedTestModelId ?? (probedExact ? live.models.first?.id : nil)
         isTestingConnection = true
         probeErrorMessage = nil
@@ -252,13 +281,13 @@ extension AISettingsViewModel {
                 apiKey: probedKey,
                 modelId: modelId
             )
-            let currentKeyNormalized = ((try? keyStore.readKey(forProvider: id)) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
             if testGeneration == gen,
-               selectedProviderId == id,
-               selectedProvider?.baseUrl == probedBaseURL,
-               selectedProvider?.useExactRequestURL == probedExact,
-               currentKeyNormalized == probedKeyNormalized
+               probeMatchesSelectedProvider(
+                   id: id,
+                   baseUrl: probedBaseURL,
+                   useExact: probedExact,
+                   normalizedKey: probedKeyNormalized
+               )
             { // swiftlint:disable:this opening_brace
                 probeStatusMessage = String(
                     localized: "settings.ai.testConnectionSuccess",
@@ -266,13 +295,13 @@ extension AISettingsViewModel {
                 )
             }
         } catch {
-            let currentKeyNormalized = ((try? keyStore.readKey(forProvider: id)) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
             if testGeneration == gen,
-               selectedProviderId == id,
-               selectedProvider?.baseUrl == probedBaseURL,
-               selectedProvider?.useExactRequestURL == probedExact,
-               currentKeyNormalized == probedKeyNormalized
+               probeMatchesSelectedProvider(
+                   id: id,
+                   baseUrl: probedBaseURL,
+                   useExact: probedExact,
+                   normalizedKey: probedKeyNormalized
+               )
             { // swiftlint:disable:this opening_brace
                 probeErrorMessage = error.localizedDescription
             }
@@ -285,12 +314,10 @@ extension AISettingsViewModel {
         patch: inout AIProviderFieldPatch,
         baseline: inout ProviderDraftBaseline
     ) throws -> Bool {
-        let hadKey = hasStoredKey(forProviderId: id)
-        if hadKey {
-            // Fail closed: if the old credential cannot be removed, the origin change MUST NOT commit.
-            try keyStore.deleteKey(forProvider: id)
-            builtInKeyStatus[id] = false
-        }
+        let hadKey = builtInKeyStatus[id] == true || hasStoredKey(forProviderId: id)
+        // Always perform an idempotent, throwing delete on origin change rather than inferring absence from read.
+        try keyStore.deleteKey(forProvider: id)
+        builtInKeyStatus[id] = false
         if draftAPIKey == baseline.apiKey {
             draftAPIKey = ""
         }
@@ -317,7 +344,9 @@ extension AISettingsViewModel {
             draftRequiresAPIKey = live.requiresAPIKey
             baseline.requiresAPIKey = live.requiresAPIKey
         }
-        let liveKey = (try? keyStore.readKey(forProvider: live.id)) ?? ""
+        let liveKey = (!live.requiresAPIKey && live.authHeaderStyle == .none)
+            ? ""
+            : ((try? keyStore.readKey(forProvider: live.id)) ?? "")
         if draftAPIKey == baseline.apiKey {
             draftAPIKey = liveKey
             baseline.apiKey = liveKey
@@ -384,7 +413,9 @@ extension AISettingsViewModel {
             clearDrafts()
             return
         }
-        let storedKey = (try? keyStore.readKey(forProvider: id)) ?? ""
+        let storedKey = (!provider.requiresAPIKey && provider.authHeaderStyle == .none)
+            ? ""
+            : ((try? keyStore.readKey(forProvider: id)) ?? "")
         draftName = provider.name
         draftBaseURL = provider.baseUrl
         draftUseExactRequestURL = provider.useExactRequestURL

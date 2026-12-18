@@ -181,8 +181,13 @@ extension AIStudyViewModel {
             return
         }
         isCreatingSession = true
-        defer { isCreatingSession = false }
         errorMessage = nil
+        await performCreateNewSession(model: model)
+        isCreatingSession = false
+        await drainPendingSessionRefreshIfIdle()
+    }
+
+    private func performCreateNewSession(model: ActiveModelSelection) async {
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
             guard !isBookDeleted, !isBookRevisionStale else {
@@ -217,8 +222,6 @@ extension AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
-        isCreatingSession = false
-        await drainPendingSessionRefreshIfIdle()
     }
 
     func deleteSelectedSession() async {

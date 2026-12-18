@@ -112,7 +112,10 @@ final class AISettingsViewModel {
         activeModel = settingsStore.aiActiveModel
         thinkingLevel = settingsStore.aiThinkingLevel
         builtInKeyStatus = Dictionary(
-            uniqueKeysWithValues: providers.map { ($0.id, hasStoredKey(forProviderId: $0.id)) }
+            uniqueKeysWithValues: providers.map {
+                let isKeyless = !$0.requiresAPIKey && $0.authHeaderStyle == .none
+                return ($0.id, isKeyless ? false : hasStoredKey(forProviderId: $0.id))
+            }
         )
         promptTexts = Dictionary(
             uniqueKeysWithValues: StudyPromptPresetID.allCases.map { ($0, settingsStore.promptText(for: $0)) }
@@ -168,8 +171,8 @@ final class AISettingsViewModel {
     func flushCurrentDrafts() {
         guard let currentId = selectedProviderId else { return }
         commitSelectedProviderName()
-        commitSelectedProviderEdits(silently: true)
-        commitDraftAPIKey(forProviderId: currentId)
+        guard commitSelectedProviderEdits(silently: true) else { return }
+        _ = commitDraftAPIKey(forProviderId: currentId, silently: true)
     }
 
     @discardableResult
@@ -214,9 +217,9 @@ final class AISettingsViewModel {
         }
         let oldOrigin = AIProviderURLResolver.canonicalOrigin(for: live.baseUrl)
         let newOrigin = AIProviderURLResolver.canonicalOrigin(for: preset.baseUrl)
-        let originChanged = oldOrigin != nil && newOrigin != oldOrigin
-        let hadKeyBefore = hasStoredKey(forProviderId: id)
-        if originChanged, hadKeyBefore {
+        let originChanged = newOrigin != oldOrigin
+        let hadKeyBefore = builtInKeyStatus[id] == true || hasStoredKey(forProviderId: id)
+        if originChanged {
             do {
                 try keyStore.deleteKey(forProvider: id)
             } catch {
@@ -351,7 +354,7 @@ extension AISettingsViewModel {
         if draftBaseURL != baseline.baseUrl {
             patch.baseUrl = trimmedURL
             let oldOrigin = AIProviderURLResolver.canonicalOrigin(for: live.baseUrl)
-            originChanged = oldOrigin != nil && AIProviderURLResolver.canonicalOrigin(for: trimmedURL) != oldOrigin
+            originChanged = AIProviderURLResolver.canonicalOrigin(for: trimmedURL) != oldOrigin
         }
         if draftUseExactRequestURL != baseline.useExactRequestURL {
             patch.useExactRequestURL = draftUseExactRequestURL
@@ -360,35 +363,57 @@ extension AISettingsViewModel {
     }
 
     @discardableResult
-    func commitDraftAPIKey(forProviderId providerId: String? = nil) -> Bool {
+    func commitDraftAPIKey(forProviderId providerId: String? = nil, silently: Bool = false) -> Bool {
         guard let id = providerId ?? selectedProviderId,
-              let live = settingsStore.provider(withId: id),
-              let baseline = draftBaseline,
-              baseline.providerId == id
+              let initialBaseline = draftBaseline,
+              initialBaseline.providerId == id
         else { return true }
         let trimmedDraft = draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedBaseline = baseline.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBaseline = initialBaseline.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedDraft != trimmedBaseline else { return true }
 
-        // Prevent a stale draft from binding a key to an endpoint that a sibling window changed.
+        let endpointDirty = draftBaseURL != initialBaseline.baseUrl
+            || draftUseExactRequestURL != initialBaseline.useExactRequestURL
+        if endpointDirty, !commitSelectedProviderEdits(silently: silently) {
+            return false
+        }
+
+        guard let live = settingsStore.provider(withId: id),
+              let baseline = draftBaseline,
+              baseline.providerId == id
+        else { return false }
+
+        // Prevent a stale or uncommitted draft from binding a key to a different live endpoint.
+        let trimmedDraftURL = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let endpointChangedExternally = live.baseUrl != baseline.keyEndpointBaseUrl
             || live.useExactRequestURL != baseline.keyEndpointUseExactRequestURL
         if endpointChangedExternally {
-            errorMessage = String(
-                localized: "settings.ai.endpointChangedExternally",
-                defaultValue: """
-                URL của nhà cung cấp đã được thay đổi ở cửa sổ khác. \
-                Vui lòng kiểm tra lại trước khi lưu API key.
-                """
-            )
+            if !silently {
+                errorMessage = String(
+                    localized: "settings.ai.endpointChangedExternally",
+                    defaultValue: """
+                    URL của nhà cung cấp đã được thay đổi ở cửa sổ khác. \
+                    Vui lòng kiểm tra lại trước khi lưu API key.
+                    """
+                )
+            }
             loadDrafts(forProviderId: id)
             return false
         }
-        if trimmedDraft.isEmpty {
-            clearAPIKey(forProviderId: id)
-        } else {
-            saveAPIKey(trimmedDraft, forProviderId: id)
+        guard trimmedDraftURL == live.baseUrl, draftUseExactRequestURL == live.useExactRequestURL else {
+            return false
         }
-        return true
+        if trimmedDraft.isEmpty {
+            return clearAPIKey(forProviderId: id)
+        }
+        do {
+            _ = try AIProviderURLResolver.resolve(baseUrl: live.baseUrl, useExactRequestURL: live.useExactRequestURL)
+        } catch {
+            if !silently {
+                errorMessage = error.localizedDescription
+            }
+            return false
+        }
+        return saveAPIKey(trimmedDraft, forProviderId: id)
     }
 }

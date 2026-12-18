@@ -329,8 +329,9 @@ extension PiEngineCoordinator {
         isDeletingStudyData = true
         defer { isDeletingStudyData = false }
         let activeEngine = try resolveOrCreateEngine()
-        _ = try await activeEngine.flushPendingPurges()
+        let flushedIds = try await activeEngine.flushPendingPurges()
         hasPendingPurgesToFlush = false
+        flushedIds.forEach { postSessionsDidChange(sessionId: $0) }
     }
 
     func stopTurn(ownerId: UUID, sessionId: Int?) async {
