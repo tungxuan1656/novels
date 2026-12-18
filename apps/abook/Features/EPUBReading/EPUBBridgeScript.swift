@@ -25,7 +25,6 @@ struct EPUBWebCallbacks {
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
     var onSearchLocatorFailed: ((Int) -> Void)?
     var onSelectionChange: ((Int, String) -> Void)?
-    var onLandingCompleted: ((UUID) -> Void)?
 }
 
 let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.abook.epubBridge")

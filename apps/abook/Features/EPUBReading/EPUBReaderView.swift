@@ -106,7 +106,6 @@ struct EPUBReaderView: View {
                             SearchReturnBar(
                                 originLabel: origin.label,
                                 theme: theme,
-                                isSourcePeekOnly: viewModel.isSourcePeek,
                                 onReturn: { viewModel.returnToSearchOrigin() },
                                 onResults: { showSearch = true },
                                 onStay: { Task { await viewModel.confirmStayAtCurrentLocation() } }
@@ -251,7 +250,6 @@ private extension EPUBReaderView {
                         }
                     },
                     onSelectionChange: { handleSelectionChange(generation: $0, text: $1) },
-                    onLandingCompleted: { viewModel.markSourceReturnLandingCompleted($0) },
                     pagerDriver: pagerDriver
                 )
                 if let chapterError = viewModel.chapterLoadError {
@@ -416,30 +414,17 @@ private extension EPUBReaderView {
     }
 
     func handleOpenStudySource(_ request: StudySourcePeekRequest) {
-        if request.format == .epub,
-           request.slug == bookId,
-           let book = viewModel.book,
-           book.importId == request.importId
-        { // swiftlint:disable:this opening_brace
-            viewModel.peekSourceUnit(spineIndex: request.unitIndex, expectedImportId: request.importId)
-            #if os(iOS)
-            if horizontalSizeClass == .compact {
-                showAIPanel = false
+        #if os(iOS)
+        if horizontalSizeClass == .compact, showAIPanel {
+            showAIPanel = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                openStudySource?(request)
             }
-            #endif
-        } else {
-            #if os(iOS)
-            if horizontalSizeClass == .compact, showAIPanel {
-                showAIPanel = false
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(250))
-                    openStudySource?(request)
-                }
-                return
-            }
-            #endif
-            openStudySource?(request)
+            return
         }
+        #endif
+        openStudySource?(request)
     }
 
     var epubSearchSource: BookSearchSource? {

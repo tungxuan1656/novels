@@ -75,16 +75,6 @@ onCommand(
 	}) => requireRuntime().updateAttachments(params),
 );
 
-onCommand(
-	"session.updateAttachment",
-	(params: {
-		sessionId: number;
-		expectedAlias: string | null;
-		expectedNextAliasIndex: number;
-		attachment: { bookKey: string; importId: string; title: string; spoilerGuardEnabled: boolean } | null;
-	}) => requireRuntime().updateAttachment(params),
-);
-
 onCommand("session.delete", (params: { sessionId: number; deferClearPending?: boolean }) =>
 	requireRuntime().deleteSession(params.sessionId, { deferClearPending: params.deferClearPending }),
 );

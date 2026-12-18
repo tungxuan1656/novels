@@ -66,7 +66,7 @@ nonisolated enum StudyAttachmentMutationAction: Equatable, Sendable {
     case attach(context: TurnBookContext, title: String)
     case detach(alias: String)
     case upgradeRevision(alias: String, newImportId: String, newTitle: String, spoilerGuardEnabled: Bool)
-    case setSpoilerGuard(alias: String, expectedEnabled: Bool, enabled: Bool)
+    case setSpoilerGuard(alias: String, enabled: Bool)
 
     func toEngineDictionary() -> [String: Any] {
         // swiftlint:disable switch_case_alignment
@@ -89,11 +89,10 @@ nonisolated enum StudyAttachmentMutationAction: Equatable, Sendable {
                     "title": newTitle,
                     "spoilerGuardEnabled": spoilerGuardEnabled,
                 ]
-            case let .setSpoilerGuard(alias, expectedEnabled, enabled):
+            case let .setSpoilerGuard(alias, enabled):
                 return [
                     "type": "setSpoilerGuard",
                     "alias": alias,
-                    "expectedSpoilerGuardEnabled": expectedEnabled,
                     "spoilerGuardEnabled": enabled,
                 ]
         }

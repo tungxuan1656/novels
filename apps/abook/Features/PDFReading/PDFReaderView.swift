@@ -73,7 +73,6 @@ struct PDFReaderView: View {
                         SearchReturnBar(
                             originLabel: origin.label,
                             theme: theme,
-                            isSourcePeekOnly: viewModel.isSourcePeek,
                             onReturn: { viewModel.returnToSearchOrigin() },
                             onResults: { showSearch = true },
                             onStay: { viewModel.confirmStayAtCurrentLocation() }
@@ -192,8 +191,7 @@ private extension PDFReaderView {
                         unitIndex: pageIndex,
                         text: text
                     )
-                },
-                onNavigationCommandApplied: { viewModel.markSourceReturnCommandApplied($0) }
+                }
             )
         }
     }
@@ -338,30 +336,17 @@ private extension PDFReaderView {
     }
 
     func handleOpenStudySource(_ request: StudySourcePeekRequest) {
-        if request.format == .pdf,
-           request.slug == bookId,
-           let book = viewModel.book,
-           book.importId == request.importId
-        { // swiftlint:disable:this opening_brace
-            viewModel.peekSourceUnit(pageIndex: request.unitIndex, expectedImportId: request.importId)
-            #if os(iOS)
-            if horizontalSizeClass == .compact {
-                showAIPanel = false
+        #if os(iOS)
+        if horizontalSizeClass == .compact, showAIPanel {
+            showAIPanel = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                openStudySource?(request)
             }
-            #endif
-        } else {
-            #if os(iOS)
-            if horizontalSizeClass == .compact, showAIPanel {
-                showAIPanel = false
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(250))
-                    openStudySource?(request)
-                }
-                return
-            }
-            #endif
-            openStudySource?(request)
+            return
         }
+        #endif
+        openStudySource?(request)
     }
 
     var pdfSearchSource: BookSearchSource? {

@@ -26,9 +26,6 @@ final class EPUBReaderViewModel {
     var scrollToFragmentRequest: (id: UUID, fragment: String)?
     var liveLandingRequest: EPUBLandingRequest?
     var searchOrigin: EPUBSearchOrigin?
-    var isSourcePeek = false
-    var pendingSourceReturnLandingId: UUID?
-    @ObservationIgnored var suppressNextReadyPersist = false
     var isLoading = true
     var errorMessage: String?
     var chapterLoadError: String?
@@ -36,7 +33,7 @@ final class EPUBReaderViewModel {
     @ObservationIgnored var liveProgressSampler: EPUBProgressSampler?
 
     var isSearchPeeking: Bool {
-        searchOrigin != nil || isPreviewOnly || pendingSourceReturnLandingId != nil
+        searchOrigin != nil || isPreviewOnly
     }
 
     var latestScrollProgress: Double = 0
@@ -186,7 +183,6 @@ final class EPUBReaderViewModel {
         guard let book, book.spine.indices.contains(target) else { return }
         if target == spineIndex {
             if let fragment, !fragment.isEmpty {
-                pendingSourceReturnLandingId = nil
                 scrollToFragmentRequest = (UUID(), fragment)
             }
             return
@@ -255,7 +251,6 @@ final class EPUBReaderViewModel {
     ) {
         debounceTask?.cancel()
         debounceTask = nil
-        pendingSourceReturnLandingId = nil
         chapterLoadError = nil
         spineIndex = target
         loadGeneration += 1
@@ -306,13 +301,8 @@ extension EPUBReaderViewModel {
         if let progress {
             latestScrollProgress = min(max(0, progress), 1)
         }
-        let shouldSuppressPersist = suppressNextReadyPersist
-        suppressNextReadyPersist = false
-        if let book, !isSearchPeeking, !shouldSuppressPersist {
+        if let book, !isSearchPeeking {
             persistPosition(for: book, spineIndex: spineIndex, scrollProgress: latestScrollProgress)
-            lastSavedProgress = latestScrollProgress
-            hasUnsavedScrollProgress = false
-        } else if shouldSuppressPersist {
             lastSavedProgress = latestScrollProgress
             hasUnsavedScrollProgress = false
         }
@@ -334,7 +324,7 @@ extension EPUBReaderViewModel {
     }
 
     func handleBridgeScroll(generation: Int, progress: Double) {
-        guard generation == loadGeneration, !isRestoring, pendingSourceReturnLandingId == nil else { return }
+        guard generation == loadGeneration, !isRestoring else { return }
         let clamped = min(max(0, progress), 1)
         if clamped == lastSavedProgress {
             cancelPendingScrollSave()
@@ -352,13 +342,6 @@ extension EPUBReaderViewModel {
     func handleBridgeSwipeBlocked(generation: Int, isBlocked: Bool) {
         guard generation == loadGeneration else { return }
         isHorizontalSwipeBlocked = isBlocked
-    }
-
-    func markSourceReturnLandingCompleted(_ requestId: UUID) {
-        guard pendingSourceReturnLandingId == requestId else { return }
-        pendingSourceReturnLandingId = nil
-        lastSavedProgress = latestScrollProgress
-        hasUnsavedScrollProgress = false
     }
 }
 

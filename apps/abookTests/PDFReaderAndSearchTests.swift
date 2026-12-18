@@ -129,103 +129,56 @@ final class PDFReaderAndSearchTests: XCTestCase {
         XCTAssertEqual(store.pdfPosition(for: staged.book)?.pageIndex, 2)
     }
 
-    func testSourcePeekAndColdPreviewNeverWriteProgressAndRejectStaleRevision() async throws {
-        let pdfURL = tempDir.appendingPathComponent("peek.pdf")
-        try PDFTestBuilder.writePDF(to: pdfURL, title: "Peek", pages: ["P1", "P2", "P3"], outlineTitles: [])
-        let repo = FilePDFRepository(root: tempDir.appendingPathComponent("pdfs", isDirectory: true))
-        let staged = try repo.stageImport(from: pdfURL)
-        try repo.commitImport(staged)
-
-        let suiteName = "abook-test-source-peek-\(UUID().uuidString)"
+    func testSourcePreviewNeverWritesProgressAndRejectsStaleRevision() throws {
+        let suiteName = "abook-test-source-preview-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        let store = EPUBProgressStore(defaults: defaults, pdfRepository: repo)
 
-        let vm = PDFReaderViewModel(bookId: staged.book.id, repository: repo, progressStore: store)
-        vm.loadBookIfNeeded()
-        vm.markRestoreCompleted()
-        vm.peekSourceUnit(pageIndex: 2, expectedImportId: staged.book.importId)
-        XCTAssertTrue(vm.isSourcePeek)
-        vm.handleViewportChanged(pageIndex: 2, verticalOffset: 0.7)
-        vm.confirmStayAtCurrentLocation()
-        vm.flushProgress()
-        XCTAssertNil(store.pdfPosition(for: staged.book), "Source peek must never persist or promote via Stay")
+        let pdfURL = tempDir.appendingPathComponent("peek.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Peek", pages: ["P1", "P2", "P3"], outlineTitles: [])
+        let pdfRepo = FilePDFRepository(root: tempDir.appendingPathComponent("pdfs", isDirectory: true))
+        let stagedPDF = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(stagedPDF)
+        let pdfStore = EPUBProgressStore(defaults: defaults, pdfRepository: pdfRepo)
 
-        vm.liveAnchorSampler = { (2, 0.7) }
-        vm.returnToSearchOrigin()
-        XCTAssertFalse(vm.isSourcePeek)
-        vm.handleViewportChanged(pageIndex: 2, verticalOffset: 0.7)
-        vm.flushProgress()
-        XCTAssertNil(store.pdfPosition(for: staged.book), "Pre-landing Return flush must not write peeked page")
-        if let returnCmdId = vm.pendingSourceReturnCommandId {
-            vm.markSourceReturnCommandApplied(returnCmdId)
-        }
-        XCTAssertNil(vm.pendingSourceReturnCommandId)
-
-        try await assertEPUBSourcePeekInvariants(defaults: defaults)
-
-        let previewVM = PDFReaderViewModel(
-            bookId: staged.book.id, repository: repo, progressStore: store,
-            isPreviewOnly: true, previewImportId: staged.book.importId, previewPageIndex: 1
+        let pdfPreview = PDFReaderViewModel(
+            bookId: stagedPDF.book.id, repository: pdfRepo, progressStore: pdfStore,
+            isPreviewOnly: true, previewImportId: stagedPDF.book.importId, previewPageIndex: 1
         )
-        previewVM.loadBookIfNeeded()
-        XCTAssertNil(previewVM.errorMessage)
-        XCTAssertEqual(previewVM.currentPageIndex, 1)
-        previewVM.markRestoreCompleted()
-        previewVM.handleViewportChanged(pageIndex: 2, verticalOffset: 0.5)
-        previewVM.flushProgress()
-        XCTAssertNil(store.pdfPosition(for: staged.book))
+        pdfPreview.loadBookIfNeeded()
+        XCTAssertNil(pdfPreview.errorMessage)
+        XCTAssertEqual(pdfPreview.currentPageIndex, 1)
+        pdfPreview.markRestoreCompleted()
+        pdfPreview.handleViewportChanged(pageIndex: 2, verticalOffset: 0.5)
+        pdfPreview.flushProgress()
+        XCTAssertNil(pdfStore.pdfPosition(for: stagedPDF.book))
 
-        let stalePreview = PDFReaderViewModel(
-            bookId: staged.book.id, repository: repo, progressStore: store,
+        let stalePDF = PDFReaderViewModel(
+            bookId: stagedPDF.book.id, repository: pdfRepo, progressStore: pdfStore,
             isPreviewOnly: true, previewImportId: UUID(), previewPageIndex: 1
         )
-        stalePreview.loadBookIfNeeded()
-        XCTAssertNotNil(stalePreview.errorMessage)
-        XCTAssertNil(stalePreview.book)
-    }
+        stalePDF.loadBookIfNeeded()
+        XCTAssertNotNil(stalePDF.errorMessage)
+        XCTAssertNil(stalePDF.book)
 
-    private func assertEPUBSourcePeekInvariants(defaults: UserDefaults) async throws {
         let epubURL = tempDir.appendingPathComponent("peek.epub")
         try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, title: "EPUB Peek")
         let epubRepo = FileEPUBRepository(root: tempDir.appendingPathComponent("epubs", isDirectory: true))
         let stagedEPUB = try epubRepo.stageImport(from: epubURL)
         try epubRepo.commitImport(stagedEPUB)
         let epubStore = EPUBProgressStore(defaults: defaults, repository: epubRepo)
-        let epubVM = EPUBReaderViewModel(bookId: stagedEPUB.book.id, repository: epubRepo, progressStore: epubStore)
-        epubVM.loadBookIfNeeded()
-        epubVM.handleBridgeReady(generation: epubVM.loadGeneration, progress: 0.4)
 
-        epubVM.peekSourceUnit(spineIndex: 1, expectedImportId: stagedEPUB.book.importId)
-        epubVM.handleBridgeReady(generation: epubVM.loadGeneration, progress: 0)
-        epubVM.navigateFromTOC(spineIndex: 1, fragment: nil)
-        epubVM.navigateFromTOC(spineIndex: 0, fragment: nil)
-        epubVM.handleBridgeReady(generation: epubVM.loadGeneration, progress: 0)
-        XCTAssertTrue(epubVM.isSourcePeek)
-        XCTAssertNotNil(epubVM.searchOrigin)
-        XCTAssertEqual(epubStore.position(for: stagedEPUB.book)?.spineIndex, 0)
-        XCTAssertEqual(epubStore.position(for: stagedEPUB.book)?.scrollProgress ?? -1, 0.4, accuracy: 0.001)
-
-        epubVM.liveProgressSampler = { (epubVM.loadGeneration, 0.9) }
-        epubVM.returnToSearchOrigin()
-        epubVM.handleBridgeScroll(generation: epubVM.loadGeneration, progress: 0.9)
-        await epubVM.flushLiveProgress()
-        XCTAssertEqual(epubStore.position(for: stagedEPUB.book)?.scrollProgress ?? -1, 0.4, accuracy: 0.001)
-        XCTAssertNotNil(epubVM.pendingSourceReturnLandingId)
-
-        // Superseding a pending same-spine Return with an ordinary same-spine search must retire the fence
-        // so Stay + subsequent scroll resumes normal saving instead of stranding pendingSourceReturnLandingId.
-        let searchMatch = BookSearchMatch(
-            id: "epub-0-0", sectionTitle: "Chương 1", snippet: "Chương 1",
-            matchUTF16Location: 0, matchUTF16Length: 8,
-            target: .epub(spineIndex: 0, utf16Start: 0, utf16Length: 8, witness: "Chương 1")
+        let epubPreview = EPUBReaderViewModel(
+            bookId: stagedEPUB.book.id, repository: epubRepo, progressStore: epubStore,
+            isPreviewOnly: true, previewImportId: stagedEPUB.book.importId, previewSpineIndex: 1
         )
-        await epubVM.jumpToSearchMatch(searchMatch)
-        XCTAssertNil(epubVM.pendingSourceReturnLandingId)
-        XCTAssertEqual(epubVM.searchOrigin?.scrollProgress ?? -1, 0.4, accuracy: 0.001)
-        epubVM.liveProgressSampler = { (epubVM.loadGeneration, 0.75) }
-        await epubVM.confirmStayAtCurrentLocation()
-        XCTAssertEqual(epubStore.position(for: stagedEPUB.book)?.scrollProgress ?? -1, 0.75, accuracy: 0.001)
+        epubPreview.loadBookIfNeeded()
+        XCTAssertNil(epubPreview.errorMessage)
+        XCTAssertEqual(epubPreview.spineIndex, 1)
+        epubPreview.handleBridgeReady(generation: epubPreview.loadGeneration, progress: 0.5)
+        epubPreview.handleBridgeScroll(generation: epubPreview.loadGeneration, progress: 0.8)
+        epubPreview.flushProgress()
+        XCTAssertNil(epubStore.position(for: stagedEPUB.book))
     }
 
     private func collectPDFMatches(

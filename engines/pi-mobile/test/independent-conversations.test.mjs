@@ -95,11 +95,12 @@ test("legacy session without attachments normalizes to b1/next=2 read-only witho
 		assert.equal(standalone.bookKey, "");
 
 		// Attach book -> mints b1, next=2
-		const attached1 = await rt2.updateAttachment({
+		const attached1 = await rt2.updateAttachments({
 			sessionId: standalone.id,
-			expectedAlias: null,
+			expectedAliases: [],
 			expectedNextAliasIndex: 1,
-			attachment: {
+			action: {
+				type: "attach",
 				bookKey: "pdf:algo",
 				importId: "imp-1",
 				title: "Algorithms",
@@ -110,11 +111,11 @@ test("legacy session without attachments normalizes to b1/next=2 read-only witho
 		assert.equal(attached1.nextAttachmentAliasIndex, 2);
 
 		// Detach -> empty attachments, next stays 2 (never lowers!)
-		const detached = await rt2.updateAttachment({
+		const detached = await rt2.updateAttachments({
 			sessionId: standalone.id,
-			expectedAlias: "b1",
+			expectedAliases: ["b1"],
 			expectedNextAliasIndex: 2,
-			attachment: null,
+			action: { type: "detach", alias: "b1" },
 		});
 		assert.deepEqual(detached.attachments, []);
 		assert.equal(detached.nextAttachmentAliasIndex, 2);
@@ -122,11 +123,12 @@ test("legacy session without attachments normalizes to b1/next=2 read-only witho
 		// Stale ABA attempt (thinking it is still initial empty next=1) MUST fail!
 		await assert.rejects(
 			() =>
-				rt2.updateAttachment({
+				rt2.updateAttachments({
 					sessionId: standalone.id,
-					expectedAlias: null,
+					expectedAliases: [],
 					expectedNextAliasIndex: 1,
-					attachment: {
+					action: {
+						type: "attach",
 						bookKey: "pdf:other",
 						importId: "imp-2",
 						title: "Other",
@@ -137,11 +139,12 @@ test("legacy session without attachments normalizes to b1/next=2 read-only witho
 		);
 
 		// Valid re-attach -> mints b2 (never reuses b1!), next=3
-		const attached2 = await rt2.updateAttachment({
+		const attached2 = await rt2.updateAttachments({
 			sessionId: standalone.id,
-			expectedAlias: null,
+			expectedAliases: [],
 			expectedNextAliasIndex: 2,
-			attachment: {
+			action: {
+				type: "attach",
 				bookKey: "pdf:algo",
 				importId: "imp-2",
 				title: "Algorithms 2nd Ed",
@@ -218,11 +221,12 @@ test("0-book turn excludes book tools & codemode, rejects mismatched book contex
 		assert.deepEqual(zeroToolNames, ["study_present_quiz"]);
 
 		// Attach a book -> 1-book turn with Spoiler Guard OFF still injects committed reading position
-		const attached = await rt.updateAttachment({
+		const attached = await rt.updateAttachments({
 			sessionId: zeroBook.id,
-			expectedAlias: null,
+			expectedAliases: [],
 			expectedNextAliasIndex: 1,
-			attachment: {
+			action: {
+				type: "attach",
 				bookKey: "epub:algo",
 				importId: "imp-algo",
 				title: "Algorithms",
@@ -595,21 +599,12 @@ test("multi-book updateAttachments CAS (cap 5, duplicates, monotonic aliases, pe
 		});
 		assert.equal(s.attachments.find((a) => a.bookKey === "pdf:b2")?.alias, "b6");
 
-		// Per-book setSpoilerGuard CAS rejects stale expectedSpoilerGuardEnabled and succeeds on matching expectation
-		await assert.rejects(
-			() => rt.updateAttachments({
-				sessionId: s.id,
-				expectedAliases: s.attachments.map((a) => a.alias),
-				expectedNextAliasIndex: s.nextAttachmentAliasIndex,
-				action: { type: "setSpoilerGuard", alias: "b6", expectedSpoilerGuardEnabled: false, spoilerGuardEnabled: false },
-			}),
-			/Spoiler Guard state changed concurrently/,
-		);
+		// Per-book setSpoilerGuard updates only the targeted attachment
 		s = await rt.updateAttachments({
 			sessionId: s.id,
 			expectedAliases: s.attachments.map((a) => a.alias),
 			expectedNextAliasIndex: s.nextAttachmentAliasIndex,
-			action: { type: "setSpoilerGuard", alias: "b6", expectedSpoilerGuardEnabled: true, spoilerGuardEnabled: false },
+			action: { type: "setSpoilerGuard", alias: "b6", spoilerGuardEnabled: false },
 		});
 		assert.equal(s.attachments.find((a) => a.alias === "b1")?.spoilerGuardEnabled, true);
 		assert.equal(s.attachments.find((a) => a.alias === "b6")?.spoilerGuardEnabled, false);

@@ -151,7 +151,7 @@ export type AttachmentMutationAction =
 	| { type: "attach"; bookKey: string; importId: string; title: string; spoilerGuardEnabled?: boolean }
 	| { type: "detach"; alias: string }
 	| { type: "upgradeRevision"; alias: string; importId: string; title: string; spoilerGuardEnabled?: boolean }
-	| { type: "setSpoilerGuard"; alias: string; expectedSpoilerGuardEnabled: boolean; spoilerGuardEnabled: boolean };
+	| { type: "setSpoilerGuard"; alias: string; spoilerGuardEnabled: boolean };
 
 export type TranscriptItem =
 	| { kind: "user"; entryId: number; text: string; sources?: StudySourceReference[] }
@@ -720,9 +720,6 @@ export class StudyEngineRuntime {
 						if (!target) {
 							throw new Error(`Attachment alias not found: ${action.alias}`);
 						}
-						if (target.spoilerGuardEnabled !== action.expectedSpoilerGuardEnabled) {
-							throw new Error("Attachment Spoiler Guard state changed concurrently; reload and retry");
-						}
 						target.spoilerGuardEnabled = action.spoilerGuardEnabled;
 						break;
 					}
@@ -740,52 +737,6 @@ export class StudyEngineRuntime {
 			this.activeHarnessOps -= 1;
 			this.isUpdatingAttachments = false;
 		}
-	}
-
-	async updateAttachment(params: {
-		sessionId: number;
-		expectedAlias: string | null;
-		expectedNextAliasIndex: number;
-		attachment: { bookKey: string; importId: string; title: string; spoilerGuardEnabled: boolean } | null;
-	}): Promise<StudySessionMeta> {
-		const expectedAliases = params.expectedAlias ? [params.expectedAlias] : [];
-		if (params.attachment === null) {
-			if (!params.expectedAlias) {
-				throw new Error("Attachment state changed concurrently; reload and retry");
-			}
-			return this.updateAttachments({
-				sessionId: params.sessionId,
-				expectedAliases,
-				expectedNextAliasIndex: params.expectedNextAliasIndex,
-				action: { type: "detach", alias: params.expectedAlias },
-			});
-		}
-		if (params.expectedAlias) {
-			return this.updateAttachments({
-				sessionId: params.sessionId,
-				expectedAliases,
-				expectedNextAliasIndex: params.expectedNextAliasIndex,
-				action: {
-					type: "upgradeRevision",
-					alias: params.expectedAlias,
-					importId: params.attachment.importId,
-					title: params.attachment.title,
-					spoilerGuardEnabled: params.attachment.spoilerGuardEnabled,
-				},
-			});
-		}
-		return this.updateAttachments({
-			sessionId: params.sessionId,
-			expectedAliases,
-			expectedNextAliasIndex: params.expectedNextAliasIndex,
-			action: {
-				type: "attach",
-				bookKey: params.attachment.bookKey,
-				importId: params.attachment.importId,
-				title: params.attachment.title,
-				spoilerGuardEnabled: params.attachment.spoilerGuardEnabled,
-			},
-		});
 	}
 
 	async deleteSession(

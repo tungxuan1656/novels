@@ -88,35 +88,6 @@ extension PiEngine {
         return parsed
     }
 
-    func updateAttachment(
-        sessionId: Int,
-        expectedAlias: String?,
-        expectedNextAliasIndex: Int,
-        context: TurnBookContext?,
-        bookTitle: String = ""
-    ) async throws -> StudySessionSummary {
-        var params: [String: Any] = [
-            "sessionId": sessionId,
-            "expectedAlias": expectedAlias ?? NSNull(),
-            "expectedNextAliasIndex": expectedNextAliasIndex,
-        ]
-        if let context {
-            params["attachment"] = [
-                "bookKey": context.bookKey,
-                "importId": context.importId,
-                "title": bookTitle,
-                "spoilerGuardEnabled": context.spoilerGuardEnabled,
-            ]
-        } else {
-            params["attachment"] = NSNull()
-        }
-        let raw = try await sendCommand("session.updateAttachment", params: params)
-        guard let dict = raw as? [String: Any], let parsed = Self.parseSession(dict) else {
-            throw PiEngineError.commandFailed("session.updateAttachment", "Invalid session response")
-        }
-        return parsed
-    }
-
     func deleteSession(sessionId: Int) async throws {
         try studyToolService.validateStoreForDeletion()
         if activeSessionId == sessionId {

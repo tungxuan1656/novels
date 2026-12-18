@@ -17,7 +17,6 @@ struct PDFKitView {
     let onViewportChanged: (Int, Double) -> Void
     let onSamplerChange: ((() -> (pageIndex: Int, verticalOffset: Double)?)?) -> Void
     var onSelectionChange: ((Int, String) -> Void)?
-    var onNavigationCommandApplied: ((UUID) -> Void)?
 }
 
 @MainActor
@@ -26,7 +25,6 @@ final class PDFKitViewCoordinator: NSObject {
     var onRestoreCompleted: () -> Void
     var onViewportChanged: (Int, Double) -> Void
     var onSelectionChange: ((Int, String) -> Void)?
-    var onNavigationCommandApplied: ((UUID) -> Void)?
     var didPerformInitialRestore = false
     var pendingRestoreAnchor: (pageIndex: Int, verticalOffset: Double)?
     var lastHandledCommandID: UUID?
@@ -186,8 +184,6 @@ final class PDFKitViewCoordinator: NSObject {
         }
         // swiftlint:enable switch_case_alignment
         settledScrollY = currentScrollOrigin(in: pdfView)?.y
-        let appliedId = command.id
-        DispatchQueue.main.async { [weak self] in self?.onNavigationCommandApplied?(appliedId) }
     }
 
     func sampleCurrentAnchor() -> (pageIndex: Int, verticalOffset: Double)? {
@@ -399,7 +395,6 @@ extension PDFKitView: UIViewRepresentable {
             onViewportChanged: onViewportChanged
         )
         coordinator.onSelectionChange = onSelectionChange
-        coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         return coordinator
     }
 
@@ -422,7 +417,6 @@ extension PDFKitView: UIViewRepresentable {
         context.coordinator.onRestoreCompleted = onRestoreCompleted
         context.coordinator.onViewportChanged = onViewportChanged
         context.coordinator.onSelectionChange = onSelectionChange
-        context.coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         uiView.backgroundColor = UIColor(chromeBackgroundColor)
         if uiView.document !== document {
             uiView.document = document
@@ -447,7 +441,6 @@ extension PDFKitView: NSViewRepresentable {
             onViewportChanged: onViewportChanged
         )
         coordinator.onSelectionChange = onSelectionChange
-        coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         return coordinator
     }
 
@@ -470,7 +463,6 @@ extension PDFKitView: NSViewRepresentable {
         context.coordinator.onRestoreCompleted = onRestoreCompleted
         context.coordinator.onViewportChanged = onViewportChanged
         context.coordinator.onSelectionChange = onSelectionChange
-        context.coordinator.onNavigationCommandApplied = onNavigationCommandApplied
         nsView.backgroundColor = NSColor(chromeBackgroundColor)
         if nsView.document !== document {
             nsView.document = document

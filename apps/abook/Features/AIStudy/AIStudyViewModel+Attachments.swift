@@ -165,7 +165,6 @@ extension AIStudyViewModel {
                 fencedBookKeys: [attachment.bookKey],
                 action: .setSpoilerGuard(
                     alias: attachment.alias,
-                    expectedEnabled: attachment.spoilerGuardEnabled,
                     enabled: enabled
                 )
             )

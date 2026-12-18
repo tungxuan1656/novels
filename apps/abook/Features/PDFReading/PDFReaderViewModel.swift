@@ -95,8 +95,6 @@ final class PDFReaderViewModel {
     var initialRestoreAnchor: (pageIndex: Int, verticalOffset: Double)?
     var navigationCommand: PDFNavigationCommand?
     var searchOrigin: PDFSearchOrigin?
-    var isSourcePeek = false
-    var pendingSourceReturnCommandId: UUID?
     var errorMessage: String?
 
     @ObservationIgnored var liveAnchorSampler: (() -> (pageIndex: Int, verticalOffset: Double)?)?
@@ -105,7 +103,7 @@ final class PDFReaderViewModel {
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
 
     var isSearchPeeking: Bool {
-        searchOrigin != nil || isPreviewOnly || pendingSourceReturnCommandId != nil
+        searchOrigin != nil || isPreviewOnly
     }
 
     /// Committed reading page for Spoiler Guard. Tracked independently from transient loads and search peeks.
@@ -208,7 +206,7 @@ final class PDFReaderViewModel {
     }
 
     func handleViewportChanged(pageIndex: Int, verticalOffset: Double) {
-        guard let book, !isRestoring, pendingSourceReturnCommandId == nil else { return }
+        guard let book, !isRestoring else { return }
         let clampedPage = min(max(0, pageIndex), max(0, book.pageCount - 1))
         let clampedOffset = min(max(0, verticalOffset), 1)
         currentPageIndex = clampedPage
@@ -240,7 +238,6 @@ final class PDFReaderViewModel {
 
     func navigateTo(pageIndex target: Int) {
         guard let book, target >= 0, target < book.pageCount else { return }
-        pendingSourceReturnCommandId = nil
         if isSearchPeeking {
             cancelPendingSave()
             currentPageIndex = target
@@ -263,7 +260,6 @@ final class PDFReaderViewModel {
         guard case let .pdf(pageIndex, utf16Start, utf16Length, _) = match.target,
               let book, pageIndex >= 0, pageIndex < book.pageCount
         else { return }
-        pendingSourceReturnCommandId = nil
 
         if searchOrigin == nil {
             if let sampled = liveAnchorSampler?() {
@@ -287,71 +283,22 @@ final class PDFReaderViewModel {
         )
     }
 
-    /// Non-persisting source peek for exact-revision AI source chips. Never writes progress or offers Stay.
-    func peekSourceUnit(pageIndex target: Int, expectedImportId: UUID) {
-        guard !isPreviewOnly,
-              let book,
-              book.importId == expectedImportId,
-              target >= 0,
-              target < book.pageCount
-        else { return }
-        if searchOrigin == nil {
-            var originPage = currentPageIndex
-            var originOffset = currentVerticalOffset
-            if let sampled = liveAnchorSampler?() {
-                originPage = min(max(0, sampled.pageIndex), book.pageCount - 1)
-                originOffset = min(max(0, sampled.verticalOffset), 1)
-            }
-            let label = String(localized: "pdf.shortPageLabel", defaultValue: "Tr. \(originPage + 1)")
-            searchOrigin = PDFSearchOrigin(
-                pageIndex: originPage,
-                verticalOffset: originOffset,
-                label: label
-            )
-        }
-        isSourcePeek = true
-        pendingSourceReturnCommandId = nil
-        cancelPendingSave()
-        hasUnsavedAnchor = false
-        currentPageIndex = target
-        currentVerticalOffset = 0
-        navigationCommand = PDFNavigationCommand(action: .anchor(pageIndex: target, verticalOffset: 0))
-    }
-
     func returnToSearchOrigin() {
         guard let origin = searchOrigin, let book, origin.pageIndex >= 0, origin.pageIndex < book.pageCount else {
             return
         }
-        let wasSourcePeek = isSourcePeek
-        isSourcePeek = false
         searchOrigin = nil
         cancelPendingSave()
         currentPageIndex = origin.pageIndex
         currentVerticalOffset = origin.verticalOffset
-        let command = PDFNavigationCommand(
+        navigationCommand = PDFNavigationCommand(
             action: .anchor(pageIndex: origin.pageIndex, verticalOffset: origin.verticalOffset)
         )
-        if wasSourcePeek {
-            // Keep write suppression armed until PDFKitView applies the return anchor command.
-            pendingSourceReturnCommandId = command.id
-            navigationCommand = command
-            lastSavedAnchor = (origin.pageIndex, origin.verticalOffset)
-            hasUnsavedAnchor = false
-        } else {
-            navigationCommand = command
-            persistCurrentAnchor()
-        }
-    }
-
-    func markSourceReturnCommandApplied(_ commandId: UUID) {
-        guard pendingSourceReturnCommandId == commandId else { return }
-        pendingSourceReturnCommandId = nil
-        lastSavedAnchor = (currentPageIndex, currentVerticalOffset)
-        hasUnsavedAnchor = false
+        persistCurrentAnchor()
     }
 
     func confirmStayAtCurrentLocation() {
-        guard searchOrigin != nil, !isSourcePeek, !isPreviewOnly, let book else { return }
+        guard searchOrigin != nil, !isPreviewOnly, let book else { return }
         searchOrigin = nil
         if let sampled = liveAnchorSampler?() {
             currentPageIndex = min(max(0, sampled.pageIndex), book.pageCount - 1)
