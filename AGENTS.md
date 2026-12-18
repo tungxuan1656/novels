@@ -2,7 +2,7 @@
 
 Monorepo hosting two independent offline-first Apple reading apps (no shared Swift package):
 - **`novels`** (`apps/novels`, display name `"Truyện"`, `com.tungxuan.novels`): iPhone + Mac (`iOS 26.0+` / `macOS 26.0+`, device family `1`, Vietnamese UI) — ZIP novel reader with AI rewrite/bilingual, sentence audio, prefetch, whole-book search, and private iCloud reading-progress sync.
-- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"Sách"`, `com.tungxuan.abook`): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB and native `PDFKit` study reader with embedded static `pi-mobile` AI study agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`).
+- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"Sách"`, `com.tungxuan.abook`): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB and native `PDFKit` study reader with embedded static `pi-mobile` AI study agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable` + portable `@earendil-works/pi-codemode` / `quickjs.wasm`).
 
 ## Read When Needed
 
@@ -30,7 +30,7 @@ Read the relevant app's spec or decision before changing product behavior or arc
 
 - Keep `apps/novels` and `apps/abook` completely independent: separate `.xcodeproj` files, separate `Application Support/<app>/` storage, separate Bundle IDs, and **no shared Swift package**.
 - **`novels`:** `apps/novels.xcodeproj`, scheme `novels`, unit tests in `apps/novelsTests/`. Keep one processed-chapter SQLite cache, FileManager/Codable for books, UserDefaults for settings/session. No SwiftData, Core Data, Keychain, WebKit, or third-party SwiftPM packages.
-- **`abook`:** `apps/abook.xcodeproj`, scheme `abook`, unit tests in `apps/abookTests/`, and explicit gitignored static JS bundle built from `engines/pi-mobile/`. Approved SwiftPM deps: `ZIPFoundation` and `SwiftSoup` (for EPUB). Native `PDFKit` for PDF. Keychain for API keys (`UserDefaults` for non-secret settings/presets). No SwiftData, Core Data, `esbuild-wasm`, dynamic internet JS extensions, or `Vendor/` shell/Python/llama binaries.
+- **`abook`:** `apps/abook.xcodeproj`, scheme `abook`, unit tests in `apps/abookTests/`, and explicit gitignored static JS/Wasm bundle built from `engines/pi-mobile/`. Approved SwiftPM deps: `ZIPFoundation` and `SwiftSoup` (for EPUB). Native `PDFKit` for PDF. Keychain for API keys (`UserDefaults` for non-secret settings/presets). Static bundled `pi-codemode` (`quickjs.wasm`) is approved for sandboxed tool-only execution (personal/sideload-first); no SwiftData, Core Data, `esbuild-wasm`, dynamic internet JS extensions, or `Vendor/` shell/Python/llama binaries.
 - Write docs, code, and comments in English. Vietnamese is for user-facing strings and quoted UI examples (`abook` uses `Localizable.xcstrings` for future localization).
 - Preserve unrelated changes and the tracked sample ZIP (`docs/novels/samples/van-gioi-chi-rut-thuong-he-thong.zip`). Follow [SECURITY.md](SECURITY.md) for secrets and logging.
 

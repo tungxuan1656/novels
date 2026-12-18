@@ -11,7 +11,8 @@ Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split 
 - PR 3 (Phase 3a): [ABook embedded `pi-mobile` static bridge proof](task-abook-pi-mobile-bridge.md).
 - PR 4 (Phase 3b): [ABook adaptive AI Study UI, Settings, `"Hỏi AI"`, book-delete cleanup, and docs cleanup](task-abook-ai-study-ui.md).
 - PR #58–#63: [Display names (`Truyện`/`Sách`), OpenAI-compatible provider config, Thinking/Effort & Settings redesign](task-abook-settings-and-display-names.md).
-- Backlog (`todo`): [ABook post-v1 follow-ups (build-time `pi` extensions, TTS, Translation, GitHub Feedback)](task-abook-post-v1-roadmap.md).
+- Step 0 (`active`): [Upgrade `pi-mobile` to upstream `pi v1.10.0` + portable `pi-codemode` (`quickjs.wasm`)](task-abook-pi-v1-10-codemode.md).
+- Post-v1 Roadmap (`active`): [Locked Phases 4a → 7 (independent multi-book conversations, `Drew on`, annotations, `LearnHarness` loop, reading aids)](task-abook-post-v1-roadmap.md).
 
 ## Novels — Platforms and Sync
 

@@ -1,28 +1,36 @@
-# Task: ABook Post-v1 Feature Backlog (Extensions, TTS, Translation & Feedback)
+# Task: ABook Locked Post-v1 Roadmap (Step 0 & Phases 4–7)
 
-- **Status:** todo
-- **Owner:** unassigned (awaiting owner prioritization before starting any item)
-- **Depends on:** `task-abook-settings-and-display-names.md` (done at `ff57b88`)
-- **Canonical docs:** [overview.md](../docs/abook/product/overview.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md)
+- **Status:** active (Step 0 in progress; Phases 4–7 queued in order)
+- **Owner:** agent (architectural sign-off with `pi` via `task_638447c606d6`, `task_ea9409a38d62`, `task_e494f84088cd`)
+- **Depends on:** PR #58–#64 (`task-abook-settings-and-display-names.md`)
+- **Canonical docs:** [overview.md](../docs/abook/product/overview.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md), [SECURITY.md](../SECURITY.md)
 
-## Scope (Planned Ideas — Split Into Separate Tasks/PRs When Approved)
+## Guiding Principles
 
-1. **Build-Time `pi-mobile` Extensions:**
-   - Decide which `pi` extensions to vendor/bundle at build time inside `engines/pi-mobile/` (keeping runtime free of dynamic internet code downloads / `esbuild-wasm`).
-2. **Text-to-Speech (`Text-to-Speech` row in `SettingsView`):**
-   - Replace the `"Sắp ra mắt"` placeholder with offline/configurable reading audio for EPUB/PDF.
-3. **Translation (`Dịch thuật` row in `SettingsView`):**
-   - Replace the `"Sắp ra mắt"` placeholder with book/passage translation settings and flow.
-4. **GitHub Feedback Link (`Góp ý & Phản hồi` row in `SettingsView`):**
-   - Replace the `"Sắp ra mắt"` placeholder with a link to the repository's GitHub Issues / feedback page.
-5. **Optional Reading Chrome Polish:**
-   - Revisit tap-to-toggle reading toolbar chrome only if current always-visible compact controls feel intrusive during real-device reading.
+- Maximize upstream `earendil-works/pi` (`pi-durable`, `pi-ai`, `chord`, portable `pi-codemode`) on exact lockfile pins rather than maintaining a custom agent loop or `pi-ios` fork.
+- Personal/sideload-first policy: static bundled `quickjs.wasm` (`InlineCodemodeSandbox`) is approved strictly against Swift-enforced book tools; still no dynamic internet code downloads, `esbuild-wasm`, `Vendor/` shell/Python/llama binaries, SwiftData/Core Data, or cross-app Swift package with `novels`.
+- Each phase ships as a clean, independently reviewed PR with focused regression tests and full `./init.sh`.
 
-## Acceptance Criteria
+## Locked Phase Sequence
 
-- Split each approved item into its own focused task/PR with explicit acceptance criteria before implementation.
-- Do not start implementation on any item in this backlog without explicit owner approval.
+1. **Step 0 (`active`) — Upstream `pi v1.10.0` + Portable `pi-codemode` (`quickjs.wasm`):**
+   - Tracked in [task-abook-pi-v1-10-codemode.md](task-abook-pi-v1-10-codemode.md).
+2. **Phase 4a (`todo`) — Independent Conversations (0–1 Book), Two-Tab Root & Core Fixes:**
+   - Evolve `StudySessionMeta` to first-class independent conversations with additive `attachments: [BookAttachment]` (normalized across both read-only and writable paths); move quiz ownership to `sessionId`.
+   - Book deletion keeps conversations intact with `"Sách không còn trên máy"` badge (eliminating book-delete vs chat-purge loss); book overwrite marks attachment `"Phiên bản cũ"` with explicit `"Cập nhật bản mới"` (new never-reused alias).
+   - Thin `sessions.ts` (`createConversation(...init...)`, paginated transcript reads); add native 2-tab root (`Thư viện` | `Hội thoại`, `.sidebarAdaptable` on iPad/Mac) while keeping Reader inspector filtered to conversations attached to the open book.
+   - Core fixes: refuse destructive writes over unreadable quiz sidecar, guard stale multiwindow Settings overwrites, tighten `Test Connection` (block redirects + validate JSON completion), inline `QuizCardView` anchored by `(sessionId, quizId)` with legacy fallback, settled native block Markdown renderer (headings, lists, code fences), stop forced auto-scroll when user scrolled up, inject revision-pinned committed reading location into prompt, add `.searchable` in Library.
+3. **Phase 4b (`todo`) — Multi-Book Attachments (Cap 5), Token-Efficient Tools + Cross-Book `codemode` & `Drew on` Source Jumps:**
+   - Attach/detach up to 5 active books per conversation with per-book committed Spoiler Guard & revision pinning; explicitly disclose that detaching stops future tool access without redacting prior history.
+   - Scope `book_outline`, `book_read`, `book_search` by explicit `bookId` with tight output caps + shared per-turn evidence cap + optional `contextWindow` config for small LAN models + cross-book `codemode` queries.
+   - Native **"Đã dựa trên" (`Drew on`)** tappable chips derived strictly from verified tool outputs & attached passages, jumping via temporary search-return peek without moving committed reading progress.
+4. **Phase 5 (`todo`) — Offline Highlights & Notes:**
+   - Single-color highlight + optional plain note per book revision (`annotations.json`, atomic writes, EPUB UTF-16 DOM-verified locator, PDF single-page range with clear cue for cross-page selection, Markdown export, attach saved highlight/note into Ask AI).
+5. **Phase 6 (`todo`) — `LearnHarness` Guided Study Loop (`Measure → Plan → Teach → Practice`):**
+   - Add a durable per-book/topic guided learning mode (`Concept` / `Lesson` / `Attempt` stored cleanly in Swift JSON, independent of chat SQLite): prediction + `"Vì sao bạn nghĩ vậy?"` reasoning check before revealing explanations, 2–4 source-linked steps, single-step teach/check/repair, and offline practice review (`"Ôn lại"` / `"Đã nắm"`).
+6. **Phase 7 (`todo`) — Lightweight Reading Aids (Small Independent PRs):**
+   - Offline TTS (`AVSpeechSynthesizer` for selection / current chapter or page), inline selection translation (reusing approved provider/consent + revision-keyed cache), opt-in single-page PDF vision snapshot (preview + destination image consent + native PDFKit/CoreGraphics resize, text-only models unaffected) and/or on-device Apple Vision OCR per page, GitHub feedback link.
 
 ## Next Action
 
-Wait for owner to pick which follow-up item to scope and build next.
+Complete Step 0 ([task-abook-pi-v1-10-codemode.md](task-abook-pi-v1-10-codemode.md)), merge after independent `pi` review, then open Phase 4a task & PR.
