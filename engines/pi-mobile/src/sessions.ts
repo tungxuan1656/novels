@@ -85,6 +85,8 @@ export type EngineRuntimeOptions = {
 	onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
 	/** Optional test hook invoked during durable deletion after reserving the scheduler. */
 	onBeforeDeleteCommit?: (target: string) => Promise<void>;
+	/** Optional test hook invoked during session creation after obtaining the harness root. */
+	onBeforeCreateCommit?: (bookKey: string) => Promise<void>;
 };
 
 const BG_CONTEXT: Context = BACKGROUND_CONTEXT;
@@ -96,6 +98,7 @@ export class StudyEngineRuntime {
 	private readonly onAfterInterruptedMarkerPersisted?: () => Promise<void>;
 	private readonly onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
 	private readonly onBeforeDeleteCommit?: (target: string) => Promise<void>;
+	private readonly onBeforeCreateCommit?: (bookKey: string) => Promise<void>;
 	private readonly nativeFetch: typeof fetch;
 	private readonly models: MutableModels;
 	private readonly registeredProviderIds = new Set<string>();
@@ -105,6 +108,7 @@ export class StudyEngineRuntime {
 	private isReadOnly = true;
 	private recoveryVerified = false;
 	private reservedTurnId: string | null = null;
+	private activeHarnessOps = 0;
 	private isDeleting = false;
 	private cancelledTurnIds = new Set<string>();
 	private activeTurn: ActiveTurnContext | null = null;
@@ -117,6 +121,7 @@ export class StudyEngineRuntime {
 		this.onAfterInterruptedMarkerPersisted = options.onAfterInterruptedMarkerPersisted;
 		this.onBeforeSubmitAdmission = options.onBeforeSubmitAdmission;
 		this.onBeforeDeleteCommit = options.onBeforeDeleteCommit;
+		this.onBeforeCreateCommit = options.onBeforeCreateCommit;
 		this.nativeFetch = options.customFetch ?? createNativeFetch(() => this.activeTurn?.capability ?? null);
 		this.models = createEngineModels(this.nativeFetch);
 		if (options.providers?.length) {
@@ -253,9 +258,17 @@ export class StudyEngineRuntime {
 	}
 
 	async listSessions(bookKey?: string): Promise<StudySessionMeta[]> {
-		const sessions = await this.readSessionsFromCurrentStore();
-		const projected = this.projectInterruptedState(sessions);
-		return bookKey ? projected.filter((s) => s.bookKey === bookKey) : projected;
+		if (this.isDeleting) {
+			throw new Error("Study history deletion is in progress");
+		}
+		this.activeHarnessOps += 1;
+		try {
+			const sessions = await this.readSessionsFromCurrentStore();
+			const projected = this.projectInterruptedState(sessions);
+			return bookKey ? projected.filter((s) => s.bookKey === bookKey) : projected;
+		} finally {
+			this.activeHarnessOps -= 1;
+		}
 	}
 
 	async getTranscript(sessionId: number): Promise<{
@@ -263,40 +276,48 @@ export class StudyEngineRuntime {
 		items: TranscriptItem[];
 		interrupted: boolean;
 	}> {
-		const sessions = await this.listSessions();
-		const session = sessions.find((s) => s.id === sessionId) ?? null;
-		if (!session) {
-			return { session: null, items: [], interrupted: false };
+		if (this.isDeleting) {
+			throw new Error("Study history deletion is in progress");
 		}
-
-		if (this.isReadOnly) {
-			if (!this.db) {
-				return { session, items: [], interrupted: false };
+		this.activeHarnessOps += 1;
+		try {
+			const sessions = await this.listSessions();
+			const session = sessions.find((s) => s.id === sessionId) ?? null;
+			if (!session) {
+				return { session: null, items: [], interrupted: false };
 			}
-			const rows = await this.db.all<{ record: string }>(
-				"SELECT record FROM entries WHERE conversation_id = ? ORDER BY id ASC",
-				sessionId,
-			);
-			const entries = rows.map((row) => JSON.parse(row.record) as EntryRecord);
+
+			if (this.isReadOnly) {
+				if (!this.db) {
+					return { session, items: [], interrupted: false };
+				}
+				const rows = await this.db.all<{ record: string }>(
+					"SELECT record FROM entries WHERE conversation_id = ? ORDER BY id ASC",
+					sessionId,
+				);
+				const entries = rows.map((row) => JSON.parse(row.record) as EntryRecord);
+				const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
+				return { session, items: transcriptOf(entries), interrupted };
+			}
+
+			const harness = this.requireHarness();
+			const conversation = await harness.conversation(sessionId as ConversationId, BG_CONTEXT);
+			if (!conversation) {
+				return { session, items: [], interrupted: this.interruptedSessionIds.has(sessionId) };
+			}
+			const entries: EntryRecord[] = [];
+			let cursor: Parameters<Conversation["entries"]>[2] = undefined;
+			for (;;) {
+				const page = await conversation.entries({}, 200, cursor, BG_CONTEXT);
+				entries.push(...page.items);
+				if (!page.next) break;
+				cursor = page.next;
+			}
 			const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
 			return { session, items: transcriptOf(entries), interrupted };
+		} finally {
+			this.activeHarnessOps -= 1;
 		}
-
-		const harness = this.requireHarness();
-		const conversation = await harness.conversation(sessionId as ConversationId, BG_CONTEXT);
-		if (!conversation) {
-			return { session, items: [], interrupted: this.interruptedSessionIds.has(sessionId) };
-		}
-		const entries: EntryRecord[] = [];
-		let cursor: Parameters<Conversation["entries"]>[2] = undefined;
-		for (;;) {
-			const page = await conversation.entries({}, 200, cursor, BG_CONTEXT);
-			entries.push(...page.items);
-			if (!page.next) break;
-			cursor = page.next;
-		}
-		const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
-		return { session, items: transcriptOf(entries), interrupted };
 	}
 
 	async createSession(params: {
@@ -310,35 +331,43 @@ export class StudyEngineRuntime {
 		if (this.isDeleting) {
 			throw new Error("Cannot create a study session while study history deletion is in progress");
 		}
-		await this.ensureWritableAndRecovered();
-		const harness = this.requireHarness();
-		const root = await harness.root(BG_CONTEXT);
-		return root.commit(async (tx) => {
-			const doc = await tx.doc(StudySessionsDoc, root.id);
-			const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
-			(await tx.doc(AgentDoc, conversation.id)).model = { ...params.model };
-			const created: StudySessionMeta = {
-				id: conversation.id,
-				bookKey: params.bookKey,
-				importId: params.importId,
-				title: params.title,
-				createdAt: Date.now(),
-				spoilerGuardEnabled: params.spoilerGuardEnabled,
-				presetId: params.presetId,
-				model: { ...params.model },
-				interruptedTurn: null,
-			};
-			doc.sessions.push(created);
-			return created;
-		}, BG_CONTEXT);
+		this.activeHarnessOps += 1;
+		try {
+			await this.ensureWritableAndRecovered();
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			if (this.onBeforeCreateCommit) {
+				await this.onBeforeCreateCommit(params.bookKey);
+			}
+			return await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
+				(await tx.doc(AgentDoc, conversation.id)).model = { ...params.model };
+				const created: StudySessionMeta = {
+					id: conversation.id,
+					bookKey: params.bookKey,
+					importId: params.importId,
+					title: params.title,
+					createdAt: Date.now(),
+					spoilerGuardEnabled: params.spoilerGuardEnabled,
+					presetId: params.presetId,
+					model: { ...params.model },
+					interruptedTurn: null,
+				};
+				doc.sessions.push(created);
+				return created;
+			}, BG_CONTEXT);
+		} finally {
+			this.activeHarnessOps -= 1;
+		}
 	}
 
 	async deleteSession(sessionId: number): Promise<void> {
 		if (this.isDeleting) {
 			throw new Error("Another study history deletion is already in progress");
 		}
-		if (this.reservedTurnId !== null || this.activeTurn !== null) {
-			throw new Error("Cannot delete study session while another study turn is active");
+		if (this.reservedTurnId !== null || this.activeTurn !== null || this.activeHarnessOps > 0) {
+			throw new Error("Cannot delete study session while another study operation is active");
 		}
 		this.isDeleting = true;
 		try {
@@ -380,8 +409,8 @@ export class StudyEngineRuntime {
 		if (this.isDeleting) {
 			throw new Error("Another study history deletion is already in progress");
 		}
-		if (this.reservedTurnId !== null || this.activeTurn !== null) {
-			throw new Error("Cannot delete book study history while another study turn is active");
+		if (this.reservedTurnId !== null || this.activeTurn !== null || this.activeHarnessOps > 0) {
+			throw new Error("Cannot delete book study history while another study operation is active");
 		}
 		this.isDeleting = true;
 		try {

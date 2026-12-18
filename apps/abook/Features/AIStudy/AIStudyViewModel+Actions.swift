@@ -436,7 +436,13 @@ private extension AIStudyViewModel {
         if draftText.isEmpty {
             draftText = previousDraft
         }
-        if attachedPassage == nil {
+        if attachedPassage == nil,
+           let previousPassage,
+           !isBookDeleted,
+           !isBookRevisionStale,
+           previousPassage.bookKey == bookKey,
+           previousPassage.importId == currentImportId
+        { // swiftlint:disable:this opening_brace
             attachedPassage = previousPassage
         }
     }
@@ -451,6 +457,9 @@ private extension AIStudyViewModel {
             presetId: selectedPreset,
             model: model
         )
+        sessionListGeneration += 1
+        transcriptLoadGeneration += 1
+        isLoadingTranscript = false
         sessions.insert(created, at: 0)
         selectedSessionId = created.id
         loadedTranscriptSessionId = created.id

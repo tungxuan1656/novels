@@ -571,7 +571,7 @@ test("deleting an unrelated book while another turn is active rejects without ab
 	// Deleting unrelated book B MUST reject with busy error without touching Book B or aborting Book A
 	await assert.rejects(
 		() => runtime.deleteSessionsForBook("epub:book-b"),
-		/another study turn is active/i,
+		/another study operation is active/i,
 	);
 	assert.equal(aborted, false, "Active turn A must NOT be aborted by unrelated book B deletion");
 
@@ -749,6 +749,69 @@ test("overlapping session and book deletions serialize exclusively without closi
 	const delB = await runtime.deleteSessionsForBook("epub:book-b");
 	assert.equal(delB.deletedCount, 1);
 	assert.equal((await runtime.listSessions("epub:book-b")).length, 0);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("delete rejects when an earlier session creation already holds the shared harness", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-create-first-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let reachedCreateGate;
+	const gateReached = new Promise((resolve) => {
+		reachedCreateGate = resolve;
+	});
+	let releaseCreate;
+	const waitCreate = new Promise((resolve) => {
+		releaseCreate = resolve;
+	});
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		onBeforeCreateCommit: async (bookKey) => {
+			if (bookKey === "epub:book-a") {
+				reachedCreateGate();
+				await waitCreate;
+			}
+		},
+	});
+
+	await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Book B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const createAPromise = runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Book A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await gateReached;
+
+	// Deleting book B while book A holds the harness MUST reject instead of closing A's harness
+	await assert.rejects(
+		() => runtime.deleteSessionsForBook("epub:book-b"),
+		/another study operation is active/i,
+	);
+
+	releaseCreate();
+	const createdA = await createAPromise;
+	assert.equal(createdA.bookKey, "epub:book-a");
+	assert.equal((await runtime.listSessions("epub:book-a")).length, 1);
+	assert.equal((await runtime.listSessions("epub:book-b")).length, 1);
+
+	// Retry book B deletion once create finishes -> succeeds cleanly
+	const delB = await runtime.deleteSessionsForBook("epub:book-b");
+	assert.equal(delB.deletedCount, 1);
 
 	await runtime.closeHarness();
 	rmSync(testDir, { recursive: true, force: true });

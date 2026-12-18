@@ -228,7 +228,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 
     func deleteSession(sessionId: Int) async throws {
-        guard !isDeletingStudyData else {
+        guard !isDeletingStudyData, inFlightSessionCreations.isEmpty else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
         if isTurnActive, activeTurnSessionId != sessionId {
@@ -333,7 +333,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     }
 
     func deleteAllStudyData(forBookKey bookKey: String) async throws {
-        guard !isDeletingStudyData else {
+        guard !isDeletingStudyData, inFlightSessionCreations.isEmpty else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
         // Durable SQLite purge closes the shared harness, so refuse deletion while an unrelated book's turn is active.
