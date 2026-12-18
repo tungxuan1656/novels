@@ -1,6 +1,6 @@
 # Task: ABook Locked Post-v1 Roadmap (Step 0 & Phases 4–7)
 
-- **Status:** active (Step 0 in progress; Phases 4–7 queued in order)
+- **Status:** active (Step 0 done; Phase 4a next; Phases 4b–7 queued in order)
 - **Owner:** agent (architectural sign-off with `pi` via `task_638447c606d6`, `task_ea9409a38d62`, `task_e494f84088cd`)
 - **Depends on:** PR #58–#64 (`task-abook-settings-and-display-names.md`)
 - **Canonical docs:** [overview.md](../docs/abook/product/overview.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md), [SECURITY.md](../SECURITY.md)
@@ -13,7 +13,7 @@
 
 ## Locked Phase Sequence
 
-1. **Step 0 (`active`) — Upstream `pi v1.10.0` + Portable `pi-codemode` (`quickjs.wasm`):**
+1. **Step 0 (`done`, PR #65) — Upstream `pi v1.10.0` + Portable `pi-codemode` (`quickjs.wasm`):**
    - Tracked in [task-abook-pi-v1-10-codemode.md](task-abook-pi-v1-10-codemode.md).
 2. **Phase 4a (`todo`) — Independent Conversations (0–1 Book), Two-Tab Root & Core Fixes:**
    - Evolve `StudySessionMeta` to first-class independent conversations with additive `attachments: [BookAttachment]` (normalized across both read-only and writable paths); move quiz ownership to `sessionId`.
@@ -33,4 +33,4 @@
 
 ## Next Action
 
-Complete Step 0 ([task-abook-pi-v1-10-codemode.md](task-abook-pi-v1-10-codemode.md)), merge after independent `pi` review, then open Phase 4a task & PR.
+Open Phase 4a task & branch (`feat/abook-phase-4a-independent-conversations`) after PR #65 merges into `main`.
