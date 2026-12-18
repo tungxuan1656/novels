@@ -3,14 +3,57 @@ import Foundation
 
 nonisolated enum AIProviderProtocol: String, Codable, CaseIterable, Sendable, Hashable {
     case openAICompletions = "openai-completions"
-    case openAIResponses = "openai-responses"
-    case anthropicMessages = "anthropic-messages"
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try? container.decode(String.self)
+        self = raw.flatMap(Self.init(rawValue:)) ?? .openAICompletions
+    }
 }
 
 nonisolated enum AIAuthHeaderStyle: String, Codable, Sendable, Hashable {
     case bearer
-    case anthropicAPIKey
     case none
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try? container.decode(String.self)
+        if raw == Self.none.rawValue {
+            self = .none
+        } else {
+            self = .bearer
+        }
+    }
+}
+
+nonisolated enum AIThinkingLevel: String, Codable, CaseIterable, Sendable, Identifiable, Hashable {
+    case off
+    case minimal
+    case low
+    case medium
+    case high
+    case xhigh
+
+    var id: String {
+        rawValue
+    }
+
+    var displayName: String {
+        switch self {
+            case .off:
+                return String(localized: "ai.thinking.off", defaultValue: "Tắt")
+            case .minimal:
+                return String(localized: "ai.thinking.minimal", defaultValue: "Tối thiểu")
+            case .low:
+                return String(localized: "ai.thinking.low", defaultValue: "Thấp")
+            case .medium:
+                return String(localized: "ai.thinking.medium", defaultValue: "Trung bình")
+            case .high:
+                return String(localized: "ai.thinking.high", defaultValue: "Cao")
+            case .xhigh:
+                return String(localized: "ai.thinking.xhigh", defaultValue: "Rất cao")
+        }
+    }
 }
 
 nonisolated struct AIModelConfig: Codable, Equatable, Hashable, Sendable, Identifiable {
@@ -35,7 +78,7 @@ nonisolated struct AIModelConfig: Codable, Equatable, Hashable, Sendable, Identi
     }
 }
 
-/// Non-secret provider configuration persisted in `UserDefaults` (custom servers) or defined as built-in cloud presets.
+/// Non-secret OpenAI-compatible provider configuration persisted in `UserDefaults`.
 /// API keys are NEVER stored in this struct; they live exclusively in `KeychainService`.
 nonisolated struct AIProviderConfig: Codable, Equatable, Hashable, Sendable, Identifiable {
     let id: String
@@ -46,13 +89,61 @@ nonisolated struct AIProviderConfig: Codable, Equatable, Hashable, Sendable, Ide
     var isBuiltIn: Bool
     var requiresAPIKey: Bool
     var authHeaderStyle: AIAuthHeaderStyle
+    var useExactRequestURL: Bool
+
+    init(
+        id: String,
+        name: String,
+        baseUrl: String,
+        protocolType: AIProviderProtocol = .openAICompletions,
+        models: [AIModelConfig],
+        isBuiltIn: Bool = false,
+        requiresAPIKey: Bool = true,
+        authHeaderStyle: AIAuthHeaderStyle = .bearer,
+        useExactRequestURL: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.baseUrl = baseUrl
+        self.protocolType = protocolType
+        self.models = models
+        self.isBuiltIn = isBuiltIn
+        self.requiresAPIKey = requiresAPIKey
+        self.authHeaderStyle = authHeaderStyle
+        self.useExactRequestURL = useExactRequestURL
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case baseUrl
+        case protocolType
+        case models
+        case isBuiltIn
+        case requiresAPIKey
+        case authHeaderStyle
+        case useExactRequestURL
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        baseUrl = try container.decode(String.self, forKey: .baseUrl)
+        protocolType = (try? container.decode(AIProviderProtocol.self, forKey: .protocolType)) ?? .openAICompletions
+        models = try container.decode([AIModelConfig].self, forKey: .models)
+        isBuiltIn = try container.decodeIfPresent(Bool.self, forKey: .isBuiltIn) ?? false
+        requiresAPIKey = try container.decodeIfPresent(Bool.self, forKey: .requiresAPIKey) ?? true
+        authHeaderStyle = (try? container.decode(AIAuthHeaderStyle.self, forKey: .authHeaderStyle)) ?? .bearer
+        useExactRequestURL = try container.decodeIfPresent(Bool.self, forKey: .useExactRequestURL) ?? false
+    }
 
     static let builtInProviders: [AIProviderConfig] = [
         AIProviderConfig(
             id: "openai",
             name: "OpenAI",
             baseUrl: "https://api.openai.com/v1",
-            protocolType: .openAIResponses,
+            protocolType: .openAICompletions,
             models: [
                 AIModelConfig(id: "gpt-4.1-mini", name: "GPT-4.1 mini", contextWindow: 1_047_576, maxTokens: 16384),
                 AIModelConfig(id: "gpt-4.1", name: "GPT-4.1", contextWindow: 1_047_576, maxTokens: 16384),
@@ -66,40 +157,32 @@ nonisolated struct AIProviderConfig: Codable, Equatable, Hashable, Sendable, Ide
             ],
             isBuiltIn: true,
             requiresAPIKey: true,
-            authHeaderStyle: .bearer
-        ),
-        AIProviderConfig(
-            id: "anthropic",
-            name: "Anthropic",
-            baseUrl: "https://api.anthropic.com",
-            protocolType: .anthropicMessages,
-            models: [
-                AIModelConfig(
-                    id: "claude-sonnet-4-5",
-                    name: "Claude Sonnet 4.5",
-                    contextWindow: 200_000,
-                    maxTokens: 8192,
-                    reasoning: true
-                ),
-                AIModelConfig(
-                    id: "claude-haiku-4-5",
-                    name: "Claude Haiku 4.5",
-                    contextWindow: 200_000,
-                    maxTokens: 8192
-                ),
-            ],
-            isBuiltIn: true,
-            requiresAPIKey: true,
-            authHeaderStyle: .anthropicAPIKey
+            authHeaderStyle: .bearer,
+            useExactRequestURL: false
         ),
     ]
+
+    var resolvedEngineBaseURLString: String {
+        if let resolved = try? AIProviderURLResolver.resolve(
+            baseUrl: baseUrl,
+            useExactRequestURL: useExactRequestURL
+        ) {
+            return resolved.engineBaseURL.absoluteString
+        }
+        return baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var finalChatCompletionsURLString: String {
+        AIProviderURLResolver.previewFinalRequestURL(baseUrl: baseUrl, useExactRequestURL: useExactRequestURL)
+    }
 
     func toEngineDictionary() -> [String: Any] {
         [
             "id": id,
             "name": name,
-            "baseUrl": baseUrl,
-            "protocol": protocolType.rawValue,
+            "baseUrl": resolvedEngineBaseURLString,
+            "protocol": AIProviderProtocol.openAICompletions.rawValue,
+            "useExactRequestURL": useExactRequestURL,
             "models": models.map { model -> [String: Any] in
                 [
                     "id": model.id,

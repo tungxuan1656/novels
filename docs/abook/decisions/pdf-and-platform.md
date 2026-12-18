@@ -10,7 +10,7 @@
 
 ## Decision
 
-- **Bundle & signing identity:** Bundle ID `com.tungxuan.abook`, display name `"ABook"`, Apple development team `B52J6U3Y4P`.
+- **Bundle & signing identity:** Bundle ID `com.tungxuan.abook`, display name `"Sách"`, Apple development team `B52J6U3Y4P`.
 - **Platforms & layout:** Single native SwiftUI app target for **iPhone, iPad, and Mac**:
   - `IPHONEOS_DEPLOYMENT_TARGET = 26.0`, `MACOSX_DEPLOYMENT_TARGET = 26.0`.
   - `TARGETED_DEVICE_FAMILY = "1,2"` (iPhone + iPad), native macOS (no Mac Catalyst).

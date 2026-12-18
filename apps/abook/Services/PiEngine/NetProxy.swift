@@ -9,6 +9,21 @@ nonisolated struct ArmedProviderTransport: Sendable {
     let baseURL: URL
     let authHeaderStyle: AIAuthHeaderStyle
     let apiKey: String?
+    let useExactRequestURL: Bool
+
+    init(
+        capability: TurnCapability,
+        baseURL: URL,
+        authHeaderStyle: AIAuthHeaderStyle,
+        apiKey: String?,
+        useExactRequestURL: Bool = false
+    ) {
+        self.capability = capability
+        self.baseURL = baseURL
+        self.authHeaderStyle = authHeaderStyle
+        self.apiKey = apiKey
+        self.useExactRequestURL = useExactRequestURL
+    }
 
     func allows(targetURL: URL) -> Bool {
         guard targetURL.user == nil, targetURL.password == nil else { return false }
@@ -41,6 +56,10 @@ nonisolated struct ArmedProviderTransport: Sendable {
 
         let baseSegments = Self.canonicalPathSegments(of: baseURL)
         let targetSegments = Self.canonicalPathSegments(of: targetURL)
+        if useExactRequestURL {
+            guard rawComponents.query == nil, rawComponents.fragment == nil else { return false }
+            return targetSegments == baseSegments
+        }
         if baseSegments.isEmpty {
             return true
         }
@@ -261,8 +280,6 @@ final class NetProxy {
         switch armed.authHeaderStyle {
             case .bearer:
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-            case .anthropicAPIKey:
-                request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
             case .none:
                 break
         }

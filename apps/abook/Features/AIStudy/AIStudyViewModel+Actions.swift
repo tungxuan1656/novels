@@ -1,6 +1,17 @@
 import Foundation
 
 extension AIStudyViewModel {
+    var thinkingLevel: AIThinkingLevel {
+        _ = configurationVersion
+        return settingsStore.aiThinkingLevel
+    }
+
+    func setThinkingLevel(_ level: AIThinkingLevel) {
+        settingsStore.aiThinkingLevel = level
+        settingsStore.save()
+        configurationVersion += 1
+    }
+
     func requestAskAI(passage: PassageSelection) {
         guard !isStreaming else { return }
         errorMessage = nil
@@ -89,7 +100,7 @@ extension AIStudyViewModel {
             showOutboundConsentAlert = false
             return
         }
-        settingsStore.recordConsent(forDestination: provider.baseUrl)
+        settingsStore.recordConsent(forProvider: provider)
         showOutboundConsentAlert = false
         outboundConsentProvider = nil
         pendingConsentAction = nil
@@ -136,12 +147,10 @@ extension AIStudyViewModel {
     }
 
     func fallbackModelForSessionCreation() -> ActiveModelSelection? {
-        if let firstBuiltIn = AIProviderConfig.builtInProviders.first,
-           let firstModel = firstBuiltIn.models.first
-        { // swiftlint:disable:this opening_brace
-            return ActiveModelSelection(providerId: firstBuiltIn.id, modelId: firstModel.id)
-        }
-        return nil
+        let provider = settingsStore.allProviders().first { !$0.models.isEmpty }
+            ?? AIProviderConfig.builtInProviders.first
+        guard let provider, let firstModel = provider.models.first else { return nil }
+        return ActiveModelSelection(providerId: provider.id, modelId: firstModel.id)
     }
 
     func makeTurnContext() -> TurnBookContext {
@@ -239,7 +248,7 @@ private extension AIStudyViewModel {
         if action == .draft, !validateAttachedPassage(attachedPassage, context: makeTurnContext()) {
             return
         }
-        if !settingsStore.hasConsented(toDestination: provider.baseUrl) {
+        if !settingsStore.hasConsented(toProvider: provider) {
             outboundConsentProvider = provider
             pendingConsentAction = action
             showOutboundConsentAlert = true
@@ -366,7 +375,8 @@ private extension AIStudyViewModel {
                 presetPrompt: settingsStore.promptText(for: selectedPreset),
                 model: model,
                 provider: immutableSnapshot.provider,
-                providers: immutableSnapshot.providers
+                providers: immutableSnapshot.providers,
+                thinkingLevel: settingsStore.aiThinkingLevel
             )
             handleCompletedSendResult(
                 result,
@@ -394,9 +404,9 @@ private extension AIStudyViewModel {
             showSettingsSheet = true
             return nil
         }
-        let originalKey = settingsStore.normalizedDestinationKey(for: originalProvider.baseUrl)
-        let liveKey = settingsStore.normalizedDestinationKey(for: liveProvider.baseUrl)
-        if liveKey != originalKey || !settingsStore.hasConsented(toDestination: liveProvider.baseUrl) {
+        let originalKey = settingsStore.destinationKey(for: originalProvider)
+        let liveKey = settingsStore.destinationKey(for: liveProvider)
+        if liveKey != originalKey || !settingsStore.hasConsented(toProvider: liveProvider) {
             outboundConsentProvider = liveProvider
             pendingConsentAction = action
             showOutboundConsentAlert = true

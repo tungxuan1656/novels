@@ -49,11 +49,11 @@ Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable
 
 - System-level Spoiler Guard instructions and native tool rules are injected by the app **outside** user-editable prompt text so editing a preset cannot bypass tool safety.
 
-## 4. Models & Providers (BYOK + Self-Hosted)
+## 4. Models & Providers (OpenAI-Compatible BYOK + Self-Hosted)
 
-- Powered by `@earendil-works/pi-ai`: supports built-in cloud providers via user API key plus custom **OpenAI-compatible** self-hosted endpoints (e.g., Ollama, vLLM, local gateway) registered via `createProvider`.
-- **Launch bar (Accepted):** Verify at least **one cloud provider** (e.g., OpenAI or Anthropic) plus **one keyless/custom local OpenAI-compatible server** end-to-end on iPhone and Mac, with replay-idempotent MCQ quiz cards (`study_present_quiz`) and open-ended Q&A in chat.
-- Users can switch active model between turns. No network request ever fires automatically without an explicit user Send or Retry.
+- Powered by `@earendil-works/pi-ai` (`openai-completions`): supports unified **OpenAI-compatible** providers via quick presets (OpenAI, DeepSeek, Ollama, LM Studio, OpenRouter, SiliconFlow, Moonshot, 智谱 GLM, 阿里云通义, Custom), Keychain-backed API keys, optional `Use exact request URL` mode, native `Fetch Models` (`GET /models`), native `Test Connection`, manual model management, and **Thinking / Effort** (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`) configured in Settings or the Study Panel.
+- **Launch bar (Accepted):** Verify at least **one cloud OpenAI-compatible provider** (e.g., OpenAI or OpenRouter) plus **one keyless/custom local OpenAI-compatible server** end-to-end on iPhone and Mac, with replay-idempotent MCQ quiz cards (`study_present_quiz`) and open-ended Q&A in chat.
+- Users can switch active model and Thinking / Effort level between turns. No network request ever fires automatically without an explicit user Send, Retry, Fetch Models, or Test Connection action.
 
 ## 5. Error Handling, Cancellation & Recovery
 

@@ -205,6 +205,7 @@ final class PiEngine: NSObject {
         presetPrompt: String,
         model: ActiveModelSelection,
         provider: AIProviderConfig,
+        thinkingLevel: AIThinkingLevel = .off,
         shouldAbortBeforeAdmission: (@MainActor () -> Bool)? = nil
     ) async throws -> PiTurnResult {
         if let stoppingTurnTask {
@@ -213,9 +214,7 @@ final class PiEngine: NSObject {
         if shouldAbortBeforeAdmission?() == true {
             return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
         }
-        guard activeTurnId == nil else {
-            throw PiEngineError.turnAlreadyActive
-        }
+        guard activeTurnId == nil else { throw PiEngineError.turnAlreadyActive }
         let (baseURL, apiKey) = try resolveTransportCredentials(provider: provider)
         let turnId = UUID().uuidString
         let capability = TurnCapability(
@@ -242,15 +241,14 @@ final class PiEngine: NSObject {
             notifyTurnQuiesced(turnId)
         }
 
-        try bookToolService.arm(capability: capability, context: context)
-        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: context.bookKey)
-        netProxy.arm(ArmedProviderTransport(
+        try armServicesForTurn(
             capability: capability,
+            sessionId: sessionId,
+            context: context,
             baseURL: baseURL,
-            authHeaderStyle: provider.authHeaderStyle,
-            apiKey: apiKey
-        ))
-
+            apiKey: apiKey,
+            provider: provider
+        )
         let params = buildTurnParams(
             sessionId: sessionId,
             turnId: turnId,
@@ -260,7 +258,8 @@ final class PiEngine: NSObject {
             continueInterrupted: continueInterrupted,
             presetId: presetId,
             presetPrompt: presetPrompt,
-            model: model
+            model: model,
+            thinkingLevel: thinkingLevel
         )
         let raw = try await sendCommand("session.send", params: params)
         let dict = raw as? [String: Any] ?? [:]

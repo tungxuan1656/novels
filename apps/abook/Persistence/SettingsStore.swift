@@ -15,7 +15,9 @@ final class SettingsStore {
     var epubTextAlignment: EPUBTextAlignment
     var typography: TypographySetting
     var aiActiveModel: ActiveModelSelection?
+    var aiProviders: [AIProviderConfig]
     var aiCustomProviders: [AIProviderConfig]
+    var aiThinkingLevel: AIThinkingLevel
     var aiOutboundConsentAccepted: Bool
     var aiConsentedDestinations: Set<String>
     private var promptOverrides: [StudyPromptPresetID: String]
@@ -28,7 +30,9 @@ final class SettingsStore {
         epubTextAlignment = Defaults.epubTextAlignment
         typography = .default
         aiActiveModel = nil
+        aiProviders = AIProviderConfig.builtInProviders
         aiCustomProviders = []
+        aiThinkingLevel = .off
         aiOutboundConsentAccepted = false
         aiConsentedDestinations = []
         promptOverrides = [:]
@@ -86,11 +90,36 @@ final class SettingsStore {
     }
 
     func allProviders() -> [AIProviderConfig] {
-        AIProviderConfig.builtInProviders + aiCustomProviders
+        var merged = aiProviders
+        for custom in aiCustomProviders {
+            if let idx = merged.firstIndex(where: { $0.id == custom.id }) {
+                merged[idx] = custom
+            } else {
+                merged.append(custom)
+            }
+        }
+        return merged
     }
 
     func provider(withId id: String) -> AIProviderConfig? {
         allProviders().first { $0.id == id }
+    }
+
+    func destinationKey(for provider: AIProviderConfig) -> String {
+        if provider.useExactRequestURL {
+            return "exact|\(normalizedDestinationKey(for: provider.baseUrl))"
+        }
+        return normalizedDestinationKey(for: provider.resolvedEngineBaseURLString)
+    }
+
+    func hasConsented(toProvider provider: AIProviderConfig) -> Bool {
+        aiConsentedDestinations.contains(destinationKey(for: provider))
+    }
+
+    func recordConsent(forProvider provider: AIProviderConfig) {
+        aiConsentedDestinations.insert(destinationKey(for: provider))
+        aiOutboundConsentAccepted = true
+        saveAISettings()
     }
 
     func normalizedDestinationKey(for baseUrl: String) -> String {
@@ -170,6 +199,22 @@ final class SettingsStore {
             aiCustomProviders = []
         }
 
+        if let data = userDefaults.data(forKey: DefaultsKeys.aiProviders),
+           let decoded = try? JSONDecoder().decode([AIProviderConfig].self, from: data)
+        { // swiftlint:disable:this opening_brace
+            aiProviders = decoded
+        } else {
+            aiProviders = AIProviderConfig.builtInProviders
+        }
+
+        if let rawThinking = userDefaults.string(forKey: DefaultsKeys.aiThinkingLevel),
+           let level = AIThinkingLevel(rawValue: rawThinking)
+        { // swiftlint:disable:this opening_brace
+            aiThinkingLevel = level
+        } else {
+            aiThinkingLevel = .off
+        }
+
         aiOutboundConsentAccepted = userDefaults.bool(forKey: DefaultsKeys.aiOutboundConsentAccepted)
         if let data = userDefaults.data(forKey: DefaultsKeys.aiConsentedDestinations),
            let decoded = try? JSONDecoder().decode([String].self, from: data)
@@ -195,9 +240,13 @@ final class SettingsStore {
         } else {
             userDefaults.removeObject(forKey: DefaultsKeys.aiActiveModel)
         }
+        if let data = try? JSONEncoder().encode(aiProviders) {
+            userDefaults.set(data, forKey: DefaultsKeys.aiProviders)
+        }
         if let data = try? JSONEncoder().encode(aiCustomProviders) {
             userDefaults.set(data, forKey: DefaultsKeys.aiCustomProviders)
         }
+        userDefaults.set(aiThinkingLevel.rawValue, forKey: DefaultsKeys.aiThinkingLevel)
         userDefaults.set(aiOutboundConsentAccepted, forKey: DefaultsKeys.aiOutboundConsentAccepted)
         if let data = try? JSONEncoder().encode(Array(aiConsentedDestinations).sorted()) {
             userDefaults.set(data, forKey: DefaultsKeys.aiConsentedDestinations)

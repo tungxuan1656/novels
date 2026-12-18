@@ -13,51 +13,156 @@ struct SelectableModelOption: Identifiable, Hashable {
 @MainActor
 @Observable
 final class AISettingsViewModel {
-    private let settingsStore: SettingsStore
-    private let keyStore: any APIKeyStore
-    private let coordinator: any StudyEngineControlling
+    let settingsStore: SettingsStore
+    let keyStore: any APIKeyStore
+    let coordinator: any StudyEngineControlling
+    let probeService: any AIProviderProbing
 
+    var providers: [AIProviderConfig] = []
+    var selectedProviderId: String?
     var builtInKeyStatus: [String: Bool] = [:]
-    var customProviders: [AIProviderConfig] = []
     var activeModel: ActiveModelSelection?
+    var thinkingLevel: AIThinkingLevel = .off
     var promptTexts: [StudyPromptPresetID: String] = [:]
+
+    // Selected provider editor drafts (synced in real time on valid edits; API key stays strictly in Keychain).
+    var draftName = ""
+    var draftAPIKey = ""
+    var showAPIKey = false
+    var draftBaseURL = ""
+    var draftUseExactRequestURL = false
+    var draftRequiresAPIKey = true
+    var draftManualModelId = ""
+    var selectedTestModelId: String?
+
+    var isFetchingModels = false
+    var isTestingConnection = false
+    var probeStatusMessage: String?
+    var probeErrorMessage: String?
     var statusMessage: String?
     var errorMessage: String?
 
     init(
         settingsStore: SettingsStore? = nil,
         keyStore: (any APIKeyStore)? = nil,
-        coordinator: (any StudyEngineControlling)? = nil
+        coordinator: (any StudyEngineControlling)? = nil,
+        probeService: (any AIProviderProbing)? = nil
     ) {
         self.settingsStore = settingsStore ?? .shared
         self.keyStore = keyStore ?? KeychainService()
         self.coordinator = coordinator ?? PiEngineCoordinator.shared
+        self.probeService = probeService ?? AIProviderProbeService()
         reload()
     }
 
     var allProviders: [AIProviderConfig] {
-        AIProviderConfig.builtInProviders + customProviders
+        providers
+    }
+
+    var customProviders: [AIProviderConfig] {
+        providers.filter { !$0.isBuiltIn }
+    }
+
+    var selectedProvider: AIProviderConfig? {
+        guard let selectedProviderId else { return providers.first }
+        return providers.first { $0.id == selectedProviderId } ?? providers.first
     }
 
     var selectableModels: [SelectableModelOption] {
-        allProviders.flatMap { provider in
+        providers.flatMap { provider in
             provider.models.map { SelectableModelOption(provider: provider, model: $0) }
         }
     }
 
+    var finalRequestURLPreview: String {
+        AIProviderURLResolver.previewFinalRequestURL(
+            baseUrl: draftBaseURL,
+            useExactRequestURL: draftUseExactRequestURL
+        )
+    }
+
     func reload() {
-        customProviders = settingsStore.aiCustomProviders
+        providers = settingsStore.allProviders()
         activeModel = settingsStore.aiActiveModel
-        var statuses: [String: Bool] = [:]
-        for provider in allProviders {
-            statuses[provider.id] = hasStoredKey(forProviderId: provider.id)
-        }
-        builtInKeyStatus = statuses
+        thinkingLevel = settingsStore.aiThinkingLevel
+        refreshKeyStatuses()
+
         var prompts: [StudyPromptPresetID: String] = [:]
         for preset in StudyPromptPresetID.allCases {
             prompts[preset] = settingsStore.promptText(for: preset)
         }
         promptTexts = prompts
+
+        if let current = selectedProviderId, providers.contains(where: { $0.id == current }) {
+            loadDrafts(forProviderId: current)
+        } else if let activeId = activeModel?.providerId, providers.contains(where: { $0.id == activeId }) {
+            selectProvider(id: activeId)
+        } else if let firstId = providers.first?.id {
+            selectProvider(id: firstId)
+        } else {
+            selectedProviderId = nil
+            clearDrafts()
+        }
+    }
+
+    func selectProvider(id: String) {
+        if let currentId = selectedProviderId, currentId != id {
+            flushPendingDraftsForCurrentProvider()
+        }
+        selectedProviderId = id
+        showAPIKey = false
+        draftManualModelId = ""
+        selectedTestModelId = nil
+        probeStatusMessage = nil
+        probeErrorMessage = nil
+        errorMessage = nil
+        statusMessage = nil
+        loadDrafts(forProviderId: id)
+    }
+
+    func flushPendingDraftsForCurrentProvider() {
+        guard let currentId = selectedProviderId,
+              providers.contains(where: { $0.id == currentId })
+        else { return }
+        persistDraftAPIKeyIfChanged(forProviderId: currentId)
+        commitSelectedProviderEdits(silently: true)
+    }
+
+    func persistDraftAPIKeyIfChanged(forProviderId providerId: String) {
+        let trimmed = draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = ((try? keyStore.readKey(forProvider: providerId)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != stored else { return }
+        if trimmed.isEmpty {
+            clearAPIKey(forProviderId: providerId)
+        } else {
+            saveAPIKey(trimmed, forProviderId: providerId)
+        }
+    }
+
+    func loadDrafts(forProviderId id: String) {
+        guard let provider = providers.first(where: { $0.id == id }) else {
+            clearDrafts()
+            return
+        }
+        draftName = provider.name
+        draftBaseURL = provider.baseUrl
+        draftUseExactRequestURL = provider.useExactRequestURL
+        draftRequiresAPIKey = provider.requiresAPIKey
+        draftAPIKey = (try? keyStore.readKey(forProvider: id)) ?? ""
+        if let testId = selectedTestModelId, !provider.models.contains(where: { $0.id == testId }) {
+            selectedTestModelId = nil
+        }
+    }
+
+    func clearDrafts() {
+        draftName = ""
+        draftAPIKey = ""
+        draftBaseURL = ""
+        draftUseExactRequestURL = false
+        draftRequiresAPIKey = true
+        draftManualModelId = ""
+        selectedTestModelId = nil
     }
 
     func hasStoredKey(forProviderId providerId: String) -> Bool {
@@ -65,43 +170,12 @@ final class AISettingsViewModel {
         return !(key ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    func saveAPIKey(_ rawKey: String, forProviderId providerId: String) {
-        errorMessage = nil
-        statusMessage = nil
-        let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            errorMessage = String(
-                localized: "settings.ai.emptyKey",
-                defaultValue: "Vui lòng nhập API key hợp lệ."
-            )
-            return
+    func refreshKeyStatuses() {
+        var statuses: [String: Bool] = [:]
+        for provider in providers {
+            statuses[provider.id] = hasStoredKey(forProviderId: provider.id)
         }
-        do {
-            try keyStore.saveKey(trimmed, forProvider: providerId)
-            builtInKeyStatus[providerId] = true
-            statusMessage = String(
-                localized: "settings.ai.keySaved",
-                defaultValue: "Đã lưu API key vào Keychain."
-            )
-            ensureDefaultActiveModelIfUnset(forProviderId: providerId)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func clearAPIKey(forProviderId providerId: String) {
-        errorMessage = nil
-        statusMessage = nil
-        do {
-            try keyStore.deleteKey(forProvider: providerId)
-            builtInKeyStatus[providerId] = false
-            statusMessage = String(
-                localized: "settings.ai.keyCleared",
-                defaultValue: "Đã xóa API key khỏi Keychain."
-            )
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        builtInKeyStatus = statuses
     }
 
     func selectActiveModel(providerId: String, modelId: String) {
@@ -117,126 +191,10 @@ final class AISettingsViewModel {
         settingsStore.save()
     }
 
-    @discardableResult
-    func saveCustomProvider(
-        existingId: String? = nil,
-        name: String,
-        baseUrl: String,
-        modelIdsCSV: String,
-        requiresAPIKey: Bool,
-        apiKey: String
-    ) -> Bool {
-        errorMessage = nil
-        statusMessage = nil
-
-        guard let validated = validateCustomProvider(name: name, baseUrl: baseUrl, modelIdsCSV: modelIdsCSV) else {
-            return false
-        }
-
-        let providerId = existingId ?? "custom-\(UUID().uuidString.prefix(8).lowercased())"
-        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedKey.isEmpty {
-            do {
-                try keyStore.saveKey(trimmedKey, forProvider: providerId)
-                builtInKeyStatus[providerId] = true
-            } catch {
-                errorMessage = error.localizedDescription
-                return false
-            }
-        }
-
-        let config = AIProviderConfig(
-            id: providerId,
-            name: validated.name,
-            baseUrl: validated.baseUrl,
-            protocolType: .openAICompletions,
-            models: validated.modelIDs.map { AIModelConfig(id: $0, name: $0) },
-            isBuiltIn: false,
-            requiresAPIKey: requiresAPIKey,
-            authHeaderStyle: (requiresAPIKey || hasStoredKey(forProviderId: providerId)) ? .bearer : .none
-        )
-
-        if let idx = customProviders.firstIndex(where: { $0.id == providerId }) {
-            customProviders[idx] = config
-        } else {
-            customProviders.append(config)
-        }
-        settingsStore.aiCustomProviders = customProviders
+    func setThinkingLevel(_ level: AIThinkingLevel) {
+        thinkingLevel = level
+        settingsStore.aiThinkingLevel = level
         settingsStore.save()
-        ensureDefaultActiveModelIfUnset(forProviderId: providerId)
-        syncProvidersInBackground()
-        return true
-    }
-
-    private struct ValidatedCustomProvider {
-        let name: String
-        let baseUrl: String
-        let modelIDs: [String]
-    }
-
-    private func validateCustomProvider(
-        name: String,
-        baseUrl: String,
-        modelIdsCSV: String
-    ) -> ValidatedCustomProvider? {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
-            errorMessage = String(localized: "settings.ai.invalidName", defaultValue: "Vui lòng nhập tên máy chủ.")
-            return nil
-        }
-        let trimmedURL = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let components = URLComponents(string: trimmedURL),
-              let scheme = components.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = components.host,
-              !host.isEmpty
-        else {
-            errorMessage = String(
-                localized: "settings.ai.invalidURL",
-                defaultValue: "URL máy chủ phải bắt đầu bằng http:// hoặc https:// hợp lệ."
-            )
-            return nil
-        }
-        let hasUnsafeComponents = components.user != nil
-            || components.password != nil
-            || components.query != nil
-            || components.fragment != nil
-        if hasUnsafeComponents {
-            errorMessage = String(
-                localized: "settings.ai.urlNoCredentials",
-                defaultValue: """
-                URL máy chủ không được chứa thông tin đăng nhập, tham số truy vấn hoặc dấu #. \
-                Hãy nhập API key ở ô bảo mật riêng.
-                """
-            )
-            return nil
-        }
-        var seenModelIDs = Set<String>()
-        let modelIDs = modelIdsCSV
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && seenModelIDs.insert($0).inserted }
-        guard !modelIDs.isEmpty else {
-            errorMessage = String(
-                localized: "settings.ai.invalidModels",
-                defaultValue: "Vui lòng nhập ít nhất một mã mô hình (phân cách bởi dấu phẩy)."
-            )
-            return nil
-        }
-        return ValidatedCustomProvider(name: trimmedName, baseUrl: trimmedURL, modelIDs: modelIDs)
-    }
-
-    func deleteCustomProvider(id: String) {
-        customProviders.removeAll { $0.id == id }
-        try? keyStore.deleteKey(forProvider: id)
-        builtInKeyStatus.removeValue(forKey: id)
-        settingsStore.aiCustomProviders = customProviders
-        if settingsStore.aiActiveModel?.providerId == id {
-            settingsStore.aiActiveModel = nil
-            activeModel = nil
-        }
-        settingsStore.save()
-        syncProvidersInBackground()
     }
 
     func updatePrompt(_ text: String, for preset: StudyPromptPresetID) {
@@ -249,16 +207,23 @@ final class AISettingsViewModel {
         promptTexts[preset] = settingsStore.promptText(for: preset)
     }
 
-    private func ensureDefaultActiveModelIfUnset(forProviderId providerId: String) {
+    func persistProviders() {
+        settingsStore.aiProviders = providers
+        settingsStore.aiCustomProviders = []
+        settingsStore.save()
+        syncProvidersInBackground()
+    }
+
+    func ensureDefaultActiveModelIfUnset(forProviderId providerId: String) {
         guard settingsStore.aiActiveModel == nil,
-              let provider = allProviders.first(where: { $0.id == providerId }),
+              let provider = providers.first(where: { $0.id == providerId }),
               let firstModel = provider.models.first
         else { return }
         selectActiveModel(providerId: provider.id, modelId: firstModel.id)
     }
 
-    private func syncProvidersInBackground() {
-        let providers = allProviders
-        Task { await coordinator.syncProvidersIfIdle(providers) }
+    func syncProvidersInBackground() {
+        let snapshot = providers
+        Task { await coordinator.syncProvidersIfIdle(snapshot) }
     }
 }

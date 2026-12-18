@@ -1,6 +1,6 @@
 import { emit, forwardConsole, installCommandBridge, onCommand } from "./bridge.ts";
 import type { CustomProvider } from "./providers.ts";
-import { StudyEngineRuntime } from "./sessions.ts";
+import { StudyEngineRuntime, type ThinkingLevel } from "./sessions.ts";
 import { NativeSqliteDatabase } from "./storage.ts";
 
 /**
@@ -80,6 +80,7 @@ onCommand(
 		presetId: string;
 		presetPrompt: string;
 		model: { provider: string; modelId: string };
+		thinkingLevel?: ThinkingLevel;
 	}) => requireRuntime().sendTurn(params),
 );
 

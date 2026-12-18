@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Monorepo hosting two independent offline-first Apple reading apps (no shared Swift package):
-- **`novels`** (`apps/novels`): iPhone + Mac (`iOS 26.0+` / `macOS 26.0+`, device family `1`, Vietnamese UI) — ZIP novel reader with AI rewrite/bilingual, sentence audio, prefetch, whole-book search, and private iCloud reading-progress sync.
-- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"ABook"`, `com.tungxuan.abook`): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB and native `PDFKit` study reader with embedded static `pi-mobile` AI study agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`).
+- **`novels`** (`apps/novels`, display name `"Truyện"`, `com.tungxuan.novels`): iPhone + Mac (`iOS 26.0+` / `macOS 26.0+`, device family `1`, Vietnamese UI) — ZIP novel reader with AI rewrite/bilingual, sentence audio, prefetch, whole-book search, and private iCloud reading-progress sync.
+- **`abook`** (`apps/abook` + `engines/pi-mobile`, display name `"Sách"`, `com.tungxuan.abook`): iPhone + iPad + Mac (`iOS/iPadOS 26.0+` / `macOS 26.0+`, device family `1,2`, Vietnamese UI via `Localizable.xcstrings`) — local EPUB and native `PDFKit` study reader with embedded static `pi-mobile` AI study agent (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`).
 
 ## Read When Needed
 

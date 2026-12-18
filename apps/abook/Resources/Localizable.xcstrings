@@ -474,12 +474,82 @@
         }
       }
     },
+    "ai.thinking.high": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cao"
+          }
+        }
+      }
+    },
     "ai.thinking.label": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Quá trình suy nghĩ"
+          }
+        }
+      }
+    },
+    "ai.thinking.low": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thấp"
+          }
+        }
+      }
+    },
+    "ai.thinking.medium": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trung bình"
+          }
+        }
+      }
+    },
+    "ai.thinking.menuLabel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mức suy luận"
+          }
+        }
+      }
+    },
+    "ai.thinking.minimal": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối thiểu"
+          }
+        }
+      }
+    },
+    "ai.thinking.off": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tắt"
+          }
+        }
+      }
+    },
+    "ai.thinking.xhigh": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rất cao"
           }
         }
       }
@@ -570,6 +640,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thông tin sách"
+          }
+        }
+      }
+    },
+    "common.add": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm"
           }
         }
       }
@@ -1824,12 +1904,42 @@
         }
       }
     },
+    "settings.ai.addFirstProvider": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm nhà cung cấp OpenAI-compatible"
+          }
+        }
+      }
+    },
+    "settings.ai.addModelPlaceholder": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm mô hình thủ công..."
+          }
+        }
+      }
+    },
     "settings.ai.addServerTitle": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Thêm máy chủ AI"
+          }
+        }
+      }
+    },
+    "settings.ai.apiKeyLabel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key"
           }
         }
       }
@@ -1850,6 +1960,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tự động chọn"
+          }
+        }
+      }
+    },
+    "settings.ai.autoSelectFirstModel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động chọn mô hình đầu tiên"
+          }
+        }
+      }
+    },
+    "settings.ai.baseURLLabel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base URL"
           }
         }
       }
@@ -1884,12 +2014,42 @@
         }
       }
     },
+    "settings.ai.copied": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chép"
+          }
+        }
+      }
+    },
+    "settings.ai.copy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép"
+          }
+        }
+      }
+    },
     "settings.ai.customServers": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Máy chủ tự host / LAN"
+          }
+        }
+      }
+    },
+    "settings.ai.deleteProvider": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa nhà cung cấp"
           }
         }
       }
@@ -1920,6 +2080,87 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vui lòng nhập API key hợp lệ."
+          }
+        }
+      }
+    },
+    "settings.ai.exactModeNoFetchModels": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ dùng chính xác URL không tự động gắn /models. Hãy thêm mô hình thủ công hoặc tắt chế độ này."
+          }
+        }
+      }
+    },
+    "settings.ai.exactURLNote": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các máy chủ tương thích OpenAI mặc định sẽ gắn /v1. Bật chế độ này nếu bạn muốn gửi chính xác tới URL đã nhập."
+          }
+        }
+      }
+    },
+    "settings.ai.exactURLSubtitle": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng đúng URL đã nhập, không tự động gắn /v1, /chat/completions hoặc /models."
+          }
+        }
+      }
+    },
+    "settings.ai.exactURLTitle": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng chính xác URL yêu cầu"
+          }
+        }
+      }
+    },
+    "settings.ai.fetchModels": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải mô hình"
+          }
+        }
+      }
+    },
+    "settings.ai.fetchModelsSuccess": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tải %lld mô hình từ máy chủ."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "settings.ai.finalRequestURL": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL yêu cầu cuối cùng"
+          }
+        }
+      }
+    },
+    "settings.ai.hideKey": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ẩn API key"
           }
         }
       }
@@ -1984,12 +2225,32 @@
         }
       }
     },
+    "settings.ai.modelsHeader": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mô hình"
+          }
+        }
+      }
+    },
     "settings.ai.noModels": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Chưa có mô hình nào."
+          }
+        }
+      }
+    },
+    "settings.ai.noModelsForProvider": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có mô hình. Nhấn Tải mô hình hoặc thêm thủ công."
           }
         }
       }
@@ -2030,6 +2291,117 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mẫu lệnh học tập"
+          }
+        }
+      }
+    },
+    "settings.ai.presetsQuickFill": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mẫu nhanh"
+          }
+        }
+      }
+    },
+    "settings.ai.probe.httpStatus": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lỗi HTTP %lld."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "settings.ai.probe.invalidResponse": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phản hồi từ máy chủ không hợp lệ."
+          }
+        }
+      }
+    },
+    "settings.ai.probe.missingModelForTest": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có mô hình để kiểm tra. Hãy tải danh sách mô hình hoặc thêm mô hình thủ công."
+          }
+        }
+      }
+    },
+    "settings.ai.probe.noModelsReturned": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy mô hình nào từ máy chủ."
+          }
+        }
+      }
+    },
+    "settings.ai.probe.redirectRejected": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ chuyển hướng không được phép vì lý do bảo mật."
+          }
+        }
+      }
+    },
+    "settings.ai.probe.responseTooLarge": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phản hồi từ máy chủ vượt quá giới hạn cho phép."
+          }
+        }
+      }
+    },
+    "settings.ai.providerConfigHeader": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cấu hình OpenAI-compatible"
+          }
+        }
+      }
+    },
+    "settings.ai.providerName": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên nhà cung cấp"
+          }
+        }
+      }
+    },
+    "settings.ai.providersList": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhà cung cấp AI"
+          }
+        }
+      }
+    },
+    "settings.ai.realtimeNote": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các thay đổi hợp lệ được áp dụng ngay. Hiện hỗ trợ các máy chủ tương thích OpenAI."
           }
         }
       }
@@ -2080,6 +2452,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Base URL (http://... hoặc https://...)"
+          }
+        }
+      }
+    },
+    "settings.ai.showKey": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện API key"
+          }
+        }
+      }
+    },
+    "settings.ai.testConnection": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra kết nối"
+          }
+        }
+      }
+    },
+    "settings.ai.testConnectionSuccess": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết nối thành công (%@ • %lld ms)."
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "settings.ai.testModel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mô hình kiểm tra"
+          }
+        }
+      }
+    },
+    "settings.ai.thinkingLevel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mức suy luận (Thinking / Effort)"
           }
         }
       }

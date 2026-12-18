@@ -16,8 +16,8 @@ Combining both products into one target or coupling them through a shared Swift 
 
 Host two completely independent native Apple apps in one monorepo with separate documentation clusters:
 
-- **`apps/novels/` + `apps/novels.xcodeproj` + `apps/novelsTests/`:** Pure ZIP novel reader (`com.tungxuan.novels`, iPhone + Mac, iOS/macOS 26.0+, Vietnamese UI) using Apple system frameworks only (zero third-party SwiftPM packages, zero WebKit, zero Keychain).
-- **`apps/abook/` + `apps/abook.xcodeproj` + `apps/abookTests/`:** Independent study reader (`com.tungxuan.abook`, display name `"ABook"`, iPhone + iPad + Mac, iOS/iPadOS/macOS 26.0+, Vietnamese base UI via `Localizable.xcstrings`) owning local EPUB (`ZIPFoundation`, `SwiftSoup`, script-disabled `WKWebView`), native PDF (`PDFKit`), and embedded `pi-mobile` study agent.
+- **`apps/novels/` + `apps/novels.xcodeproj` + `apps/novelsTests/`:** Pure ZIP novel reader (`com.tungxuan.novels`, display name `"Truyện"`, iPhone + Mac, iOS/macOS 26.0+, Vietnamese UI) using Apple system frameworks only (zero third-party SwiftPM packages, zero WebKit, zero Keychain).
+- **`apps/abook/` + `apps/abook.xcodeproj` + `apps/abookTests/`:** Independent study reader (`com.tungxuan.abook`, display name `"Sách"`, iPhone + iPad + Mac, iOS/iPadOS/macOS 26.0+, Vietnamese base UI via `Localizable.xcstrings`) owning local EPUB (`ZIPFoundation`, `SwiftSoup`, script-disabled `WKWebView`), native PDF (`PDFKit`), and embedded `pi-mobile` study agent.
 - **Zero shared Swift package:** Small common primitives (5 reading themes, bundled fonts, basic UI helpers) live independently in each app so changes in one app never affect the other's build, tests, or UI direction.
 - **Isolated storage & defaults:** `Application Support/novels/` and `Application Support/abook/` never overlap, and neither app reads or writes the other's data.
 - **Separate JS engine root:** `engines/pi-mobile/` lives outside `apps/` so `novels` remains 100% Node-free and SwiftLint/SwiftFormat stay fast and scoped to `apps/`.

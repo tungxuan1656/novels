@@ -50,7 +50,8 @@ private final class SpyProviderSyncController: StudyEngineControlling {
         presetPrompt: String,
         model: ActiveModelSelection,
         provider: AIProviderConfig,
-        providers: [AIProviderConfig]
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel
     ) async throws -> PiTurnResult {
         throw StudyCoordinatorError.missingEngineBundle
     }

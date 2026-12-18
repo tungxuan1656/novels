@@ -1,6 +1,6 @@
 # Product Overview — ABook (`abook`)
 
-> Vision, scope, and platform boundaries for `abook` (display name `"ABook"`, bundle ID `com.tungxuan.abook`). Domain → [domain-model.md](./domain-model.md), reading → [library-and-reading.md](./library-and-reading.md), AI study agent → [ai-study-agent.md](./ai-study-agent.md), UI → [navigation-and-screens.md](../design/navigation-and-screens.md). Topology → [ARCHITECTURE.md](../../../ARCHITECTURE.md).
+> Vision, scope, and platform boundaries for `abook` (display name `"Sách"`, bundle ID `com.tungxuan.abook`). Domain → [domain-model.md](./domain-model.md), reading → [library-and-reading.md](./library-and-reading.md), AI study agent → [ai-study-agent.md](./ai-study-agent.md), UI → [navigation-and-screens.md](../design/navigation-and-screens.md). Topology → [ARCHITECTURE.md](../../../ARCHITECTURE.md).
 
 > **Implementation status:** All v1 phases (offline EPUB reader, native `PDFKit` reader + unified offline search, embedded static `pi-mobile` engine, and adaptive AI Study UI / Settings / `"Hỏi AI"` / MCQ quizzes) are live in `apps/abook/` + `engines/pi-mobile/`. Real-device signed smoke gates (live cloud + LAN Ollama/vLLM, signed Finder/"Open With", Wi-Fi ON EPUB isolation, two-window iPad, real OS kill, signed macOS Data Protection Keychain) remain manual release checks.
 

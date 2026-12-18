@@ -22,4 +22,9 @@ final class TestHostTests: XCTestCase {
         XCTAssertTrue(contentTypes.contains("org.idpf.epub-container"))
         XCTAssertTrue(contentTypes.contains("com.adobe.pdf"))
     }
+
+    func testHostBundleDisplayNameIsSach() {
+        let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        XCTAssertEqual(displayName, "Sách")
+    }
 }

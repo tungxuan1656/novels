@@ -26,6 +26,21 @@ import { type ActiveTurnContext, createStudyExtension } from "./tools.ts";
  * and non-replay recovery barrier.
  */
 
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+
+const VALID_THINKING_LEVELS: ReadonlySet<string> = new Set<ThinkingLevel>([
+	"off",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+]);
+
+function normalizeThinkingLevel(raw?: string): ThinkingLevel {
+	return raw && VALID_THINKING_LEVELS.has(raw) ? (raw as ThinkingLevel) : "off";
+}
+
 export type StudySessionMeta = {
 	id: number;
 	bookKey: string;
@@ -525,6 +540,7 @@ export class StudyEngineRuntime {
 		presetId: string;
 		presetPrompt: string;
 		model: { provider: string; modelId: string };
+		thinkingLevel?: ThinkingLevel;
 	}): Promise<{ status: string; text: string; error: string | null; reason: string | null }> {
 		// Synchronously reserve turn ownership BEFORE any await so concurrent Send, Delete, or early Stop cannot race.
 		if (this.isDeleting) {
@@ -560,7 +576,10 @@ export class StudyEngineRuntime {
 				throw new Error(`Conversation missing for session: ${params.sessionId}`);
 			}
 
-			await conversation.configure({ model: { ...params.model } }, BG_CONTEXT);
+			await conversation.configure(
+				{ model: { ...params.model }, thinkingLevel: normalizeThinkingLevel(params.thinkingLevel) },
+				BG_CONTEXT,
+			);
 			if (this.cancelledTurnIds.has(params.turnId)) {
 				return this.emitAbortedResult(params.sessionId, params.turnId);
 			}

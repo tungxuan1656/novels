@@ -114,7 +114,8 @@ private final class ConcurrencyProbeController: StudyEngineControlling {
         presetPrompt: String,
         model: ActiveModelSelection,
         provider: AIProviderConfig,
-        providers: [AIProviderConfig]
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel
     ) async throws -> PiTurnResult {
         sendCallCount += 1
         recordedSendContexts.append(context)

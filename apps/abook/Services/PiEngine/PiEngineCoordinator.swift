@@ -67,7 +67,8 @@ protocol StudyEngineControlling: AnyObject {
         presetPrompt: String,
         model: ActiveModelSelection,
         provider: AIProviderConfig,
-        providers: [AIProviderConfig]
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel
     ) async throws -> PiTurnResult
     func stopTurn(ownerId: UUID, sessionId: Int?) async
 }
@@ -257,7 +258,8 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         presetPrompt: String,
         model: ActiveModelSelection,
         provider: AIProviderConfig,
-        providers: [AIProviderConfig]
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel = .off
     ) async throws -> PiTurnResult {
         guard !isDeletingStudyData, !mutatingBookKeys.contains(context.bookKey) else {
             throw StudyCoordinatorError.bookMutationInProgress
@@ -305,6 +307,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
             presetPrompt: presetPrompt,
             model: model,
             provider: provider,
+            thinkingLevel: thinkingLevel,
             shouldAbortBeforeAdmission: { [weak self] in
                 guard let self else { return true }
                 return self.cancelledAttemptIds.contains(attemptId)
