@@ -87,9 +87,11 @@ final class AISettingsAndPresetsTests: XCTestCase {
         )
         let secret = "sk-keychain-only-never-defaults-424242"
         vm.saveAPIKey(secret, forProviderId: "openai")
+        let openAI = try XCTUnwrap(settingsStore.provider(withId: "openai"))
 
         XCTAssertEqual(vm.builtInKeyStatus["openai"], true)
-        XCTAssertEqual(try keyStore.readKey(forProvider: "openai"), secret)
+        XCTAssertEqual(try keyStore.readKey(for: openAI), secret)
+        XCTAssertNil(try keyStore.readKey(forProvider: "openai"), "Settings saves must be origin-scoped, not bare ID")
 
         // Inspect EVERY persisted UserDefaults value to prove zero credential leakage
         for (key, value) in defaults.dictionaryRepresentation() {
@@ -102,7 +104,7 @@ final class AISettingsAndPresetsTests: XCTestCase {
 
         vm.clearAPIKey(forProviderId: "openai")
         XCTAssertEqual(vm.builtInKeyStatus["openai"], false)
-        XCTAssertNil(try keyStore.readKey(forProvider: "openai"))
+        XCTAssertNil(try keyStore.readKey(for: openAI))
     }
 
     func testCustomOpenAICompatibleServerValidationCRUDAndPresetPerItemReset() throws {

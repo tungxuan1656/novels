@@ -322,6 +322,7 @@ private final class BoundedProbeSessionDelegate: NSObject, URLSessionDataDelegat
     private var buffer = Data()
     private var statusCode: Int?
     private var terminalError: Error?
+    private var cancelled = false
 
     init(maxBytes: Int, secretToRedact: String?) {
         self.maxBytes = maxBytes
@@ -333,17 +334,34 @@ private final class BoundedProbeSessionDelegate: NSObject, URLSessionDataDelegat
         in session: URLSession,
         continuation: CheckedContinuation<(Data, Int), Error>
     ) {
-        let task = session.dataTask(with: request)
-        lock.withLock {
+        let shouldStart: URLSessionDataTask? = lock.withLock {
+            if cancelled {
+                return nil
+            }
+            let task = session.dataTask(with: request)
             self.continuation = continuation
             dataTask = task
+            return task
+        }
+        guard let task = shouldStart else {
+            continuation.resume(throwing: CancellationError())
+            return
         }
         task.resume()
     }
 
     func cancel() {
-        let task: URLSessionDataTask? = lock.withLock { dataTask }
+        let (task, pending): (URLSessionDataTask?, CheckedContinuation<(Data, Int), Error>?) = lock.withLock {
+            cancelled = true
+            if let task = dataTask {
+                return (task, nil)
+            }
+            let current = continuation
+            continuation = nil
+            return (nil, current)
+        }
         task?.cancel()
+        pending?.resume(throwing: CancellationError())
     }
 
     func urlSession(

@@ -39,7 +39,7 @@ extension PiEngine {
             throw PiEngineError.invalidProviderURL(provider.baseUrl)
         }
         if provider.requiresAPIKey {
-            guard let stored = try keyStore.readKey(forProvider: provider.id), !stored.isEmpty else {
+            guard let stored = try keyStore.readKey(for: provider), !stored.isEmpty else {
                 throw PiEngineError.missingAPIKey(provider.id)
             }
             return ResolvedTurnCredentials(
@@ -50,7 +50,7 @@ extension PiEngine {
         }
         return ResolvedTurnCredentials(
             baseURL: resolved.engineBaseURL,
-            apiKey: try? keyStore.readKey(forProvider: provider.id),
+            apiKey: try? keyStore.readKey(for: provider),
             useExactRequestURL: resolved.useExactRequestURL
         )
     }

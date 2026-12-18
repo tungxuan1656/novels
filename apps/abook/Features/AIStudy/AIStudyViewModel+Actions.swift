@@ -1,17 +1,6 @@
 import Foundation
 
 extension AIStudyViewModel {
-    var thinkingLevel: AIThinkingLevel {
-        _ = configurationVersion
-        return settingsStore.aiThinkingLevel
-    }
-
-    func setThinkingLevel(_ level: AIThinkingLevel) {
-        settingsStore.aiThinkingLevel = level
-        settingsStore.save()
-        configurationVersion += 1
-    }
-
     func requestAskAI(passage: PassageSelection) {
         guard !isStreaming else { return }
         errorMessage = nil
@@ -142,7 +131,7 @@ extension AIStudyViewModel {
         if !provider.requiresAPIKey {
             return true
         }
-        let key = try? keyStore.readKey(forProvider: provider.id)
+        let key = try? keyStore.readKey(for: provider)
         return !(key ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -365,6 +354,9 @@ private extension AIStudyViewModel {
                 draftText = ""
                 attachedPassage = nil
             }
+            let effectiveThinking = immutableSnapshot.provider.models
+                .first { $0.id == model.modelId }?
+                .clampedThinkingLevel(settingsStore.aiThinkingLevel) ?? .off
             let result = try await coordinator.sendTurn(
                 ownerId: ownerId,
                 sessionId: sessionId,
@@ -376,7 +368,7 @@ private extension AIStudyViewModel {
                 model: model,
                 provider: immutableSnapshot.provider,
                 providers: immutableSnapshot.providers,
-                thinkingLevel: settingsStore.aiThinkingLevel
+                thinkingLevel: effectiveThinking
             )
             handleCompletedSendResult(
                 result,

@@ -22,6 +22,7 @@ export type CustomProviderModel = {
 	contextWindow?: number;
 	maxTokens?: number;
 	reasoning?: boolean;
+	supportedThinkingLevels?: string[];
 };
 
 export type CustomProvider = {
@@ -73,6 +74,29 @@ function wrapStreamsWithFetch(base: ProviderStreams, providerFetch: typeof fetch
 	};
 }
 
+function buildThinkingLevelMap(
+	supported?: readonly string[],
+): Record<string, string | null> | undefined {
+	const allowed = new Set(supported && supported.length > 0 ? supported : ["off", "low", "medium", "high"]);
+	const map: Record<string, string | null> = {};
+	if (!allowed.has("minimal")) {
+		map.minimal = null;
+	}
+	if (!allowed.has("low")) {
+		map.low = null;
+	}
+	if (!allowed.has("medium")) {
+		map.medium = null;
+	}
+	if (!allowed.has("high")) {
+		map.high = null;
+	}
+	if (allowed.has("xhigh")) {
+		map.xhigh = "xhigh";
+	}
+	return Object.keys(map).length > 0 ? map : undefined;
+}
+
 export function syncProviders(
 	models: MutableModels,
 	registeredIds: Set<string>,
@@ -89,13 +113,15 @@ export function syncProviders(
 
 	for (const provider of providers) {
 		const trimmedUrl = provider.baseUrl.trim();
-		const normalizedBaseUrl = provider.useExactRequestURL ? trimmedUrl : trimmedUrl.replace(/\/+$/, "");
+		const exactUrl = provider.useExactRequestURL ? new URL(trimmedUrl).toString() : trimmedUrl;
+		const normalizedBaseUrl = provider.useExactRequestURL ? exactUrl : trimmedUrl.replace(/\/+$/, "");
 		const providerFetch = provider.useExactRequestURL
-			? createExactUrlFetch(trimmedUrl, nativeFetch)
+			? createExactUrlFetch(exactUrl, nativeFetch)
 			: nativeFetch;
 		const apiStreams = wrapStreamsWithFetch(openAICompletionsApi(), providerFetch);
 		const modelList: Model<Api>[] = provider.models.map((item) => {
 			const supportsReasoning = item.reasoning ?? false;
+			const thinkingLevelMap = supportsReasoning ? buildThinkingLevelMap(item.supportedThinkingLevels) : undefined;
 			return {
 				id: item.id,
 				name: item.name ?? item.id,
@@ -103,7 +129,7 @@ export function syncProviders(
 				provider: provider.id,
 				baseUrl: normalizedBaseUrl,
 				reasoning: supportsReasoning,
-				...(supportsReasoning ? { thinkingLevelMap: { xhigh: "xhigh" } } : {}),
+				...(thinkingLevelMap ? { thinkingLevelMap } : {}),
 				input: ["text"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				contextWindow: item.contextWindow ?? 128_000,

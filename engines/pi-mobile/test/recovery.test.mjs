@@ -970,6 +970,7 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel respects model
 	const captured = [];
 
 	const exactUrl = "http://127.0.0.1:9999/custom/completions-gateway";
+	const exactRootUrl = "http://127.0.0.1:9999";
 	const ssePayload = [
 		'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"mock-model","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}\n\n',
 		'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"mock-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}\n\n',
@@ -998,8 +999,27 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel respects model
 				useExactRequestURL: true,
 				models: [
 					{ id: "gpt-4.1-mini", name: "GPT-4.1 mini", reasoning: false },
-					{ id: "o4-mini", name: "o4-mini", reasoning: true },
+					{
+						id: "o4-mini",
+						name: "o4-mini",
+						reasoning: true,
+						supportedThinkingLevels: ["off", "low", "medium", "high"],
+					},
+					{
+						id: "gpt-5",
+						name: "GPT-5",
+						reasoning: true,
+						supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+					},
 				],
+			},
+			{
+				id: "exact-root",
+				name: "Exact Root",
+				baseUrl: exactRootUrl,
+				protocol: "openai-completions",
+				useExactRequestURL: true,
+				models: [{ id: "root-model", name: "Root", reasoning: false }],
 			},
 			{
 				id: "openrouter",
@@ -1045,30 +1065,13 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel respects model
 		thinkingLevel: "high",
 	});
 
-	// 2. Reasoning model with thinkingLevel "off" on OpenAI omits reasoning_effort
+	// 2. o4-mini clamps unsupported xhigh -> high and minimal -> low
 	await runtime.sendTurn({
 		sessionId: session.id,
-		turnId: "turn-off",
-		requestId: "req-off",
+		turnId: "turn-o4-xhigh",
+		requestId: "req-o4-xhigh",
 		capabilityToken: "cap-2",
-		text: "Hello off",
-		bookKey: "epub:exact",
-		importId: "imp-1",
-		spoilerGuardEnabled: true,
-		maxAllowedUnit: 0,
-		presetId: "qa_tutor",
-		presetPrompt: "Be helpful",
-		model: { provider: "exact-local", modelId: "o4-mini" },
-		thinkingLevel: "off",
-	});
-
-	// 3. Reasoning model with thinkingLevel "xhigh" sends reasoning_effort: "xhigh" to exactUrl verbatim
-	await runtime.sendTurn({
-		sessionId: session.id,
-		turnId: "turn-xhigh",
-		requestId: "req-xhigh",
-		capabilityToken: "cap-3",
-		text: "Hello xhigh",
+		text: "Hello o4 xhigh",
 		bookKey: "epub:exact",
 		importId: "imp-1",
 		spoilerGuardEnabled: true,
@@ -1078,13 +1081,62 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel respects model
 		model: { provider: "exact-local", modelId: "o4-mini" },
 		thinkingLevel: "xhigh",
 	});
+	await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-o4-minimal",
+		requestId: "req-o4-minimal",
+		capabilityToken: "cap-3",
+		text: "Hello o4 minimal",
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 0,
+		presetId: "qa_tutor",
+		presetPrompt: "Be helpful",
+		model: { provider: "exact-local", modelId: "o4-mini" },
+		thinkingLevel: "minimal",
+	});
 
-	// 4. OpenRouter reasoning model uses nested reasoning: { effort: "high" }
+	// 3. gpt-5 explicitly supports xhigh
+	await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-gpt5-xhigh",
+		requestId: "req-gpt5-xhigh",
+		capabilityToken: "cap-4",
+		text: "Hello gpt-5 xhigh",
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 0,
+		presetId: "qa_tutor",
+		presetPrompt: "Be helpful",
+		model: { provider: "exact-local", modelId: "gpt-5" },
+		thinkingLevel: "xhigh",
+	});
+
+	// 4. Exact origin-only URL serializes deterministically with HTTP root "/"
+	await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-root",
+		requestId: "req-root",
+		capabilityToken: "cap-5",
+		text: "Hello root",
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 0,
+		presetId: "qa_tutor",
+		presetPrompt: "Be helpful",
+		model: { provider: "exact-root", modelId: "root-model" },
+		thinkingLevel: "off",
+	});
+
+	// 5. OpenRouter reasoning model uses nested reasoning: { effort: "high" }
 	await runtime.sendTurn({
 		sessionId: session.id,
 		turnId: "turn-or",
 		requestId: "req-or",
-		capabilityToken: "cap-4",
+		capabilityToken: "cap-6",
 		text: "Hello OpenRouter",
 		bookKey: "epub:exact",
 		importId: "imp-1",
@@ -1096,12 +1148,12 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel respects model
 		thinkingLevel: "high",
 	});
 
-	// 5. DeepSeek Reasoner preserves adapter-specific thinking disable on "off" and enable on "high"
+	// 6. DeepSeek Reasoner preserves adapter-specific thinking disable on "off" and enable on "high"
 	await runtime.sendTurn({
 		sessionId: session.id,
 		turnId: "turn-ds-off",
 		requestId: "req-ds-off",
-		capabilityToken: "cap-5",
+		capabilityToken: "cap-7",
 		text: "Hello DeepSeek off",
 		bookKey: "epub:exact",
 		importId: "imp-1",
@@ -1116,7 +1168,7 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel respects model
 		sessionId: session.id,
 		turnId: "turn-ds-high",
 		requestId: "req-ds-high",
-		capabilityToken: "cap-6",
+		capabilityToken: "cap-8",
 		text: "Hello DeepSeek high",
 		bookKey: "epub:exact",
 		importId: "imp-1",
@@ -1128,16 +1180,16 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel respects model
 		thinkingLevel: "high",
 	});
 
-	assert.equal(captured.length, 6);
+	assert.equal(captured.length, 8);
 	assert.equal(captured[0].url, exactUrl);
 	assert.equal("reasoning_effort" in captured[0].body, false, "non-reasoning model must omit reasoning_effort");
-	assert.equal(captured[1].url, exactUrl);
-	assert.equal("reasoning_effort" in captured[1].body, false, "OpenAI thinkingLevel off must omit reasoning_effort");
-	assert.equal(captured[2].url, exactUrl);
-	assert.equal(captured[2].body.reasoning_effort, "xhigh");
-	assert.deepEqual(captured[3].body.reasoning, { effort: "high" });
-	assert.deepEqual(captured[4].body.thinking, { type: "disabled" });
-	assert.deepEqual(captured[5].body.thinking, { type: "enabled" });
+	assert.equal(captured[1].body.reasoning_effort, "high", "o4-mini must clamp unsupported xhigh to high");
+	assert.equal(captured[2].body.reasoning_effort, "low", "o4-mini must clamp unsupported minimal to low");
+	assert.equal(captured[3].body.reasoning_effort, "xhigh", "gpt-5 supports xhigh");
+	assert.equal(captured[4].url, "http://127.0.0.1:9999/", "exact origin-only URL normalizes to root /");
+	assert.deepEqual(captured[5].body.reasoning, { effort: "high" });
+	assert.deepEqual(captured[6].body.thinking, { type: "disabled" });
+	assert.deepEqual(captured[7].body.thinking, { type: "enabled" });
 
 	await runtime.closeHarness();
 	rmSync(testDir, { recursive: true, force: true });

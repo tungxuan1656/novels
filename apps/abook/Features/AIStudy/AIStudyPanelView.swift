@@ -196,7 +196,7 @@ private extension AIStudyPanelView {
                 .accessibilityIdentifier("aiSpoilerGuardToggle")
 
                 Menu {
-                    ForEach(AIThinkingLevel.allCases) { level in
+                    ForEach(viewModel.supportedThinkingLevels) { level in
                         Button {
                             viewModel.setThinkingLevel(level)
                         } label: {
@@ -224,7 +224,11 @@ private extension AIStudyPanelView {
                         in: Capsule()
                     )
                 }
-                .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
+                .disabled(
+                    viewModel.isStreaming
+                        || viewModel.isSelectedSessionReadOnly
+                        || viewModel.supportedThinkingLevels.count <= 1
+                )
                 .accessibilityLabel(String(localized: "ai.thinking.menuLabel", defaultValue: "Mức suy luận"))
                 .accessibilityIdentifier("aiThinkingLevelMenu")
             }

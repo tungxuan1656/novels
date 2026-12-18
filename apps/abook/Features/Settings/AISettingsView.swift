@@ -45,21 +45,20 @@ struct AISettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
-                        viewModel.addProvider()
+                        _ = viewModel.addProvider()
                     } label: {
                         Label(String(localized: "common.add", defaultValue: "Thêm"), systemImage: "plus")
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "common.done", defaultValue: "Xong")) {
-                        viewModel.flushPendingDraftsForCurrentProvider()
-                        dismiss()
+                        if viewModel.flushPendingDraftsForCurrentProvider() {
+                            dismiss()
+                        }
                     }
                 }
             }
-            .onDisappear {
-                viewModel.flushPendingDraftsForCurrentProvider()
-            }
+            .interactiveDismissDisabled(viewModel.hasPendingUncommittedEdits)
         }
         #if os(macOS)
         .frame(minWidth: 560, minHeight: 620)
@@ -99,17 +98,19 @@ private extension AISettingsView {
                 }
             }
 
+            let supportedLevels = viewModel.supportedThinkingLevelsForActiveModel
             Picker(
                 String(localized: "settings.ai.thinkingLevel", defaultValue: "Mức suy luận (Thinking / Effort)"),
                 selection: Binding(
-                    get: { viewModel.thinkingLevel },
+                    get: { viewModel.effectiveThinkingLevel },
                     set: { viewModel.setThinkingLevel($0) }
                 )
             ) {
-                ForEach(AIThinkingLevel.allCases) { level in
+                ForEach(supportedLevels) { level in
                     Text(level.displayName).tag(level)
                 }
             }
+            .disabled(supportedLevels.count <= 1)
         }
     }
 
@@ -117,7 +118,7 @@ private extension AISettingsView {
         Section {
             if viewModel.providers.isEmpty {
                 Button {
-                    viewModel.addProvider()
+                    _ = viewModel.addProvider()
                 } label: {
                     Label(
                         String(

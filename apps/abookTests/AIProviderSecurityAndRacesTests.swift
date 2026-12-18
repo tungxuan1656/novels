@@ -248,51 +248,62 @@ final class AIProviderSecurityAndRacesTests: XCTestCase {
     func testOriginChangeClearsSavedKeyAndAbortsIfKeychainDeleteFails() throws {
         let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore)
         let openAIId = try XCTUnwrap(vm.selectedProviderId)
+        let openAI = try XCTUnwrap(vm.selectedProvider)
         XCTAssertTrue(vm.saveAPIKey("sk-openai-origin-secret", forProviderId: openAIId))
-        XCTAssertEqual(try keyStore.readKey(forProvider: openAIId), "sk-openai-origin-secret")
+        XCTAssertEqual(try keyStore.readKey(for: openAI), "sk-openai-origin-secret")
 
         // If Keychain delete fails, preset switch MUST abort and keep old URL
         keyStore.failDelete = true
         vm.applyPreset(AIProviderPreset.all[2]) // Ollama
         XCTAssertNotNil(vm.errorMessage)
         XCTAssertEqual(vm.selectedProvider?.baseUrl, "https://api.openai.com/v1")
-        XCTAssertEqual(try keyStore.readKey(forProvider: openAIId), "sk-openai-origin-secret")
+        XCTAssertEqual(try keyStore.readKey(for: openAI), "sk-openai-origin-secret")
 
         // When delete succeeds, switching preset clears old origin's key so it never carries to Ollama
         keyStore.failDelete = false
         vm.applyPreset(AIProviderPreset.all[2]) // Ollama
-        XCTAssertNil(try keyStore.readKey(forProvider: openAIId))
+        XCTAssertNil(try keyStore.readKey(for: openAI))
+        let ollama = try XCTUnwrap(vm.selectedProvider)
+        XCTAssertNil(try keyStore.readKey(for: ollama))
         XCTAssertEqual(vm.draftAPIKey, "")
-        XCTAssertEqual(vm.selectedProvider?.baseUrl, "http://127.0.0.1:11434")
+        XCTAssertEqual(ollama.baseUrl, "http://127.0.0.1:11434")
     }
 
-    func testSuspendedProbeCompletionsAreDiscardedAfterEditsOrDeletion() async {
+    func testSuspendedProbeCompletionsAreDiscardedAfterEditsOrDeletion() async throws {
         let probe = SuspendedProbeService()
         let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
-        let target = vm.addProvider(from: AIProviderPreset.all[2]) // Ollama (empty models)
+        let target = try XCTUnwrap(vm.addProvider(from: AIProviderPreset.all[2])) // Ollama (empty models)
 
-        // Start suspended Fetch Models, then change Base URL before it returns
+        // 1. Uncommitted draft Base URL edit mid-Fetch discards stale models
         let fetchTask = Task { await vm.fetchModelsForSelectedProvider() }
         await probe.waitForFetchStart()
         vm.draftBaseURL = "http://127.0.0.1:1234"
-        XCTAssertTrue(vm.commitSelectedProviderEdits())
         probe.resumeFetch(with: .success(["stale-ollama-model"]))
         await fetchTask.value
-
-        XCTAssertTrue(vm.selectedProvider?.models.isEmpty == true, "Stale fetched models must not be persisted")
+        XCTAssertTrue(vm.selectedProvider?.models.isEmpty == true, "Uncommitted draft edit must fence stale models")
         XCTAssertNil(vm.probeStatusMessage)
 
-        // Start suspended Test Connection, then change selectedTestModelId before it returns
+        // 2. Provider deletion mid-Fetch discards stale completion
+        vm.draftBaseURL = "http://127.0.0.1:11434"
+        let deleteFetchTask = Task { await vm.fetchModelsForSelectedProvider() }
+        await probe.waitForFetchStart()
+        XCTAssertTrue(vm.deleteProvider(id: target.id))
+        probe.resumeFetch(with: .success(["zombie-model"]))
+        await deleteFetchTask.value
+        XCTAssertNil(settingsStore.provider(withId: target.id))
+        XCTAssertNil(vm.probeStatusMessage)
+
+        // 3. Uncommitted draft Base URL edit mid-Test Connection discards stale failure error
+        let second = try XCTUnwrap(vm.addProvider(from: AIProviderPreset.all[2]))
         vm.draftManualModelId = "model-a"
         XCTAssertTrue(vm.addManualModelToSelectedProvider())
         let testTask = Task { await vm.testConnectionForSelectedProvider() }
         await probe.waitForTestStart()
-        vm.selectedTestModelId = "model-a"
-        probe.resumeTest(with: .success(AIProviderTestResult(modelId: "other", latencyMs: 12, statusCode: 200)))
+        vm.draftBaseURL = "http://127.0.0.1:5555"
+        probe.resumeTest(with: .failure(AIProviderProbeError.invalidResponse))
         await testTask.value
-
-        XCTAssertNil(vm.probeStatusMessage, "Stale test connection result must not display after model change")
-        XCTAssertEqual(target.id, vm.selectedProviderId)
+        XCTAssertNil(vm.probeErrorMessage, "Uncommitted URL edit must fence stale test failure")
+        XCTAssertEqual(second.id, vm.selectedProviderId)
     }
 
     func testReselectNoOpKeychainFailureGatingAndLegacyMigration() async throws {

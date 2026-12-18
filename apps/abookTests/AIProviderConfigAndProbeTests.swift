@@ -212,15 +212,15 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
         XCTAssertEqual(reloadedStore.aiThinkingLevel, .high)
 
         // Add provider & apply DeepSeek preset
-        let added = vm.addProvider(from: AIProviderPreset.all[1])
+        let added = try XCTUnwrap(vm.addProvider(from: AIProviderPreset.all[1]))
         XCTAssertEqual(added.name, "DeepSeek")
         XCTAssertEqual(vm.finalRequestURLPreview, "https://api.deepseek.com/v1/chat/completions")
 
-        // Draft API key commits strictly to Keychain (never UserDefaults)
+        // Draft API key commits strictly to origin-scoped Keychain (never UserDefaults)
         let secret = "sk-deepseek-keychain-777"
         vm.draftAPIKey = secret
         vm.commitDraftAPIKey()
-        XCTAssertEqual(try keyStore.readKey(forProvider: added.id), secret)
+        XCTAssertEqual(try keyStore.readKey(for: added), secret)
         for (_, value) in defaults.dictionaryRepresentation() {
             XCTAssertFalse(String(describing: value).contains(secret))
         }
@@ -259,10 +259,10 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
 
         // Delete provider cleans up Keychain
         vm.deleteProvider(id: added.id)
-        XCTAssertNil(try keyStore.readKey(forProvider: added.id))
+        XCTAssertNil(try keyStore.readKey(for: added))
     }
 
-    func testAIStudyViewModelForwardsThinkingLevelToSendTurn() async throws {
+    func testAIStudyViewModelClampsAndForwardsThinkingLevelByModelCapability() async throws {
         let recorder = ThinkingLevelRecorderController()
         try keyStore.saveKey("sk-thinking-key", forProvider: "openai")
         settingsStore.recordConsent(forDestination: "https://api.openai.com/v1")
@@ -279,13 +279,24 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
         )
         defer { vm.teardown() }
 
-        vm.setThinkingLevel(.xhigh)
-        XCTAssertEqual(vm.thinkingLevel, .xhigh)
-        XCTAssertEqual(settingsStore.aiThinkingLevel, .xhigh)
+        // Default model gpt-4.1-mini is non-reasoning -> clamps requested thinking to .off
+        settingsStore.aiThinkingLevel = .high
+        vm.refreshConfigurationState()
+        XCTAssertEqual(vm.supportedThinkingLevels, [.off])
+        XCTAssertEqual(vm.thinkingLevel, .off)
+        vm.draftText = "Hỏi bằng gpt-4.1-mini"
+        await vm.sendDraft()
+        XCTAssertEqual(recorder.recordedThinkingLevels, [.off])
 
+        // Switching to o4-mini supports off/low/medium/high -> clamps .xhigh to .high
+        settingsStore.aiActiveModel = ActiveModelSelection(providerId: "openai", modelId: "o4-mini")
+        vm.refreshConfigurationState()
+        XCTAssertEqual(vm.supportedThinkingLevels, [.off, .low, .medium, .high])
+        vm.setThinkingLevel(.xhigh)
+        XCTAssertEqual(vm.thinkingLevel, .high)
         vm.draftText = "Phân tích sâu chương 1"
         await vm.sendDraft()
-        XCTAssertEqual(recorder.recordedThinkingLevels, [.xhigh])
+        XCTAssertEqual(recorder.recordedThinkingLevels, [.off, .high])
     }
 }
 

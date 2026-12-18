@@ -2506,6 +2506,16 @@
         }
       }
     },
+    "settings.ai.staleProviderConflict": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhà cung cấp vừa thay đổi ở cửa sổ khác. Đã tải lại cấu hình mới nhất."
+          }
+        }
+      }
+    },
     "settings.ai.testConnection": {
       "localizations": {
         "vi": {

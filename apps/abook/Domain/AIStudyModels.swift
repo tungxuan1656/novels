@@ -87,6 +87,35 @@ nonisolated struct AIModelConfig: Codable, Equatable, Hashable, Sendable, Identi
         let tokens = ["reasoner", "thinking", "-r1", ":r1", "claude-3-7", "claude-sonnet-4", "claude-opus-4"]
         return tokens.contains { lower.contains($0) }
     }
+
+    var supportedThinkingLevels: [AIThinkingLevel] {
+        guard reasoning else { return [.off] }
+        let lower = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let base = lower.split(separator: "/").last.map(String.init) ?? lower
+        if base == "gpt-5" || base.hasPrefix("gpt-5-") || base.hasPrefix("gpt-5.") {
+            return [.off, .minimal, .low, .medium, .high, .xhigh]
+        }
+        return [.off, .low, .medium, .high]
+    }
+
+    func clampedThinkingLevel(_ requested: AIThinkingLevel) -> AIThinkingLevel {
+        let supported = supportedThinkingLevels
+        if supported.contains(requested) {
+            return requested
+        }
+        if requested == .off || supported.count <= 1 {
+            return .off
+        }
+        let all = AIThinkingLevel.allCases
+        guard let requestedIdx = all.firstIndex(of: requested) else { return .off }
+        for idx in requestedIdx ..< all.count where supported.contains(all[idx]) {
+            return all[idx]
+        }
+        for idx in stride(from: requestedIdx - 1, through: 0, by: -1) where supported.contains(all[idx]) {
+            return all[idx]
+        }
+        return .off
+    }
 }
 
 /// Non-secret OpenAI-compatible provider configuration persisted in `UserDefaults`.
@@ -201,6 +230,7 @@ nonisolated struct AIProviderConfig: Codable, Equatable, Hashable, Sendable, Ide
                     "contextWindow": model.contextWindow,
                     "maxTokens": model.maxTokens,
                     "reasoning": model.reasoning,
+                    "supportedThinkingLevels": model.supportedThinkingLevels.map(\.rawValue),
                 ]
             },
         ]

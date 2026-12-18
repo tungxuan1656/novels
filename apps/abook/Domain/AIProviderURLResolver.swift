@@ -47,12 +47,19 @@ nonisolated enum AIProviderURLResolver {
         baseUrl rawURL: String,
         useExactRequestURL: Bool
     ) throws -> ResolvedProviderEndpoints {
-        let (components, validatedURL) = try validateBaseComponents(rawURL: rawURL)
+        let (components, _) = try validateBaseComponents(rawURL: rawURL)
 
         if useExactRequestURL {
+            var exactComponents = components
+            if exactComponents.percentEncodedPath.isEmpty {
+                exactComponents.percentEncodedPath = "/"
+            }
+            guard let normalizedExactURL = exactComponents.url else {
+                throw AIProviderURLValidationError.invalidURL
+            }
             return ResolvedProviderEndpoints(
-                engineBaseURL: validatedURL,
-                chatCompletionsURL: validatedURL,
+                engineBaseURL: normalizedExactURL,
+                chatCompletionsURL: normalizedExactURL,
                 modelsURL: nil,
                 useExactRequestURL: true
             )
@@ -149,7 +156,8 @@ nonisolated enum AIProviderURLResolver {
     static func exactWireKey(for rawURL: String) -> String? {
         guard let (components, _) = try? validateBaseComponents(rawURL: rawURL) else { return nil }
         guard let authority = normalizedAuthority(from: components) else { return nil }
-        return "\(authority)\(components.percentEncodedPath)"
+        let wirePath = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
+        return "\(authority)\(wirePath)"
     }
 
     static func exactWireKey(for url: URL) -> String? {
@@ -160,7 +168,8 @@ nonisolated enum AIProviderURLResolver {
               components.fragment == nil,
               let authority = normalizedAuthority(from: components)
         else { return nil }
-        return "\(authority)\(components.percentEncodedPath)"
+        let wirePath = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
+        return "\(authority)\(wirePath)"
     }
 
     static func hasVersionSuffix(rawURL: String) -> Bool {

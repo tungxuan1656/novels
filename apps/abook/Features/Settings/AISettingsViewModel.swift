@@ -25,8 +25,9 @@ final class AISettingsViewModel {
     var thinkingLevel: AIThinkingLevel = .off
     var promptTexts: [StudyPromptPresetID: String] = [:]
     @ObservationIgnored var providerEditGenerations: [String: Int] = [:]
+    @ObservationIgnored var loadedAuthorityForSelectedProvider: String?
 
-    // Selected provider editor drafts (synced in real time on valid edits; API key stays strictly in Keychain).
+    // Selected provider editor drafts (API key stays strictly in Keychain, never UserDefaults).
     var draftName = ""
     var draftAPIKey = ""
     var showAPIKey = false
@@ -75,11 +76,56 @@ final class AISettingsViewModel {
         }
     }
 
+    var supportedThinkingLevelsForActiveModel: [AIThinkingLevel] {
+        guard let active = activeModel,
+              let provider = providers.first(where: { $0.id == active.providerId }),
+              let model = provider.models.first(where: { $0.id == active.modelId })
+        else {
+            return AIThinkingLevel.allCases
+        }
+        return model.supportedThinkingLevels
+    }
+
+    var effectiveThinkingLevel: AIThinkingLevel {
+        guard let active = activeModel,
+              let provider = providers.first(where: { $0.id == active.providerId }),
+              let model = provider.models.first(where: { $0.id == active.modelId })
+        else {
+            return thinkingLevel
+        }
+        return model.clampedThinkingLevel(thinkingLevel)
+    }
+
     var finalRequestURLPreview: String {
         AIProviderURLResolver.previewFinalRequestURL(
             baseUrl: draftBaseURL,
             useExactRequestURL: draftUseExactRequestURL
         )
+    }
+
+    var hasPendingUncommittedEdits: Bool {
+        if errorMessage != nil {
+            return true
+        }
+        guard let selectedId = selectedProviderId,
+              let live = settingsStore.provider(withId: selectedId)
+        else {
+            return false
+        }
+        if draftName.trimmingCharacters(in: .whitespacesAndNewlines) != live.name {
+            return true
+        }
+        if draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines) != live.baseUrl {
+            return true
+        }
+        if draftUseExactRequestURL != live.useExactRequestURL {
+            return true
+        }
+        if draftRequiresAPIKey != live.requiresAPIKey {
+            return true
+        }
+        let storedKey = ((try? keyStore.readKey(for: live)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines) != storedKey
     }
 
     func editGeneration(forProviderId providerId: String) -> Int {
@@ -90,12 +136,15 @@ final class AISettingsViewModel {
         providerEditGenerations[providerId, default: 0] += 1
     }
 
-    func reload() {
+    func syncFromLiveStore() {
         providers = settingsStore.allProviders()
         activeModel = settingsStore.aiActiveModel
         thinkingLevel = settingsStore.aiThinkingLevel
         refreshKeyStatuses()
+    }
 
+    func reload() {
+        syncFromLiveStore()
         var prompts: [StudyPromptPresetID: String] = [:]
         for preset in StudyPromptPresetID.allCases {
             prompts[preset] = settingsStore.promptText(for: preset)
@@ -117,11 +166,11 @@ final class AISettingsViewModel {
     }
 
     func selectProvider(id: String) {
-        // Reselecting the already-active provider chip is a no-op so unsaved drafts are never wiped.
         guard selectedProviderId != id else { return }
         if selectedProviderId != nil {
             guard flushPendingDraftsForCurrentProvider() else { return }
         }
+        syncFromLiveStore()
         selectedProviderId = id
         showAPIKey = false
         draftManualModelId = ""
@@ -136,7 +185,7 @@ final class AISettingsViewModel {
     @discardableResult
     func flushPendingDraftsForCurrentProvider() -> Bool {
         guard let currentId = selectedProviderId,
-              providers.contains(where: { $0.id == currentId })
+              settingsStore.provider(withId: currentId) != nil
         else { return true }
         guard commitSelectedProviderEdits(silently: false) else { return false }
         return persistDraftAPIKeyIfChanged(forProviderId: currentId)
@@ -144,10 +193,23 @@ final class AISettingsViewModel {
 
     @discardableResult
     func persistDraftAPIKeyIfChanged(forProviderId providerId: String) -> Bool {
+        guard let liveProvider = settingsStore.provider(withId: providerId) else {
+            errorMessage = staleProviderConflictMessage()
+            reload()
+            return false
+        }
+        if let expected = loadedAuthorityForSelectedProvider,
+           selectedProviderId == providerId,
+           AIProviderURLResolver.authorityKey(for: liveProvider.baseUrl) != expected
+        { // swiftlint:disable:this opening_brace
+            errorMessage = staleProviderConflictMessage()
+            reload()
+            return false
+        }
         let trimmed = draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let stored: String
         do {
-            stored = try (keyStore.readKey(forProvider: providerId) ?? "")
+            stored = try (keyStore.readKey(for: liveProvider) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
             errorMessage = error.localizedDescription
@@ -165,17 +227,19 @@ final class AISettingsViewModel {
             clearDrafts()
             return
         }
+        loadedAuthorityForSelectedProvider = AIProviderURLResolver.authorityKey(for: provider.baseUrl)
         draftName = provider.name
         draftBaseURL = provider.baseUrl
         draftUseExactRequestURL = provider.useExactRequestURL
         draftRequiresAPIKey = provider.requiresAPIKey
-        draftAPIKey = (try? keyStore.readKey(forProvider: id)) ?? ""
+        draftAPIKey = (try? keyStore.readKey(for: provider)) ?? ""
         if let testId = selectedTestModelId, !provider.models.contains(where: { $0.id == testId }) {
             selectedTestModelId = nil
         }
     }
 
     func clearDrafts() {
+        loadedAuthorityForSelectedProvider = nil
         draftName = ""
         draftAPIKey = ""
         draftBaseURL = ""
@@ -186,14 +250,16 @@ final class AISettingsViewModel {
     }
 
     func hasStoredKey(forProviderId providerId: String) -> Bool {
-        let key = try? keyStore.readKey(forProvider: providerId)
-        return !(key ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard let provider = settingsStore.provider(withId: providerId)
+            ?? providers.first(where: { $0.id == providerId })
+        else { return false }
+        return keyStore.hasKey(for: provider)
     }
 
     func refreshKeyStatuses() {
         var statuses: [String: Bool] = [:]
         for provider in providers {
-            statuses[provider.id] = hasStoredKey(forProviderId: provider.id)
+            statuses[provider.id] = keyStore.hasKey(for: provider)
         }
         builtInKeyStatus = statuses
     }
@@ -202,6 +268,15 @@ final class AISettingsViewModel {
         let selection = ActiveModelSelection(providerId: providerId, modelId: modelId)
         activeModel = selection
         settingsStore.aiActiveModel = selection
+        if let provider = settingsStore.provider(withId: providerId),
+           let model = provider.models.first(where: { $0.id == modelId })
+        { // swiftlint:disable:this opening_brace
+            let clamped = model.clampedThinkingLevel(settingsStore.aiThinkingLevel)
+            if clamped != settingsStore.aiThinkingLevel {
+                thinkingLevel = clamped
+                settingsStore.aiThinkingLevel = clamped
+            }
+        }
         settingsStore.save()
     }
 
@@ -212,8 +287,17 @@ final class AISettingsViewModel {
     }
 
     func setThinkingLevel(_ level: AIThinkingLevel) {
-        thinkingLevel = level
-        settingsStore.aiThinkingLevel = level
+        let clamped: AIThinkingLevel
+        if let active = activeModel,
+           let provider = settingsStore.provider(withId: active.providerId),
+           let model = provider.models.first(where: { $0.id == active.modelId })
+        { // swiftlint:disable:this opening_brace
+            clamped = model.clampedThinkingLevel(level)
+        } else {
+            clamped = level
+        }
+        thinkingLevel = clamped
+        settingsStore.aiThinkingLevel = clamped
         settingsStore.save()
     }
 
@@ -227,23 +311,23 @@ final class AISettingsViewModel {
         promptTexts[preset] = settingsStore.promptText(for: preset)
     }
 
-    func persistProviders() {
-        settingsStore.aiProviders = providers
-        settingsStore.aiCustomProviders = []
-        settingsStore.save()
-        syncProvidersInBackground()
-    }
-
     func ensureDefaultActiveModelIfUnset(forProviderId providerId: String) {
         guard settingsStore.aiActiveModel == nil,
-              let provider = providers.first(where: { $0.id == providerId }),
+              let provider = settingsStore.provider(withId: providerId),
               let firstModel = provider.models.first
         else { return }
         selectActiveModel(providerId: provider.id, modelId: firstModel.id)
     }
 
     func syncProvidersInBackground() {
-        let snapshot = providers
+        let snapshot = settingsStore.allProviders()
         Task { await coordinator.syncProvidersIfIdle(snapshot) }
+    }
+
+    func staleProviderConflictMessage() -> String {
+        String(
+            localized: "settings.ai.staleProviderConflict",
+            defaultValue: "Nhà cung cấp vừa thay đổi ở cửa sổ khác. Đã tải lại cấu hình mới nhất."
+        )
     }
 }
