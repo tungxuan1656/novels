@@ -1,2705 +1,4344 @@
 {
-  "sourceLanguage": "vi",
-  "strings": {
-    "%@ %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$@ %2$@"
+  "sourceLanguage" : "vi",
+  "strings" : {
+    "" : {
+
+    },
+    "【%@】 %@" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "【%1$@】 %2$@"
+          }
+        }
+      }
+    },
+    "%@ %@" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@." : {
+
+    },
+    "%lld" : {
+
+    },
+    "%lld." : {
+
+    },
+    "%lld. %@" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld. %2$@"
+          }
+        }
+      }
+    },
+    "%lld/%lld" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "•" : {
+
+    },
+    "ăá" : {
+
+    },
+    "ai.askSelection.button" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỏi AI"
+          }
+        }
+      }
+    },
+    "ai.attachment.addShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Thêm sách"
+          }
+        }
+      }
+    },
+    "ai.attachment.attachAnotherBook" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đính kèm thêm sách..."
+          }
+        }
+      }
+    },
+    "ai.attachment.attachBook" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đính kèm sách..."
+          }
+        }
+      }
+    },
+    "ai.attachment.bookCount" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld sách đính kèm"
+          }
+        }
+      }
+    },
+    "ai.attachment.detachDisclosure" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Gỡ đính kèm sẽ tắt công cụ đọc sách ở các lượt sau. Các đoạn trích và câu trả lời đã có trong lịch sử hội thoại vẫn giữ nguyên trong ngữ cảnh. Nếu muốn ngữ cảnh sạch hoàn toàn, hãy tạo hội thoại mới."
+          }
+        }
+      }
+    },
+    "ai.attachment.detachShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Gỡ đính kèm"
+          }
+        }
+      }
+    },
+    "ai.attachment.detachTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Gỡ sách đính kèm?"
+          }
+        }
+      }
+    },
+    "ai.attachment.missingShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã xóa"
+          }
+        }
+      }
+    },
+    "ai.attachment.staleShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bản cũ"
+          }
+        }
+      }
+    },
+    "ai.attachment.upgrade" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cập nhật bản mới"
+          }
+        }
+      }
+    },
+    "ai.attachment.upgradeDisclosure" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Các lượt sau sẽ đọc từ bản sách mới với giới hạn chống tiết lộ đặt lại từ đầu. Các đoạn trích cũ trong lịch sử không bị xóa tự động; tạo hội thoại mới nếu bạn muốn ngữ cảnh sạch hoàn toàn."
+          }
+        }
+      }
+    },
+    "ai.attachment.upgradeShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cập nhật"
+          }
+        }
+      }
+    },
+    "ai.attachment.upgradeTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cập nhật sang bản sách mới?"
+          }
+        }
+      }
+    },
+    "ai.composer.placeholder" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỏi AI về cuốn sách..."
+          }
+        }
+      }
+    },
+    "ai.composer.send" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi"
+          }
+        }
+      }
+    },
+    "ai.composer.standalonePlaceholder" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nhập câu hỏi cho AI..."
+          }
+        }
+      }
+    },
+    "ai.composer.stop" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng"
+          }
+        }
+      }
+    },
+    "ai.consent.confirm" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đồng ý & Gửi"
+          }
+        }
+      }
+    },
+    "ai.consent.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu hỏi, đoạn trích đã chọn, lịch sử hội thoại trong phiên và các phần sách mà AI đọc qua công cụ sẽ được gửi tới %@ (%@). Bạn có muốn tiếp tục không?"
+          }
+        }
+      }
+    },
+    "ai.consent.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi nội dung sách tới nhà cung cấp AI?"
+          }
+        }
+      }
+    },
+    "ai.empty.subtitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bôi đen đoạn văn trong sách để chọn “Hỏi AI” hoặc nhập câu hỏi bên dưới."
+          }
+        }
+      }
+    },
+    "ai.empty.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỏi đáp, phân tích chương hoặc tạo câu hỏi ôn tập"
+          }
+        }
+      }
+    },
+    "ai.error.anotherTurnActive" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang có một phiên AI khác chạy. Vui lòng đợi hoặc dừng phiên đó trước."
+          }
+        }
+      }
+    },
+    "ai.error.bookBusy" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sách đang được cập nhật hoặc xóa, vui lòng đợi hoàn tất."
+          }
+        }
+      }
+    },
+    "ai.error.bookReadFailed" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không thể đọc sách đính kèm. Vui lòng thử lại sau."
+          }
+        }
+      }
+    },
+    "ai.error.credentialChanged" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cấu hình hoặc API key của nhà cung cấp vừa thay đổi. Vui lòng gửi lại."
+          }
+        }
+      }
+    },
+    "ai.error.engineRestartFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể khởi động lại công cụ AI. Vui lòng thử lại."
+          }
+        }
+      }
+    },
+    "ai.error.missingAttachedBook" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách đính kèm không còn trên máy. Hãy gỡ đính kèm để tiếp tục trò chuyện."
+          }
+        }
+      }
+    },
+    "ai.error.missingEngine" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy gói AI pi-mobile trong ứng dụng."
+          }
+        }
+      }
+    },
+    "ai.error.passageMismatch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đoạn trích không khớp với nội dung chương/trang hiện tại."
+          }
+        }
+      }
+    },
+    "ai.error.readOnlyRevision" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phiên này thuộc bản sách cũ và chỉ có thể xem. Hãy tạo phiên mới."
+          }
+        }
+      }
+    },
+    "ai.error.turnFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yêu cầu AI chưa hoàn tất. Vui lòng thử lại."
+          }
+        }
+      }
+    },
+    "ai.interrupted.banner" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lượt trước bị gián đoạn."
+          }
+        }
+      }
+    },
+    "ai.interrupted.dismiss" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bỏ qua"
+          }
+        }
+      }
+    },
+    "ai.missingBook.banner" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách không còn trên máy (chỉ xem)."
+          }
+        }
+      }
+    },
+    "ai.panel.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trợ lý học tập AI"
+          }
+        }
+      }
+    },
+    "ai.panel.toggle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trợ lý học tập AI"
+          }
+        }
+      }
+    },
+    "ai.passage.attached" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đoạn trích đính kèm"
+          }
+        }
+      }
+    },
+    "ai.passage.chapterUnit" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chương %lld"
+          }
+        }
+      }
+    },
+    "ai.passage.defaultPrompt" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy giải thích đoạn trích này."
+          }
+        }
+      }
+    },
+    "ai.passage.notePrefix" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ghi chú của tôi:"
+          }
+        }
+      }
+    },
+    "ai.passage.pageUnit" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trang %lld"
+          }
+        }
+      }
+    },
+    "ai.preset.chapterAnalysis" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phân tích chương"
+          }
+        }
+      }
+    },
+    "ai.preset.chapterAnalysisShort" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phân tích"
+          }
+        }
+      }
+    },
+    "ai.preset.guidedStudy" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Học chủ động"
+          }
+        }
+      }
+    },
+    "ai.preset.guidedStudyShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Học sâu"
+          }
+        }
+      }
+    },
+    "ai.preset.label" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chế độ học"
+          }
+        }
+      }
+    },
+    "ai.preset.mcqQuiz" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tạo câu hỏi ôn tập"
+          }
+        }
+      }
+    },
+    "ai.preset.mcqQuizShort" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trắc nghiệm"
+          }
+        }
+      }
+    },
+    "ai.preset.qaTutor" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỏi đáp & Gia sư"
+          }
+        }
+      }
+    },
+    "ai.preset.qaTutorShort" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gia sư"
+          }
+        }
+      }
+    },
+    "ai.quiz.correct" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chính xác"
+          }
+        }
+      }
+    },
+    "ai.quiz.incorrect" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa đúng"
+          }
+        }
+      }
+    },
+    "ai.quiz.reset" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Làm lại"
+          }
+        }
+      }
+    },
+    "ai.quiz.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu hỏi ôn tập"
+          }
+        }
+      }
+    },
+    "ai.readOnly.banner" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phiên thuộc bản sách cũ (chỉ xem)."
+          }
+        }
+      }
+    },
+    "ai.readOnly.staleReaderBanner" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách đã cập nhật bản mới — mở lại sách từ Thư viện hoặc tiếp tục ở tab Hội thoại."
+          }
+        }
+      }
+    },
+    "ai.session.defaultTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phiên học %lld"
+          }
+        }
+      }
+    },
+    "ai.session.delete" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa phiên hiện tại"
+          }
+        }
+      }
+    },
+    "ai.session.deleteMessage" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toàn bộ hội thoại và câu hỏi trắc nghiệm trong phiên này sẽ bị xóa vĩnh viễn."
+          }
+        }
+      }
+    },
+    "ai.session.deleteTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa phiên học này?"
+          }
+        }
+      }
+    },
+    "ai.session.new" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phiên mới"
+          }
+        }
+      }
+    },
+    "ai.sources.chapter" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chương %lld"
+          }
+        }
+      }
+    },
+    "ai.sources.drewOn" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã dựa trên"
+          }
+        }
+      }
+    },
+    "ai.sources.page" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Trang %lld"
+          }
+        }
+      }
+    },
+    "ai.sources.unavailableTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không thể mở nguồn"
+          }
+        }
+      }
+    },
+    "ai.spoiler.guarded" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ tới vị trí đã đọc"
+          }
+        }
+      }
+    },
+    "ai.spoiler.guardedShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tới đã đọc"
+          }
+        }
+      }
+    },
+    "ai.spoiler.unlockConfirm" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bật chế độ Cả quyển sách"
+          }
+        }
+      }
+    },
+    "ai.spoiler.unlockMessage" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đoạn bạn chọn nằm sau vị trí đọc đã lưu. Tắt chống tiết lộ để hỏi AI về đoạn này?"
+          }
+        }
+      }
+    },
+    "ai.spoiler.unlockTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đoạn trích ở phần chưa đọc"
+          }
+        }
+      }
+    },
+    "ai.spoiler.wholeBook" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cả quyển sách"
+          }
+        }
+      }
+    },
+    "ai.spoiler.wholeBookShort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cả sách"
+          }
+        }
+      }
+    },
+    "ai.streaming.thinking" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI đang trả lời..."
+          }
+        }
+      }
+    },
+    "ai.thinking.high" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cao"
+          }
+        }
+      }
+    },
+    "ai.thinking.label" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quá trình suy nghĩ"
+          }
+        }
+      }
+    },
+    "ai.thinking.low" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thấp"
+          }
+        }
+      }
+    },
+    "ai.thinking.medium" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trung bình"
+          }
+        }
+      }
+    },
+    "ai.thinking.menuLabel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mức suy luận"
+          }
+        }
+      }
+    },
+    "ai.thinking.minimal" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tối thiểu"
+          }
+        }
+      }
+    },
+    "ai.thinking.off" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tắt"
+          }
+        }
+      }
+    },
+    "ai.thinking.xhigh" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rất cao"
+          }
+        }
+      }
+    },
+    "ai.tool.blocked" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bị giới hạn"
+          }
+        }
+      }
+    },
+    "ai.tool.codemode" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã chạy mã tổng hợp"
+          }
+        }
+      }
+    },
+    "ai.tool.lessonProposal" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã đề xuất lộ trình học"
+          }
+        }
+      }
+    },
+    "ai.tool.outline" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã xem mục lục"
+          }
+        }
+      }
+    },
+    "ai.tool.quiz" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã tạo câu hỏi ôn tập"
+          }
+        }
+      }
+    },
+    "ai.tool.read" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đọc nội dung sách"
+          }
+        }
+      }
+    },
+    "ai.tool.search" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã tìm trong sách"
+          }
+        }
+      }
+    },
+    "ai.transcript.loadOlder" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tải tin nhắn cũ hơn"
+          }
+        }
+      }
+    },
+    "ai.transcript.newReply" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nội dung mới"
+          }
+        }
+      }
+    },
+    "ai.transcript.scrollBottom" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cuộn xuống cuối"
+          }
+        }
+      }
+    },
+    "ai.unconfigured.banner" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa cấu hình API key hoặc máy chủ AI."
+          }
+        }
+      }
+    },
+    "ai.unconfigured.configure" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cài đặt"
+          }
+        }
+      }
+    },
+    "annotations.action.addNote" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Thêm ghi chú"
+          }
+        }
+      }
+    },
+    "annotations.action.deleteHighlight" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Xóa đánh dấu"
+          }
+        }
+      }
+    },
+    "annotations.action.editNote" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sửa ghi chú"
+          }
+        }
+      }
+    },
+    "annotations.action.highlight" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đánh dấu"
+          }
+        }
+      }
+    },
+    "annotations.action.note" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ghi chú"
+          }
+        }
+      }
+    },
+    "annotations.editor.editTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sửa ghi chú"
+          }
+        }
+      }
+    },
+    "annotations.editor.newTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Thêm ghi chú"
+          }
+        }
+      }
+    },
+    "annotations.editor.note" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ghi chú"
+          }
+        }
+      }
+    },
+    "annotations.editor.quote" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đoạn trích"
+          }
+        }
+      }
+    },
+    "annotations.empty.subtitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bôi đen đoạn văn trong sách rồi chọn Đánh dấu hoặc Ghi chú."
+          }
+        }
+      }
+    },
+    "annotations.empty.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa có đánh dấu nào"
+          }
+        }
+      }
+    },
+    "annotations.error.bookNotFound" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không tìm thấy sách trên máy."
+          }
+        }
+      }
+    },
+    "annotations.error.conflictExisting" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đoạn này đã được đánh dấu ở cửa sổ khác. Đã cập nhật danh sách — vui lòng sao chép ghi chú nếu cần và mở lại mục đã lưu để chỉnh sửa."
+          }
+        }
+      }
+    },
+    "annotations.error.corruptSidecar" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tệp ghi chú bị lỗi hoặc không tương thích. Dữ liệu hiện có được giữ nguyên."
+          }
+        }
+      }
+    },
+    "annotations.error.invalidLocator" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không thể xác định vị trí đoạn văn đã chọn."
+          }
+        }
+      }
+    },
+    "annotations.error.notFound" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đánh dấu này không còn tồn tại."
+          }
+        }
+      }
+    },
+    "annotations.error.overlapping" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đoạn này bị chồng lấn với đánh dấu đã có."
+          }
+        }
+      }
+    },
+    "annotations.error.revisionMismatch" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách đã thay đổi phiên bản. Vui lòng mở lại sách từ Thư viện."
+          }
+        }
+      }
+    },
+    "annotations.error.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không thể tải ghi chú"
+          }
+        }
+      }
+    },
+    "annotations.error.writeFailed" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không thể lưu ghi chú. Vui lòng thử lại."
+          }
+        }
+      }
+    },
+    "annotations.export.button" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Xuất Markdown"
+          }
+        }
+      }
+    },
+    "annotations.export.copied" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã sao chép Markdown"
+          }
+        }
+      }
+    },
+    "annotations.export.copy" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sao chép Markdown"
+          }
+        }
+      }
+    },
+    "annotations.export.share" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chia sẻ Markdown"
+          }
+        }
+      }
+    },
+    "annotations.export.subject" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ghi chú sách"
+          }
+        }
+      }
+    },
+    "annotations.pdf.crossPageHint" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chỉ hỗ trợ đánh dấu trong cùng 1 trang"
+          }
+        }
+      }
+    },
+    "annotations.pdf.nonContiguousHint" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chỉ hỗ trợ đánh dấu đoạn văn liền mạch"
+          }
+        }
+      }
+    },
+    "annotations.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ghi chú & Đánh dấu"
+          }
+        }
+      }
+    },
+    "annotations.toast.saved" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã đánh dấu"
+          }
+        }
+      }
+    },
+    "app.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ABook"
+          }
+        }
+      }
+    },
+    "bookInfo.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thông tin sách"
+          }
+        }
+      }
+    },
+    "common.add" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm"
+          }
+        }
+      }
+    },
+    "common.back" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quay lại"
+          }
+        }
+      }
+    },
+    "common.bookNotFound" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy sách"
+          }
+        }
+      }
+    },
+    "common.cancel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hủy"
+          }
+        }
+      }
+    },
+    "common.close" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đóng"
+          }
+        }
+      }
+    },
+    "common.delete" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa"
+          }
+        }
+      }
+    },
+    "common.disabled" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tắt"
+          }
+        }
+      }
+    },
+    "common.done" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xong"
+          }
+        }
+      }
+    },
+    "common.edit" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sửa"
+          }
+        }
+      }
+    },
+    "common.enabled" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang bật"
+          }
+        }
+      }
+    },
+    "common.info" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thông tin"
+          }
+        }
+      }
+    },
+    "common.loading" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tải..."
+          }
+        }
+      }
+    },
+    "common.pleaseWait" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vui lòng chờ"
+          }
+        }
+      }
+    },
+    "common.refresh" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải lại"
+          }
+        }
+      }
+    },
+    "common.retry" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử lại"
+          }
+        }
+      }
+    },
+    "common.save" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lưu"
+          }
+        }
+      }
+    },
+    "common.untitledBook" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sách không tên"
+          }
+        }
+      }
+    },
+    "conversations.attach.alreadyAttached" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã đính kèm"
           }
         }
       }
     },
-    "%@.": {},
-    "%lld": {},
-    "%lld. %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$lld. %2$@"
+    "conversations.attach.emptySubtitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hãy nhập tệp EPUB hoặc PDF ở tab Thư viện trước."
           }
         }
       }
     },
-    "EPUB": {},
-    "PDF": {},
-    "ai.askSelection.button": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hỏi AI"
+    "conversations.attach.emptyTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa có sách trong thư viện"
           }
         }
       }
     },
-    "ai.composer.placeholder": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hỏi AI về cuốn sách..."
+    "conversations.attach.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chọn sách đính kèm"
           }
         }
       }
     },
-    "ai.composer.send": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gửi"
+    "conversations.badge.missingBook" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách không còn trên máy"
           }
         }
       }
     },
-    "ai.composer.stop": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dừng"
+    "conversations.badge.multiBooks" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld sách"
           }
         }
       }
     },
-    "ai.consent.confirm": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đồng ý & Gửi"
+    "conversations.badge.readError" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lỗi đọc sách"
           }
         }
       }
     },
-    "ai.consent.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Câu hỏi, đoạn trích đã chọn, lịch sử hội thoại trong phiên và các phần sách mà AI đọc qua công cụ sẽ được gửi tới %@ (%@). Bạn có muốn tiếp tục không?"
+    "conversations.badge.staleRevision" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Phiên bản cũ"
           }
         }
       }
     },
-    "ai.consent.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gửi nội dung sách tới nhà cung cấp AI?"
+    "conversations.badge.standalone" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hội thoại độc lập"
           }
         }
       }
     },
-    "ai.empty.subtitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bôi đen đoạn văn trong sách để chọn “Hỏi AI” hoặc nhập câu hỏi bên dưới."
+    "conversations.defaultTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hội thoại %lld"
           }
         }
       }
     },
-    "ai.empty.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hỏi đáp, phân tích chương hoặc tạo câu hỏi ôn tập"
+    "conversations.empty.description" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tạo hội thoại học tập độc lập hoặc đính kèm một cuốn sách để hỏi đáp cùng AI."
           }
         }
       }
     },
-    "ai.error.anotherTurnActive": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang có một phiên AI khác chạy. Vui lòng đợi hoặc dừng phiên đó trước."
+    "conversations.empty.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa có hội thoại"
           }
         }
       }
     },
-    "ai.error.bookBusy": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sách đang được cập nhật hoặc xóa, vui lòng đợi hoàn tất."
+    "conversations.newAction" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hội thoại mới"
           }
         }
       }
     },
-    "ai.error.engineRestartFailed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể khởi động lại công cụ AI. Vui lòng thử lại."
+    "conversations.newStandalone" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hội thoại độc lập"
           }
         }
       }
     },
-    "ai.error.missingEngine": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không tìm thấy gói AI pi-mobile trong ứng dụng."
+    "conversations.newWithBook" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hội thoại với sách..."
           }
         }
       }
     },
-    "ai.error.passageMismatch": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đoạn trích không khớp với nội dung chương/trang hiện tại."
+    "conversations.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hội thoại"
           }
         }
       }
+    },
+    "EPUB" : {
+
     },
-    "ai.error.readOnlyRevision": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phiên này thuộc bản sách cũ và chỉ có thể xem. Hãy tạo phiên mới."
+    "epub.error.archiveTooLarge" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp EPUB vượt quá giới hạn dung lượng (100 MB)"
           }
         }
       }
     },
-    "ai.error.turnFailed": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yêu cầu AI chưa hoàn tất. Vui lòng thử lại."
+    "epub.error.destinationChanged" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thư viện đã thay đổi trong lúc nhập, vui lòng thử lại"
           }
         }
       }
     },
-    "ai.interrupted.banner": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lượt trước bị gián đoạn."
+    "epub.error.drmProtected" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sách EPUB có bảo vệ DRM, không thể nhập"
           }
         }
       }
     },
-    "ai.interrupted.dismiss": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bỏ qua"
+    "epub.error.emptySpine" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp EPUB không có nội dung đọc được"
           }
         }
       }
     },
-    "ai.panel.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trợ lý học tập AI"
+    "epub.error.fileNotAccessible" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc tệp EPUB đã chọn"
           }
         }
       }
     },
-    "ai.panel.toggle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trợ lý học tập AI"
+    "epub.error.invalidArchive" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp EPUB không hợp lệ, không thể nhập"
           }
         }
       }
     },
-    "ai.passage.attached": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đoạn trích đính kèm"
+    "epub.error.malformedOPF" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp EPUB không đúng cấu trúc, không thể nhập"
           }
         }
       }
     },
-    "ai.passage.chapterUnit": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chương %lld"
+    "epub.error.saveFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể lưu sách EPUB"
           }
         }
       }
     },
-    "ai.passage.defaultPrompt": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hãy giải thích đoạn trích này."
+    "epub.error.unsafePath" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp EPUB chứa đường dẫn không hợp lệ"
           }
         }
       }
     },
-    "ai.passage.pageUnit": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trang %lld"
+    "https://api.openai.com" : {
+
+    },
+    "library.delete.failed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể xóa sách"
           }
         }
       }
     },
-    "ai.preset.chapterAnalysis": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phân tích chương"
+    "library.delete.message" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn có chắc muốn xóa “%@” không? Đánh dấu, ghi chú và dữ liệu học tập của sách sẽ bị xóa vĩnh viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại."
           }
         }
       }
     },
-    "ai.preset.chapterAnalysisShort": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phân tích"
+    "library.delete.studyCleanupFailed" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể xóa lịch sử học tập AI của sách này. Sách chưa bị xóa, vui lòng thử lại."
           }
         }
       }
     },
-    "ai.preset.label": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chế độ học"
+    "library.delete.success" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã xóa “%@”"
           }
         }
       }
     },
-    "ai.preset.mcqQuiz": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tạo câu hỏi ôn tập"
+    "library.delete.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa sách?"
           }
         }
       }
     },
-    "ai.preset.mcqQuizShort": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trắc nghiệm"
+    "library.empty.booksDescription" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhấn + để nhập tệp EPUB hoặc PDF từ thiết bị"
           }
         }
       }
     },
-    "ai.preset.qaTutor": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hỏi đáp & Gia sư"
+    "library.empty.description" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhấn + để nhập tệp EPUB từ thiết bị"
           }
         }
       }
     },
-    "ai.preset.qaTutorShort": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gia sư"
+    "library.empty.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có sách"
           }
         }
       }
     },
-    "ai.quiz.correct": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chính xác"
+    "library.filter.all" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tất cả"
           }
         }
       }
     },
-    "ai.quiz.incorrect": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa đúng"
+    "library.filter.label" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Định dạng"
           }
         }
       }
     },
-    "ai.quiz.reset": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Làm lại"
+    "library.import.action" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập tệp EPUB"
           }
         }
       }
     },
-    "ai.quiz.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Câu hỏi ôn tập"
+    "library.import.bookAction" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập sách"
           }
         }
       }
     },
-    "ai.readOnly.banner": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phiên thuộc bản sách cũ (chỉ xem)."
+    "library.import.bookProgress" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang nhập sách..."
           }
         }
       }
     },
-    "ai.session.defaultTitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phiên học %lld"
+    "library.import.busy" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang xử lý nhập sách EPUB, vui lòng hoàn tất trước"
           }
         }
       }
     },
-    "ai.session.delete": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa phiên hiện tại"
+    "library.import.closeModalFirst" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vui lòng đóng hộp thoại hiện tại rồi thử mở lại tệp EPUB"
           }
         }
       }
     },
-    "ai.session.deleteMessage": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toàn bộ hội thoại và câu hỏi trắc nghiệm trong phiên này sẽ bị xóa vĩnh viễn."
+    "library.import.pdfSuccess" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã nhập sách PDF"
           }
         }
       }
     },
-    "ai.session.deleteTitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa phiên học này?"
+    "library.import.pdfUpdated" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã cập nhật sách PDF"
           }
         }
       }
     },
-    "ai.session.new": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phiên mới"
+    "library.import.progress" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang nhập EPUB..."
           }
         }
       }
     },
-    "ai.spoiler.guarded": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chỉ tới vị trí đã đọc"
+    "library.import.success" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã nhập sách EPUB"
           }
         }
       }
     },
-    "ai.spoiler.unlockConfirm": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bật chế độ Cả quyển sách"
+    "library.import.updated" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã cập nhật sách EPUB"
           }
         }
       }
     },
-    "ai.spoiler.unlockMessage": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đoạn bạn chọn nằm sau vị trí đọc đã lưu. Tắt chống tiết lộ để hỏi AI về đoạn này?"
+    "library.loadError.description" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã xảy ra lỗi khi đọc danh sách sách"
           }
         }
       }
     },
-    "ai.spoiler.unlockTitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đoạn trích ở phần chưa đọc"
+    "library.loadError.epub" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tải sách EPUB"
           }
         }
       }
     },
-    "ai.spoiler.wholeBook": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cả quyển sách"
+    "library.loadError.pdf" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tải sách PDF"
           }
         }
       }
     },
-    "ai.streaming.thinking": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI đang trả lời..."
+    "library.loadError.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tải thư viện"
           }
         }
       }
     },
-    "ai.thinking.high": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cao"
+    "library.overwrite.confirm" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghi đè"
           }
         }
       }
     },
-    "ai.thinking.label": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quá trình suy nghĩ"
+    "library.overwrite.corrupt" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thư mục sách “%@” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh viễn dữ liệu, đánh dấu, ghi chú và dữ liệu học tập cũ. Bạn có muốn tiếp tục không?"
           }
         }
       }
     },
-    "ai.thinking.low": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thấp"
+    "library.overwrite.generic" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn có muốn ghi đè sách này không? Đánh dấu, ghi chú và dữ liệu học tập bản cũ sẽ bị xóa vĩnh viễn."
           }
         }
       }
     },
-    "ai.thinking.medium": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trung bình"
+    "library.overwrite.pdfValid" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?"
           }
         }
       }
     },
-    "ai.thinking.menuLabel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mức suy luận"
+    "library.overwrite.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghi đè sách?"
           }
         }
       }
     },
-    "ai.thinking.minimal": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tối thiểu"
+    "library.overwrite.valid" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?"
           }
         }
       }
     },
-    "ai.thinking.off": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tắt"
+    "library.row.chapterCount" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chương"
           }
         }
       }
     },
-    "ai.thinking.xhigh": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rất cao"
+    "library.row.pageCount" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld trang"
           }
         }
       }
     },
-    "ai.tool.blocked": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "bị giới hạn"
+    "library.search.placeholder" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tìm theo tên sách hoặc tác giả"
           }
         }
       }
     },
-    "ai.tool.codemode": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã chạy mã tổng hợp"
+    "library.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thư viện"
           }
         }
       }
     },
-    "ai.tool.outline": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã xem mục lục"
+    "PDF" : {
+
+    },
+    "pdf.error.emptyDocument" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp PDF không có trang đọc được"
           }
         }
       }
     },
-    "ai.tool.quiz": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã tạo câu hỏi ôn tập"
+    "pdf.error.fileNotAccessible" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc tệp PDF đã chọn"
           }
         }
       }
     },
-    "ai.tool.read": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã đọc nội dung sách"
+    "pdf.error.fileTooLarge" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp PDF vượt quá giới hạn dung lượng (200 MB)"
           }
         }
       }
     },
-    "ai.tool.search": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã tìm trong sách"
+    "pdf.error.invalidPDF" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp PDF không hợp lệ, không thể nhập"
           }
         }
       }
     },
-    "ai.unconfigured.banner": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa cấu hình API key hoặc máy chủ AI."
+    "pdf.error.passwordProtected" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp PDF có mật khẩu bảo vệ, không thể nhập"
           }
         }
       }
     },
-    "ai.unconfigured.configure": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt"
+    "pdf.error.saveFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể lưu sách PDF"
           }
         }
       }
     },
-    "app.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ABook"
+    "pdf.nextPage" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trang sau"
           }
         }
       }
     },
-    "bookInfo.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thông tin sách"
+    "pdf.pageCounter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trang %lld/%lld"
           }
         }
       }
     },
-    "common.add": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thêm"
+    "pdf.pageNumber" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trang %lld"
           }
         }
       }
     },
-    "common.back": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quay lại"
+    "pdf.previousPage" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trang trước"
           }
         }
       }
     },
-    "common.bookNotFound": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không tìm thấy sách"
+    "pdf.sectionNumber" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mục %lld"
           }
         }
       }
     },
-    "common.cancel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hủy"
+    "pdf.shortPageLabel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tr. %lld"
           }
         }
       }
     },
-    "common.close": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đóng"
+    "reader.alignment.justified" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đều 2 bên"
           }
         }
       }
     },
-    "common.delete": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa"
+    "reader.alignment.left" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trái"
           }
         }
       }
     },
-    "common.disabled": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tắt"
+    "reader.alignment.original" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mặc định"
           }
         }
       }
     },
-    "common.done": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xong"
+    "reader.appearance" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cài đặt phông chữ"
           }
         }
       }
     },
-    "common.edit": {
-      "extractionState": "stale",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sửa"
+    "reader.backToLibrary" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quay lại Thư viện"
           }
         }
       }
     },
-    "common.enabled": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang bật"
+    "reader.chapterNumber" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chương %lld"
           }
         }
       }
     },
-    "common.info": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thông tin"
+    "reader.contents" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mục lục"
           }
         }
       }
     },
-    "common.loading": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tải..."
+    "reader.edge.firstChapter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã là chương đầu"
           }
         }
       }
     },
-    "common.pleaseWait": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vui lòng chờ"
+    "reader.edge.lastChapter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã là chương cuối"
           }
         }
       }
     },
-    "common.refresh": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tải lại"
+    "reader.epub.loadFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể hiển thị chương này"
           }
         }
       }
     },
-    "common.retry": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thử lại"
+    "reader.epub.offlineInitFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể khởi tạo chế độ đọc ngoại tuyến"
           }
         }
       }
     },
-    "common.save": {
-      "extractionState": "stale",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lưu"
+    "reader.epub.processTerminated" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trình đọc cần tải lại chương này"
           }
         }
       }
     },
-    "common.untitledBook": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sách không tên"
+    "reader.nextChapter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chương sau"
           }
         }
       }
     },
-    "epub.error.archiveTooLarge": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp EPUB vượt quá giới hạn dung lượng (100 MB)"
+    "reader.previousChapter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chương trước"
           }
         }
       }
     },
-    "epub.error.destinationChanged": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thư viện đã thay đổi trong lúc nhập, vui lòng thử lại"
+    "reader.scrollToBottom" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuộn xuống cuối"
           }
         }
       }
     },
-    "epub.error.drmProtected": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sách EPUB có bảo vệ DRM, không thể nhập"
+    "reader.search" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm kiếm"
           }
         }
       }
     },
-    "epub.error.emptySpine": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp EPUB không có nội dung đọc được"
+    "reader.search.locatorFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể định vị chính xác đoạn này"
           }
         }
       }
     },
-    "epub.error.fileNotAccessible": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể đọc tệp EPUB đã chọn"
+    "reader.sheet.alignment" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Căn lề"
           }
         }
       }
     },
-    "epub.error.invalidArchive": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp EPUB không hợp lệ, không thể nhập"
+    "reader.sheet.font" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phông chữ"
           }
         }
       }
     },
-    "epub.error.malformedOPF": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp EPUB không đúng cấu trúc, không thể nhập"
+    "reader.sheet.fontSize" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cỡ chữ"
           }
         }
       }
     },
-    "epub.error.saveFailed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể lưu sách EPUB"
+    "reader.sheet.lineHeight" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giãn dòng"
           }
         }
       }
     },
-    "epub.error.unsafePath": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp EPUB chứa đường dẫn không hợp lệ"
+    "reader.sheet.theme" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Màu nền"
           }
         }
       }
     },
-    "https://api.openai.com": {},
-    "library.delete.failed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể xóa sách"
+    "reader.sheet.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cài đặt đọc"
           }
         }
       }
     },
-    "library.delete.message": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bạn có chắc muốn xóa “%@” không? Đánh dấu, ghi chú và dữ liệu học tập của sách sẽ bị xóa vĩnh viễn; các cuộc hội thoại AI trước đó vẫn được giữ lại."
+    "search.clearQuery" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa từ khóa"
           }
         }
       }
     },
-    "library.delete.studyCleanupFailed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể xóa lịch sử học tập AI của sách này. Sách chưa bị xóa, vui lòng thử lại."
+    "search.diacritics.helpOff" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tìm không dấu — nhấn để tìm có dấu"
           }
         }
       }
     },
-    "library.delete.success": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã xóa “%@”"
+    "search.diacritics.helpOn" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tìm có dấu — nhấn để tìm không dấu"
           }
         }
       }
     },
-    "library.delete.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa sách?"
+    "search.diacritics.label" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm có dấu"
           }
         }
       }
     },
-    "library.empty.booksDescription": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhấn + để nhập tệp EPUB hoặc PDF từ thiết bị"
+    "search.interruptedSummary" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld kết quả (tạm dừng %lld/%lld)"
           }
         }
       }
     },
-    "library.empty.description": {
-      "extractionState": "stale",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhấn + để nhập tệp EPUB từ thiết bị"
+    "search.limitReached" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đạt giới hạn %lld kết quả"
           }
         }
       }
     },
-    "library.empty.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa có sách"
+    "search.limitReachedFooter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đạt giới hạn %lld kết quả. Hãy nhập từ khóa cụ thể hơn."
           }
         }
       }
     },
-    "library.filter.all": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tất cả"
+    "search.noExtractableText.hint" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sách dạng ảnh scan chưa hỗ trợ nhận diện chữ (OCR)."
           }
         }
       }
     },
-    "library.filter.label": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Định dạng"
+    "search.noExtractableText.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp PDF này không có lớp văn bản để tìm kiếm"
           }
         }
       }
     },
-    "library.import.action": {
-      "extractionState": "stale",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhập tệp EPUB"
+    "search.noMatches" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy “%@”"
           }
         }
       }
     },
-    "library.import.bookAction": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhập sách"
+    "search.noMatchesHint" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử tắt “ăá” để tìm không dấu hoặc kiểm tra lại từ khóa."
           }
         }
       }
     },
-    "library.import.bookProgress": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang nhập sách..."
+    "search.placeholder" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm trong sách..."
           }
         }
       }
     },
-    "library.import.busy": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang xử lý nhập sách EPUB, vui lòng hoàn tất trước"
+    "search.progress" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiến trình tìm kiếm"
           }
         }
       }
     },
-    "library.import.closeModalFirst": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vui lòng đóng hộp thoại hiện tại rồi thử mở lại tệp EPUB"
+    "search.prompt.empty" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập từ khóa để tìm trong toàn bộ sách"
           }
         }
       }
     },
-    "library.import.pdfSuccess": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã nhập sách PDF"
+    "search.prompt.short" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhấn Tìm trên bàn phím hoặc nhập thêm ký tự"
           }
         }
       }
     },
-    "library.import.pdfUpdated": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã cập nhật sách PDF"
+    "search.rawSourceNote" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm trên bản gốc. Chọn kết quả sẽ tạm chuyển sang Bản gốc."
           }
         }
       }
     },
-    "library.import.progress": {
-      "extractionState": "stale",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang nhập EPUB..."
+    "search.resultCount" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld kết quả"
           }
         }
       }
     },
-    "library.import.success": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã nhập sách EPUB"
+    "search.resultCountNoDiacritics" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Không dấu"
           }
         }
       }
     },
-    "library.import.updated": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã cập nhật sách EPUB"
+    "search.resumeFull" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm đầy đủ"
           }
         }
       }
     },
-    "library.loadError.description": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã xảy ra lỗi khi đọc danh sách sách"
+    "search.return.backLabel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quay lại %@"
           }
         }
       }
     },
-    "library.loadError.epub": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể tải sách EPUB"
+    "search.return.results" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết quả"
           }
         }
       }
     },
-    "library.loadError.pdf": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể tải sách PDF"
+    "search.return.resultsLabel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở lại kết quả tìm kiếm"
           }
         }
       }
     },
-    "library.loadError.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể tải thư viện"
+    "search.return.stay" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ở lại đây"
           }
         }
       }
     },
-    "library.overwrite.confirm": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ghi đè"
+    "search.return.stayLabel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ở lại vị trí hiện tại"
           }
         }
       }
     },
-    "library.overwrite.corrupt": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thư mục sách “%@” đã tồn tại nhưng bị lỗi dữ liệu. Ghi đè sẽ xóa vĩnh viễn dữ liệu, đánh dấu, ghi chú và dữ liệu học tập cũ. Bạn có muốn tiếp tục không?"
+    "search.scanning" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tìm..."
           }
         }
       }
     },
-    "library.overwrite.generic": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bạn có muốn ghi đè sách này không? Đánh dấu, ghi chú và dữ liệu học tập bản cũ sẽ bị xóa vĩnh viễn."
+    "search.scanningBook" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang quét “%@”..."
           }
         }
       }
     },
-    "library.overwrite.pdfValid": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?"
+    "search.scanningMatches" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld kết quả · %lld/%lld"
           }
         }
       }
     },
-    "library.overwrite.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ghi đè sách?"
+    "search.scanningProgress" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tìm %lld/%lld"
           }
         }
       }
     },
-    "library.overwrite.valid": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thư viện đã có “%@”. Ghi đè sẽ xóa vĩnh viễn tiến độ đọc, đánh dấu, ghi chú và dữ liệu học tập của bản cũ. Bạn có muốn tiếp tục không?"
+    "search.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm kiếm"
           }
         }
       }
     },
-    "library.row.chapterCount": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld chương"
+    "settings.about.description" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sách là ứng dụng đọc sách EPUB và PDF ưu tiên ngoại tuyến trên iPhone, iPad và Mac, tích hợp trợ lý học tập AI theo từng cuốn sách giúp bạn hỏi đáp, phân tích chương và ôn luyện kiến thức mà vẫn tôn trọng tiến độ đọc hiện tại."
           }
         }
       }
     },
-    "library.row.pageCount": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld trang"
+    "settings.about.introHeader" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giới thiệu"
           }
         }
       }
     },
-    "library.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thư viện"
+    "settings.about.privacyDetail" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thư viện sách, tiến độ đọc và lịch sử phiên học tập được lưu cục bộ trên thiết bị. API key được bảo vệ bằng Apple Keychain và chỉ gửi tới nhà cung cấp AI bạn đã cấu hình khi bạn chủ động gửi câu hỏi."
           }
         }
       }
     },
-    "pdf.error.emptyDocument": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp PDF không có trang đọc được"
+    "settings.about.privacyHeader" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quyền riêng tư"
           }
         }
       }
     },
-    "pdf.error.fileNotAccessible": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể đọc tệp PDF đã chọn"
+    "settings.about.versionSummary" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phiên bản %1$@ (%2$@)"
           }
         }
       }
     },
-    "pdf.error.fileTooLarge": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp PDF vượt quá giới hạn dung lượng (200 MB)"
+    "settings.ai.activeBadge" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang dùng"
           }
         }
       }
     },
-    "pdf.error.invalidPDF": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp PDF không hợp lệ, không thể nhập"
+    "settings.ai.activeModel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mô hình đang dùng"
           }
         }
       }
     },
-    "pdf.error.passwordProtected": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp PDF có mật khẩu bảo vệ, không thể nhập"
+    "settings.ai.activeProvider" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhà cung cấp"
           }
         }
       }
     },
-    "pdf.error.saveFailed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể lưu sách PDF"
+    "settings.ai.activeUsageSection" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang sử dụng"
           }
         }
       }
     },
-    "pdf.nextPage": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trang sau"
+    "settings.ai.addModelPlaceholder" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm mô hình thủ công..."
           }
         }
       }
     },
-    "pdf.pageCounter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trang %lld/%lld"
+    "settings.ai.addProviderMenu" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm nhà cung cấp"
           }
         }
       }
     },
-    "pdf.pageNumber": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trang %lld"
+    "settings.ai.apiKeyLabel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key"
           }
         }
       }
     },
-    "pdf.previousPage": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trang trước"
+    "settings.ai.autoSelect" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tự động chọn"
           }
         }
       }
     },
-    "pdf.sectionNumber": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mục %lld"
+    "settings.ai.autoSelectFirstModel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tự động chọn mô hình đầu tiên"
           }
         }
       }
     },
-    "pdf.shortPageLabel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tr. %lld"
+    "settings.ai.baseURLLabel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Base URL"
           }
         }
       }
     },
-    "reader.alignment.justified": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đều 2 bên"
+    "settings.ai.connectionHeader" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối"
           }
         }
       }
     },
-    "reader.alignment.left": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trái"
+    "settings.ai.copied" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã chép"
           }
         }
       }
     },
-    "reader.alignment.original": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mặc định"
+    "settings.ai.copy" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sao chép"
           }
         }
       }
     },
-    "reader.appearance": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt phông chữ"
+    "settings.ai.deleteProvider" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa nhà cung cấp"
           }
         }
       }
     },
-    "reader.backToLibrary": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quay lại Thư viện"
+    "settings.ai.emptyKey" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vui lòng nhập API key hợp lệ."
           }
         }
       }
     },
-    "reader.chapterNumber": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chương %lld"
+    "settings.ai.endpointChangedExternally" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "URL của nhà cung cấp đã được thay đổi ở cửa sổ khác. Vui lòng kiểm tra lại trước khi lưu API key."
           }
         }
       }
     },
-    "reader.contents": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mục lục"
+    "settings.ai.exactModeNoFetchModels" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chế độ dùng chính xác URL không tự động gắn /models. Hãy thêm mô hình thủ công hoặc tắt chế độ này."
           }
         }
       }
     },
-    "reader.edge.firstChapter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã là chương đầu"
+    "settings.ai.exactURLSubtitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tự động gắn /v1, /chat/completions hoặc /models."
           }
         }
       }
     },
-    "reader.edge.lastChapter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã là chương cuối"
+    "settings.ai.exactURLTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng chính xác URL yêu cầu"
           }
         }
       }
     },
-    "reader.epub.loadFailed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể hiển thị chương này"
+    "settings.ai.fetchModelsAction" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải mô hình từ /models"
           }
         }
       }
     },
-    "reader.epub.offlineInitFailed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể khởi tạo chế độ đọc ngoại tuyến"
+    "settings.ai.fetchModelsSuccess" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã tải %lld mô hình từ máy chủ."
           }
         }
       }
     },
-    "reader.epub.processTerminated": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trình đọc cần tải lại chương này"
+    "settings.ai.finalRequestURL" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL yêu cầu cuối cùng"
           }
         }
       }
     },
-    "reader.nextChapter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chương sau"
+    "settings.ai.generalInfoHeader" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thông tin nhà cung cấp"
           }
         }
       }
     },
-    "reader.previousChapter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chương trước"
+    "settings.ai.hideKey" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ẩn API key"
           }
         }
       }
     },
-    "reader.scrollToBottom": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cuộn xuống cuối"
+    "settings.ai.invalidURL" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL máy chủ phải bắt đầu bằng http:// hoặc https:// hợp lệ."
           }
         }
       }
     },
-    "reader.search": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm kiếm"
+    "settings.ai.keychainFooter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API key được lưu an toàn trong Apple Keychain trên thiết bị này."
           }
         }
       }
     },
-    "reader.search.locatorFailed": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể định vị chính xác đoạn này"
+    "settings.ai.keyCleared" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã xóa API key khỏi Keychain."
           }
         }
       }
     },
-    "reader.sheet.alignment": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Căn lề"
+    "settings.ai.keyClearedOriginChange" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã xóa API key cũ vì đổi máy chủ. Vui lòng nhập lại API key cho máy chủ mới."
           }
         }
       }
     },
-    "reader.sheet.font": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phông chữ"
+    "settings.ai.keySaved" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã lưu API key vào Keychain."
           }
         }
       }
     },
-    "reader.sheet.fontSize": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cỡ chữ"
+    "settings.ai.loadedModelsList" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danh sách mô hình (%lld)"
           }
         }
       }
     },
-    "reader.sheet.lineHeight": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Giãn dòng"
+    "settings.ai.modelCount" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld mô hình"
           }
         }
       }
     },
-    "reader.sheet.theme": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Màu nền"
+    "settings.ai.modelsHeader" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mô hình"
           }
         }
       }
     },
-    "reader.sheet.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt đọc"
+    "settings.ai.noModelsForProvider" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có mô hình. Nhấn Tải mô hình để lấy từ /models hoặc nhập thủ công."
           }
         }
       }
     },
-    "search.clearQuery": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa từ khóa"
+    "settings.ai.noModelsShort" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa tải mô hình"
           }
         }
       }
     },
-    "search.diacritics.helpOff": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tìm không dấu — nhấn để tìm có dấu"
+    "settings.ai.noProvidersYet" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có nhà cung cấp nào. Thêm một nhà cung cấp bên dưới."
           }
         }
       }
     },
-    "search.diacritics.helpOn": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tìm có dấu — nhấn để tìm không dấu"
+    "settings.ai.presetsFooter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quy tắc chống tiết lộ nội dung (Spoiler Guard) và phạm vi công cụ luôn được thực thi tự động ở lớp hệ thống, nằm ngoài phần prompt chỉnh sửa này."
           }
         }
       }
     },
-    "search.diacritics.label": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm có dấu"
+    "settings.ai.presetsHeader" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mẫu lệnh học tập"
           }
         }
       }
     },
-    "search.interruptedSummary": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld kết quả (tạm dừng %lld/%lld)"
+    "settings.ai.probe.httpStatus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lỗi HTTP %lld."
           }
         }
       }
     },
-    "search.limitReached": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã đạt giới hạn %lld kết quả"
+    "settings.ai.probe.invalidCompletionResponse" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Máy chủ trả về phản hồi không đúng định dạng OpenAI chat completions."
           }
         }
       }
     },
-    "search.limitReachedFooter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã đạt giới hạn %lld kết quả. Hãy nhập từ khóa cụ thể hơn."
+    "settings.ai.probe.invalidResponse" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phản hồi từ máy chủ không hợp lệ."
           }
         }
       }
     },
-    "search.noExtractableText.hint": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sách dạng ảnh scan chưa hỗ trợ nhận diện chữ (OCR)."
+    "settings.ai.probe.missingModelForTest" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có mô hình để kiểm tra. Hãy tải danh sách mô hình hoặc thêm mô hình thủ công."
           }
         }
       }
     },
-    "search.noExtractableText.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tệp PDF này không có lớp văn bản để tìm kiếm"
+    "settings.ai.probe.noModelsReturned" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy mô hình nào từ máy chủ."
           }
         }
       }
     },
-    "search.noMatches": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không tìm thấy “%@”"
+    "settings.ai.probe.redirectBlocked" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Máy chủ chuyển hướng (HTTP %lld) đã bị chặn vì lý do bảo mật. Hãy nhập trực tiếp URL cuối cùng."
           }
         }
       }
     },
-    "search.noMatchesHint": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thử tắt “ăá” để tìm không dấu hoặc kiểm tra lại từ khóa."
+    "settings.ai.providerDetailTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhà cung cấp"
           }
         }
       }
     },
-    "search.placeholder": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm trong sách..."
+    "settings.ai.providerName" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tên nhà cung cấp"
           }
         }
       }
     },
-    "search.progress": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tiến trình tìm kiếm"
+    "settings.ai.providersFooter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỗ trợ OpenAI và máy chủ tùy chỉnh tương thích OpenAI. Chọn từng nhà cung cấp để đổi tên, nhập API key và tải danh sách mô hình từ /models."
           }
         }
       }
     },
-    "search.prompt.empty": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhập từ khóa để tìm trong toàn bộ sách"
+    "settings.ai.providersList" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhà cung cấp AI"
           }
         }
       }
     },
-    "search.prompt.short": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhấn Tìm trên bàn phím hoặc nhập thêm ký tự"
+    "settings.ai.providerType" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loại"
           }
         }
       }
     },
-    "search.rawSourceNote": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm trên bản gốc. Chọn kết quả sẽ tạm chuyển sang Bản gốc."
+    "settings.ai.requiresKey" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yêu cầu API key"
           }
         }
       }
     },
-    "search.resultCount": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld kết quả"
+    "settings.ai.resetPreset" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khôi phục mặc định"
           }
         }
       }
     },
-    "search.resultCountNoDiacritics": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · Không dấu"
+    "settings.ai.serverName" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VD: OpenAI Cá nhân, Ollama Mac"
           }
         }
       }
     },
-    "search.resumeFull": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm đầy đủ"
+    "settings.ai.showKey" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện API key"
           }
         }
       }
     },
-    "search.return.backLabel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quay lại %@"
+    "settings.ai.summaryNoModel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Chưa chọn mô hình"
           }
         }
       }
     },
-    "search.return.results": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kết quả"
+    "settings.ai.summaryNotConfigured" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa cấu hình"
           }
         }
       }
     },
-    "search.return.resultsLabel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mở lại kết quả tìm kiếm"
+    "settings.ai.testConnection" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiểm tra kết nối"
           }
         }
       }
     },
-    "search.return.stay": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ở lại đây"
+    "settings.ai.testConnectionSuccess" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối thành công (%@ • %lld ms)."
           }
         }
       }
     },
-    "search.return.stayLabel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ở lại vị trí hiện tại"
+    "settings.ai.testModel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mô hình kiểm tra"
           }
         }
       }
     },
-    "search.scanning": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tìm..."
+    "settings.ai.thinkingLevel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mức suy luận (Thinking / Effort)"
           }
         }
       }
     },
-    "search.scanningBook": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang quét “%@”..."
+    "settings.ai.urlNoCredentials" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL máy chủ không được chứa thông tin đăng nhập, tham số truy vấn hoặc dấu #. Hãy nhập API key ở ô bảo mật riêng."
           }
         }
       }
     },
-    "search.scanningMatches": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld kết quả · %lld/%lld"
+    "settings.ai.urlNotSet" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa nhập URL"
           }
         }
       }
     },
-    "search.scanningProgress": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tìm %lld/%lld"
+    "settings.general.aiConfig" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cấu hình AI"
           }
         }
       }
     },
-    "search.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm kiếm"
+    "settings.general.comingSoon" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sắp ra mắt"
           }
         }
       }
     },
-    "settings.about.description": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sách là ứng dụng đọc sách EPUB và PDF ưu tiên ngoại tuyến trên iPhone, iPad và Mac, tích hợp trợ lý học tập AI theo từng cuốn sách giúp bạn hỏi đáp, phân tích chương và ôn luyện kiến thức mà vẫn tôn trọng tiến độ đọc hiện tại."
+    "settings.general.studyConfig" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cấu hình học tập"
           }
         }
       }
     },
-    "settings.about.introHeader": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Giới thiệu"
+    "settings.general.studyConfigSubtitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mẫu lệnh hỏi đáp, phân tích & câu hỏi trắc nghiệm"
           }
         }
       }
     },
-    "settings.about.privacyDetail": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thư viện sách, tiến độ đọc và lịch sử phiên học tập được lưu cục bộ trên thiết bị. API key được bảo vệ bằng Apple Keychain và chỉ gửi tới nhà cung cấp AI bạn đã cấu hình khi bạn chủ động gửi câu hỏi."
+    "settings.general.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cài đặt"
           }
         }
       }
     },
-    "settings.about.privacyHeader": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quyền riêng tư"
+    "settings.general.translation" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dịch thuật"
           }
         }
       }
     },
-    "settings.about.versionSummary": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phiên bản %1$@ (%2$@)"
+    "settings.general.tts" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text-to-Speech"
           }
         }
       }
     },
-    "settings.ai.activeBadge": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang dùng"
+    "settings.more.about" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giới thiệu"
           }
         }
       }
     },
-    "settings.ai.activeModel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mô hình đang dùng"
+    "settings.more.feedback" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Góp ý & Phản hồi"
           }
         }
       }
     },
-    "settings.ai.activeProvider": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhà cung cấp"
+    "settings.more.section" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khác"
           }
         }
       }
     },
-    "settings.ai.activeUsageSection": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang sử dụng"
+    "settings.study.guidedPromptsFooter" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tối đa %lld ký tự mỗi giai đoạn. Để trống sẽ tự động dùng lại mặc định an toàn khi chạy chế độ Học sâu."
           }
         }
       }
     },
-    "settings.ai.addModelPlaceholder": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thêm mô hình thủ công..."
+    "settings.study.guidedPromptsHeader" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bộ prompt Học chủ động"
           }
         }
       }
     },
-    "settings.ai.addProviderMenu": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thêm nhà cung cấp"
+    "settings.study.methodologyFooter" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Giới hạn hệ thống không thể bị ghi đè bởi prompt: Spoiler Guard theo tiến độ đã đọc, phạm vi công cụ đọc sách (2–4 bước + 1 thẻ vận dụng mỗi lộ trình), và cổng tự nhớ trước khi xem lời giải khi học ngoại tuyến."
           }
         }
       }
     },
-    "settings.ai.apiKeyLabel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API Key"
+    "settings.study.methodologyHeader" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Phương pháp Học chủ động"
           }
         }
       }
     },
-    "settings.ai.autoSelect": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tự động chọn"
+    "settings.study.promptActions" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tùy chọn prompt"
           }
         }
       }
     },
-    "settings.ai.autoSelectFirstModel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tự động chọn mô hình đầu tiên"
+    "settings.study.promptConflict.message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không ghi đè thay đổi mới. Bạn có thể sao chép bản nháp trước khi mở lại trình sửa."
           }
         }
       }
     },
-    "settings.ai.baseURLLabel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Base URL"
+    "settings.study.promptConflict.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Prompt đã thay đổi"
           }
         }
       }
     },
-    "settings.ai.connectionHeader": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kết nối"
+    "settings.study.resetAllPhases" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Khôi phục tất cả"
           }
         }
       }
     },
-    "settings.ai.copied": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã chép"
+    "settings.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cài đặt AI"
           }
         }
       }
+    },
+    "sk-..." : {
+
     },
-    "settings.ai.copy": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sao chép"
+    "studyLoop.action.checkAnswer" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Kiểm tra & Xem giải thích"
           }
         }
       }
     },
-    "settings.ai.deleteProvider": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa nhà cung cấp"
+    "studyLoop.action.goPractice" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Làm thẻ vận dụng"
           }
         }
       }
     },
-    "settings.ai.emptyKey": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vui lòng nhập API key hợp lệ."
+    "studyLoop.action.nextStep" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bước tiếp theo"
           }
         }
       }
     },
-    "settings.ai.exactModeNoFetchModels": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chế độ dùng chính xác URL không tự động gắn /models. Hãy thêm mô hình thủ công hoặc tắt chế độ này."
+    "studyLoop.action.notSureReveal" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa chắc · Xem giải thích"
           }
         }
       }
     },
-    "settings.ai.exactURLSubtitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không tự động gắn /v1, /chat/completions hoặc /models."
+    "studyLoop.action.repair" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Thử giải thích lại"
           }
         }
       }
     },
-    "settings.ai.exactURLTitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dùng chính xác URL yêu cầu"
+    "studyLoop.action.retry" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Thử lại"
           }
         }
       }
     },
-    "settings.ai.fetchModelsAction": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tải mô hình từ /models"
+    "studyLoop.action.writeAnswer" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Viết câu trả lời"
           }
         }
       }
     },
-    "settings.ai.fetchModelsSuccess": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã tải %lld mô hình từ máy chủ."
+    "studyLoop.answerUnavailable.message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bạn có thể sao chép câu trả lời trước khi quay lại để mở câu hỏi hiện tại."
           }
         }
       }
     },
-    "settings.ai.finalRequestURL": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "URL yêu cầu cuối cùng"
+    "studyLoop.answerUnavailable.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Câu hỏi đã thay đổi"
           }
         }
       }
     },
-    "settings.ai.generalInfoHeader": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thông tin nhà cung cấp"
+    "studyLoop.delete.action" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Xóa lộ trình"
           }
         }
       }
     },
-    "settings.ai.hideKey": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ẩn API key"
+    "studyLoop.delete.message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lộ trình, thẻ vận dụng kèm theo và các lượt luyện của mục này sẽ bị xóa."
           }
         }
       }
     },
-    "settings.ai.invalidURL": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "URL máy chủ phải bắt đầu bằng http:// hoặc https:// hợp lệ."
+    "studyLoop.delete.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Xóa lộ trình học?"
           }
         }
       }
     },
-    "settings.ai.keyCleared": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã xóa API key khỏi Keychain."
+    "studyLoop.empty.openAI" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mở AI Học chủ động"
           }
         }
       }
     },
-    "settings.ai.keySaved": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã lưu API key vào Keychain."
+    "studyLoop.empty.subtitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mở trợ lý AI, chọn chế độ “Học chủ động” để AI đo lường hiểu biết và đề xuất lộ trình 2–4 bước, sau đó lưu về đây để tự học và ôn luyện ngoại tuyến."
           }
         }
       }
     },
-    "settings.ai.keychainFooter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API key được lưu an toàn trong Apple Keychain trên thiết bị này."
+    "studyLoop.empty.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa có lộ trình học"
           }
         }
       }
     },
-    "settings.ai.loadedModelsList": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Danh sách mô hình (%lld)"
+    "studyLoop.error.bookNotFound" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách không còn trên máy."
           }
         }
       }
     },
-    "settings.ai.modelCount": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld mô hình"
+    "studyLoop.error.corruptSidecar" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tệp dữ liệu học tập đang bị lỗi. Ứng dụng không ghi đè để tránh mất dữ liệu."
           }
         }
       }
     },
-    "settings.ai.modelsHeader": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mô hình"
+    "studyLoop.error.invalidData" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Dữ liệu lộ trình học không hợp lệ."
           }
         }
       }
     },
-    "settings.ai.noModelsForProvider": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa có mô hình. Nhấn Tải mô hình để lấy từ /models hoặc nhập thủ công."
+    "studyLoop.error.invalidSlug" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Định danh sách không hợp lệ."
           }
         }
       }
     },
-    "settings.ai.noModelsShort": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa tải mô hình"
+    "studyLoop.error.itemNotFound" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mục học tập này không còn tồn tại."
           }
         }
       }
     },
-    "settings.ai.noProvidersYet": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa có nhà cung cấp nào. Thêm một nhà cung cấp bên dưới."
+    "studyLoop.error.revisionMismatch" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách đã được thay bằng bản mới. Vui lòng mở lại sách để tiếp tục."
           }
         }
       }
     },
-    "settings.ai.presetsFooter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quy tắc chống tiết lộ nội dung (Spoiler Guard) và phạm vi công cụ luôn được thực thi tự động ở lớp hệ thống, nằm ngoài phần prompt chỉnh sửa này."
+    "studyLoop.error.unsupportedVersion" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Định dạng dữ liệu học tập không được hỗ trợ trên phiên bản này."
           }
         }
       }
     },
-    "settings.ai.presetsHeader": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mẫu lệnh học tập"
+    "studyLoop.error.writeFailed" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Không thể lưu dữ liệu học tập."
           }
         }
       }
     },
-    "settings.ai.probe.httpStatus": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lỗi HTTP %lld."
+    "studyLoop.lesson.goalLabel" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mục tiêu"
           }
         }
       }
     },
-    "settings.ai.probe.invalidResponse": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Phản hồi từ máy chủ không hợp lệ."
+    "studyLoop.outcome.again" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ôn lại"
           }
         }
       }
     },
-    "settings.ai.probe.missingModelForTest": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa có mô hình để kiểm tra. Hãy tải danh sách mô hình hoặc thêm mô hình thủ công."
+    "studyLoop.outcome.gotIt" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã nắm"
           }
         }
       }
     },
-    "settings.ai.probe.noModelsReturned": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không tìm thấy mô hình nào từ máy chủ."
+    "studyLoop.outcome.needsReview" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cần ôn lại"
           }
         }
       }
     },
-    "settings.ai.providerDetailTitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhà cung cấp"
+    "studyLoop.outcome.skip" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bỏ qua"
           }
         }
       }
     },
-    "settings.ai.providerName": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tên nhà cung cấp"
+    "studyLoop.phase.measure.summary" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hỏi dự đoán và “Vì sao bạn nghĩ vậy?” trước khi giải thích; luôn chấp nhận “Chưa chắc”."
           }
         }
       }
     },
-    "settings.ai.providerType": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loại"
+    "studyLoop.phase.measure.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "1. Đo lường"
           }
         }
       }
     },
-    "settings.ai.providersFooter": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hỗ trợ OpenAI và máy chủ tùy chỉnh tương thích OpenAI. Chọn từng nhà cung cấp để đổi tên, nhập API key và tải danh sách mô hình từ /models."
+    "studyLoop.phase.plan.summary" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đề xuất lộ trình 2–4 bước bám sát sách, lược bỏ kiến thức nền bạn đã nắm."
           }
         }
       }
     },
-    "settings.ai.providersList": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhà cung cấp AI"
+    "studyLoop.phase.plan.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "2. Lập lộ trình"
           }
         }
       }
     },
-    "settings.ai.requiresKey": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yêu cầu API key"
+    "studyLoop.phase.practice.summary" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tạo câu hỏi vận dụng bối cảnh mới không gợi tên khái niệm để tự nhớ lại ngoại tuyến."
           }
         }
       }
     },
-    "settings.ai.resetPreset": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khôi phục mặc định"
+    "studyLoop.phase.practice.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "4. Ôn luyện vận dụng"
           }
         }
       }
     },
-    "settings.ai.serverName": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VD: OpenAI Cá nhân, Ollama Mac"
+    "studyLoop.phase.teach.summary" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đi từng mắt xích lập luận, kiểm tra lại và sửa hiểu nhầm trước khi bước tiếp."
           }
         }
       }
     },
-    "settings.ai.showKey": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hiện API key"
+    "studyLoop.phase.teach.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "3. Giảng & Sửa lỗi"
           }
         }
       }
     },
-    "settings.ai.summaryNoModel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · Chưa chọn mô hình"
+    "studyLoop.practice.allCards" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tất cả thẻ ôn"
           }
         }
       }
     },
-    "settings.ai.summaryNotConfigured": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa cấu hình"
+    "studyLoop.practice.due" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa ôn"
           }
         }
       }
     },
-    "settings.ai.testConnection": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kiểm tra kết nối"
+    "studyLoop.practice.emptySubtitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mỗi lộ trình học bạn lưu sẽ kèm sẵn 1 câu hỏi vận dụng để ôn luyện ngoại tuyến."
           }
         }
       }
     },
-    "settings.ai.testConnectionSuccess": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kết nối thành công (%@ • %lld ms)."
+    "studyLoop.practice.emptyTitle" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa có thẻ ôn luyện"
           }
         }
       }
     },
-    "settings.ai.testModel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mô hình kiểm tra"
+    "studyLoop.practice.needsReview" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cần ôn lại"
           }
         }
       }
     },
-    "settings.ai.thinkingLevel": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mức suy luận (Thinking / Effort)"
+    "studyLoop.practice.placeholder" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tự nhớ lại và giải thích câu trả lời của bạn..."
           }
         }
       }
     },
-    "settings.ai.urlNoCredentials": {
-      "extractionState": "manual",
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "URL máy chủ không được chứa thông tin đăng nhập, tham số truy vấn hoặc dấu #. Hãy nhập API key ở ô bảo mật riêng."
+    "studyLoop.practice.understood" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã nắm"
           }
         }
       }
     },
-    "settings.ai.urlNotSet": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa nhập URL"
+    "studyLoop.proposal.save" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lưu lộ trình học"
           }
         }
       }
     },
-    "settings.general.aiConfig": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cấu hình AI"
+    "studyLoop.proposal.saved" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đã lưu vào lộ trình học"
           }
         }
       }
     },
-    "settings.general.comingSoon": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sắp ra mắt"
+    "studyLoop.proposal.stepCount" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld bước"
           }
         }
       }
     },
-    "settings.general.studyConfig": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cấu hình học tập"
+    "studyLoop.proposal.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lộ trình học chủ động"
           }
         }
       }
     },
-    "settings.general.studyConfigSubtitle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mẫu lệnh hỏi đáp, phân tích & câu hỏi trắc nghiệm"
+    "studyLoop.proposal.unavailable" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sách đã đổi phiên bản hoặc bị xóa — chỉ xem lịch sử"
           }
         }
       }
     },
-    "settings.general.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt"
+    "studyLoop.rationale" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Giải thích"
           }
         }
       }
     },
-    "settings.general.translation": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dịch thuật"
+    "studyLoop.step.answerPlaceholder" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Dự đoán và giải thích vì sao bạn nghĩ vậy..."
           }
         }
       }
     },
-    "settings.general.tts": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text-to-Speech"
+    "studyLoop.step.short" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bước %lld"
           }
         }
       }
     },
-    "settings.more.about": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Giới thiệu"
+    "studyLoop.tab.lessons" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lộ trình"
           }
         }
       }
     },
-    "settings.more.feedback": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Góp ý & Phản hồi"
+    "studyLoop.tab.practice" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ôn luyện"
           }
         }
       }
     },
-    "settings.more.section": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khác"
+    "studyLoop.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Học tập & Ôn luyện"
           }
         }
       }
     },
-    "settings.title": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt AI"
+    "studyLoop.viewSource" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Xem nguồn · %@"
           }
         }
       }
     },
-    "sk-...": {},
-    "theme.amoled": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AMOLED"
+    "studyLoop.yourReasoning" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lập luận của bạn"
           }
         }
       }
     },
-    "theme.dem": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đêm"
+    "theme.amoled" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AMOLED"
           }
         }
       }
     },
-    "theme.sach": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sách"
+    "theme.dem" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đêm"
           }
         }
       }
     },
-    "theme.xanhDiu": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xanh dịu"
+    "theme.sach" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sách"
           }
         }
       }
     },
-    "theme.xanhLam": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xanh lam"
+    "theme.xanhDiu" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xanh dịu"
           }
         }
       }
     },
-    "ăá": {},
-    "【%@】 %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "new",
-            "value": "【%1$@】 %2$@"
+    "theme.xanhLam" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xanh lam"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

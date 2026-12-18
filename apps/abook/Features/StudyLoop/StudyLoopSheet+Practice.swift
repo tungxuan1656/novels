@@ -24,7 +24,7 @@ extension StudyLoopSheet {
 
     private func practiceCardDetail(_ card: StudyPracticeCard) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing12) {
-            HStack {
+            StudyQuestionPanel(question: card.prompt) {
                 Text(practiceStatusLabel(card.status))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(card.status == .understood ? .green : .orange)
@@ -34,64 +34,24 @@ extension StudyLoopSheet {
                         (card.status == .understood ? Color.green : Color.orange).opacity(0.14),
                         in: Capsule()
                     )
-                Spacer()
             }
 
-            Text(card.prompt)
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !model.practiceRevealed {
-                practiceInputGate
-            } else {
+            if model.practiceRevealed {
                 practiceRevealedSection(card)
-            }
-        }
-        .padding(DesignTokens.spacing16)
-        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var practiceInputGate: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
-            TextField(
-                String(
-                    localized: "studyLoop.practice.placeholder",
-                    defaultValue: "Tự nhớ lại và giải thích câu trả lời của bạn..."
-                ),
-                text: $model.practiceDraftText,
-                axis: .vertical
-            )
-            .lineLimit(3 ... 6)
-            .textFieldStyle(.roundedBorder)
-
-            HStack(spacing: 8) {
-                Button {
-                    _ = model.submitPracticeReasoning()
-                } label: {
-                    Text(
-                        String(
-                            localized: "studyLoop.action.checkAnswer",
-                            defaultValue: "Kiểm tra & Xem giải thích"
+            } else {
+                StudyRecallActions(
+                    onWrite: {
+                        answerQuestion = StudyAnswerQuestion(
+                            target: .practice(cardId: card.id),
+                            text: card.prompt,
+                            placeholder: String(
+                                localized: "studyLoop.practice.placeholder",
+                                defaultValue: "Tự nhớ lại và giải thích câu trả lời của bạn..."
+                            )
                         )
-                    )
-                    .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accent)
-                .disabled(model.practiceDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button {
-                    model.revealPracticeWithoutAttempt()
-                } label: {
-                    Text(
-                        String(
-                            localized: "studyLoop.action.notSureReveal",
-                            defaultValue: "Chưa chắc · Xem giải thích"
-                        )
-                    )
-                    .font(.caption)
-                }
-                .buttonStyle(.bordered)
+                    },
+                    onReveal: { model.revealPracticeWithoutAttempt() }
+                )
             }
         }
     }

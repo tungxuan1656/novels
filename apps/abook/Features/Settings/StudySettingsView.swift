@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct StudySettingsView: View {
-    @Bindable var viewModel: AISettingsViewModel
+    let viewModel: AISettingsViewModel
 
     var body: some View {
         Form {
@@ -51,29 +51,21 @@ struct StudySettingsView: View {
     private var guidedPhasesSection: some View {
         Section {
             ForEach(GuidedStudyPhase.allCases) { phase in
-                let text = viewModel.guidedPhasePrompts[phase] ?? phase.defaultPrompt
-                promptEditorBlock(
+                StudyPromptRow(
                     title: phase.displayName,
-                    text: Binding(
-                        get: { viewModel.guidedPhasePrompts[phase] ?? phase.defaultPrompt },
-                        set: { viewModel.updateGuidedPhasePrompt($0, for: phase) }
-                    ),
-                    charCount: text.count,
-                    maxChars: GuidedStudyPhase.maxCustomChars,
-                    minHeight: 72,
-                    onReset: { viewModel.resetGuidedPhasePrompt(for: phase) }
-                )
+                    text: viewModel.guidedPhasePrompts[phase] ?? phase.defaultPrompt,
+                    defaultText: phase.defaultPrompt,
+                    maxChars: GuidedStudyPhase.maxCustomChars
+                ) { draft, original in
+                    viewModel.updateGuidedPhasePrompt(draft, for: phase, replacing: original)
+                }
+            }
+
+            Button(String(localized: "settings.study.resetAllPhases", defaultValue: "Khôi phục tất cả")) {
+                viewModel.resetAllGuidedPhasePrompts()
             }
         } header: {
-            HStack {
-                Text(String(localized: "settings.study.guidedPromptsHeader", defaultValue: "Bộ prompt Học chủ động"))
-                Spacer()
-                Button(String(localized: "settings.study.resetAllPhases", defaultValue: "Khôi phục tất cả")) {
-                    viewModel.resetAllGuidedPhasePrompts()
-                }
-                .font(.caption)
-                .textCase(nil)
-            }
+            Text(String(localized: "settings.study.guidedPromptsHeader", defaultValue: "Bộ prompt Học chủ động"))
         } footer: {
             Text(
                 String(
@@ -90,18 +82,14 @@ struct StudySettingsView: View {
     private var standardPresetsSection: some View {
         Section {
             ForEach(StudyPromptPresetID.standardPresets) { preset in
-                let text = viewModel.promptTexts[preset] ?? preset.defaultPrompt
-                promptEditorBlock(
+                StudyPromptRow(
                     title: preset.displayName,
-                    text: Binding(
-                        get: { viewModel.promptTexts[preset] ?? preset.defaultPrompt },
-                        set: { viewModel.updatePrompt($0, for: preset) }
-                    ),
-                    charCount: text.count,
-                    maxChars: StudyPromptPresetID.maxCustomChars,
-                    minHeight: 80,
-                    onReset: { viewModel.resetPrompt(for: preset) }
-                )
+                    text: viewModel.promptTexts[preset] ?? preset.defaultPrompt,
+                    defaultText: preset.defaultPrompt,
+                    maxChars: StudyPromptPresetID.maxCustomChars
+                ) { draft, original in
+                    viewModel.updatePrompt(draft, for: preset, replacing: original)
+                }
             }
         } header: {
             Text(String(localized: "settings.ai.presetsHeader", defaultValue: "Các mẫu lệnh khác"))
@@ -116,41 +104,6 @@ struct StudySettingsView: View {
                 )
             )
         }
-    }
-
-    // swiftlint:disable:next function_parameter_count
-    private func promptEditorBlock(
-        title: String,
-        text: Binding<String>,
-        charCount: Int,
-        maxChars: Int,
-        minHeight: CGFloat,
-        onReset: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Text("\(charCount)/\(maxChars)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(charCount >= maxChars ? .orange : .secondary)
-                Button(
-                    String(localized: "settings.ai.resetPreset", defaultValue: "Khôi phục mặc định"),
-                    action: onReset
-                )
-                .font(.caption)
-            }
-
-            TextEditor(text: text)
-                .frame(minHeight: minHeight)
-                .font(.caption)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-                )
-        }
-        .padding(.vertical, 4)
     }
 }
 

@@ -37,8 +37,9 @@ struct AIProviderDetailView: View {
 
             if let provider {
                 generalInfoSection
-                connectionSection(provider: provider)
+                connectionSection
                 modelsSection(provider: provider)
+                connectionTestSection(provider: provider)
                 deleteSection(provider: provider)
             }
         }
@@ -174,7 +175,7 @@ private extension AIProviderDetailView {
         }
     }
 
-    func connectionSection(provider: AIProviderConfig) -> some View {
+    var connectionSection: some View {
         Section {
             Toggle(isOn: $viewModel.draftUseExactRequestURL) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -194,7 +195,13 @@ private extension AIProviderDetailView {
             }
 
             finalRequestURLRow
+        } header: {
+            Text(String(localized: "settings.ai.connectionHeader", defaultValue: "Kết nối"))
+        }
+    }
 
+    func connectionTestSection(provider: AIProviderConfig) -> some View {
+        Section {
             if !provider.models.isEmpty {
                 Picker(
                     String(localized: "settings.ai.testModel", defaultValue: "Mô hình kiểm tra"),
@@ -213,9 +220,10 @@ private extension AIProviderDetailView {
                 }
             }
 
-            testConnectionRow
+            testConnectionRow(hasModels: !provider.models.isEmpty)
+            probeFeedbackRow(viewModel.testFeedback)
         } header: {
-            Text(String(localized: "settings.ai.connectionHeader", defaultValue: "Kết nối"))
+            Text(String(localized: "settings.ai.testConnection", defaultValue: "Kiểm tra kết nối"))
         }
     }
 
@@ -249,8 +257,7 @@ private extension AIProviderDetailView {
         }
     }
 
-    @ViewBuilder
-    var testConnectionRow: some View {
+    func testConnectionRow(hasModels: Bool) -> some View {
         Button {
             focusedField = nil
             Task { await viewModel.testConnectionForSelectedProvider() }
@@ -266,15 +273,17 @@ private extension AIProviderDetailView {
                 }
             }
         }
-        .disabled(viewModel.isTestingConnection)
+        .disabled(!hasModels || viewModel.isTestingConnection)
+    }
 
-        if let status = viewModel.probeStatusMessage {
-            Label(status, systemImage: "checkmark.circle.fill")
+    @ViewBuilder
+    func probeFeedbackRow(_ feedback: AISettingsViewModel.ProbeFeedback?) -> some View {
+        if case let .success(message)? = feedback {
+            Label(message, systemImage: "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.green)
-        }
-        if let error = viewModel.probeErrorMessage {
-            Label(error, systemImage: "xmark.circle.fill")
+        } else if case let .failure(message)? = feedback {
+            Label(message, systemImage: "xmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.red)
         }
@@ -298,6 +307,7 @@ private extension AIProviderDetailView {
                 }
             }
             .disabled(viewModel.isFetchingModels || viewModel.draftUseExactRequestURL)
+            probeFeedbackRow(viewModel.fetchFeedback)
 
             manualModelInputRow
             loadedModelsRows(provider: provider)

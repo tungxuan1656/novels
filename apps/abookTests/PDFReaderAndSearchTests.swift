@@ -396,9 +396,11 @@ extension PDFReaderAndSearchTests {
 
         let model = BookStudyLoopModel(store: store, notificationCenter: NotificationCenter())
         model.load(format: .pdf, slug: staged.book.id, importId: staged.book.importId)
-        XCTAssertFalse(model.submitStepReasoning())
+        let lessonId = try XCTUnwrap(model.activeLesson?.id)
+        let stepId = try XCTUnwrap(model.activeStep?.id)
+        XCTAssertFalse(model.submitStepReasoning(" \n", lessonId: lessonId, stepId: stepId))
         model.revealStepWithoutAttempt()
-        model.stepDraftText = "Gõ sau khi đã xem"
+        XCTAssertFalse(model.submitStepReasoning("Gõ sau khi đã xem", lessonId: lessonId, stepId: stepId))
         XCTAssertTrue(model.recordStepOutcome(
             .needsReview, format: .pdf, slug: staged.book.id, importId: staged.book.importId
         ))
@@ -406,18 +408,23 @@ extension PDFReaderAndSearchTests {
         XCTAssertNil(model.snapshot.attempts.last?.learnerAnswer)
 
         model.startStepRepair()
-        model.stepDraftText = "Vì chiết khấu lớn hơn"
-        XCTAssertTrue(model.submitStepReasoning())
+        XCTAssertTrue(model.submitStepReasoning("Vì chiết khấu lớn hơn", lessonId: lessonId, stepId: stepId))
         XCTAssertTrue(model.recordStepOutcome(
             .skipped, format: .pdf, slug: staged.book.id, importId: staged.book.importId
         ))
         XCTAssertEqual(model.activeStep?.status, .skipped)
         XCTAssertTrue(model.advanceToNextStep(format: .pdf, slug: staged.book.id, importId: staged.book.importId))
         XCTAssertEqual(model.activeLesson?.currentStepIndex, 1)
+        XCTAssertFalse(model.submitStepReasoning("Trả lời cho bước cũ", lessonId: lessonId, stepId: stepId))
+        XCTAssertFalse(model.stepRevealed)
+        XCTAssertTrue(model.stepDraftText.isEmpty)
 
-        try model.openTransferPractice(for: XCTUnwrap(model.activeLesson?.id))
-        model.practiceDraftText = "Kỳ hạn dài nhạy lãi suất hơn"
-        XCTAssertTrue(model.submitPracticeReasoning())
+        model.openTransferPractice(for: lessonId)
+        let cardId = try XCTUnwrap(model.activePracticeCard?.id)
+        XCTAssertFalse(model.submitPracticeReasoning("Trả lời cho thẻ cũ", cardId: UUID()))
+        XCTAssertFalse(model.practiceRevealed)
+        XCTAssertTrue(model.practiceDraftText.isEmpty)
+        XCTAssertTrue(model.submitPracticeReasoning("Kỳ hạn dài nhạy lãi suất hơn", cardId: cardId))
         XCTAssertTrue(model.recordPracticeOutcome(
             .understood, format: .pdf, slug: staged.book.id, importId: staged.book.importId
         ))

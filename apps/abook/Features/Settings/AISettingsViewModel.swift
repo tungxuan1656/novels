@@ -15,12 +15,18 @@ final class AISettingsViewModel {
         var keyEndpointUseExactRequestURL: Bool
     }
 
+    enum ProbeFeedback: Equatable {
+        case success(String)
+        case failure(String)
+    }
+
     let settingsStore: SettingsStore
     let keyStore: any APIKeyStore
     let coordinator: any StudyEngineControlling
     let probeService: any AIProviderProbing
     @ObservationIgnored private var settingsObserver: NSObjectProtocol?
     @ObservationIgnored var draftBaseline: ProviderDraftBaseline?
+    @ObservationIgnored var lastObservedProbeKey = ""
     @ObservationIgnored var fetchGeneration = 0
     @ObservationIgnored var testGeneration = 0
 
@@ -44,8 +50,8 @@ final class AISettingsViewModel {
 
     var isFetchingModels = false
     var isTestingConnection = false
-    var probeStatusMessage: String?
-    var probeErrorMessage: String?
+    var fetchFeedback: ProbeFeedback?
+    var testFeedback: ProbeFeedback?
     var statusMessage: String?
     var errorMessage: String?
 
@@ -109,6 +115,7 @@ final class AISettingsViewModel {
     }
 
     func reload(preservingDirtyDrafts: Bool = false) {
+        let previousProvider = selectedProvider
         providers = settingsStore.allProviders()
         activeModel = settingsStore.aiActiveModel
         thinkingLevel = settingsStore.aiThinkingLevel
@@ -139,6 +146,16 @@ final class AISettingsViewModel {
             clearTransientState()
             clearDrafts()
             return
+        }
+
+        if let previousProvider {
+            let connectionChanged = previousProvider.baseUrl != live.baseUrl
+                || previousProvider.useExactRequestURL != live.useExactRequestURL
+                || previousProvider.requiresAPIKey != live.requiresAPIKey
+                || previousProvider.authHeaderStyle != live.authHeaderStyle
+            if connectionChanged {
+                clearProbeFeedback()
+            }
         }
 
         if preservingDirtyDrafts, var baseline = draftBaseline, baseline.providerId == current {
@@ -211,8 +228,6 @@ final class AISettingsViewModel {
             return
         }
         errorMessage = nil
-        probeErrorMessage = nil
-        probeStatusMessage = nil
         let currentName = live.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let isDefaultName = currentName.isEmpty || AIProviderPreset.all.contains { presetItem in
             currentName == presetItem.name

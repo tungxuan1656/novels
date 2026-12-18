@@ -61,30 +61,66 @@ extension AIStudyPanelView {
                 readerSessionMenu
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
-            Button {
-                viewModel.showSettingsSheet = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.subheadline)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "settings.title", defaultValue: "Cài đặt AI"))
-            .accessibilityIdentifier("aiPanelSettingsButton")
-
-            if showsCloseButton {
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 0) {
+                Button {
+                    viewModel.showSettingsSheet = true
+                } label: {
+                    panelActionIcon("gearshape")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "common.close", defaultValue: "Đóng"))
-                .accessibilityIdentifier("aiPanelCloseButton")
+                .accessibilityLabel(String(localized: "settings.title", defaultValue: "Cài đặt AI"))
+                .accessibilityIdentifier("aiPanelSettingsButton")
+
+                if showsCloseButton {
+                    Button(action: onClose) {
+                        panelActionIcon("xmark")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "common.close", defaultValue: "Đóng"))
+                    .accessibilityIdentifier("aiPanelCloseButton")
+                }
             }
         }
-        .padding(.horizontal, DesignTokens.spacing12)
-        .padding(.vertical, DesignTokens.spacing8)
+    }
+
+    func panelActionIcon(_ symbol: String) -> some View {
+        panelActionIcon(symbol, background: .primary.opacity(0.06), foreground: .secondary)
+    }
+
+    func panelActionIcon(_ symbol: String, background: Color, foreground: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(foreground)
+            .frame(width: 34, height: 34)
+            .background(background, in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+    }
+
+    private var sessionMenuLabel: some View {
+        HStack(spacing: DesignTokens.spacing8) {
+            Image(systemName: "sparkles")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DesignTokens.accent)
+                .frame(width: 34, height: 34)
+                .background(DesignTokens.accent.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
+                .accessibilityHidden(true)
+            Text(
+                viewModel.selectedSession?.title
+                    ?? String(localized: "ai.panel.title", defaultValue: "Trợ lý học tập AI")
+            )
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .lineLimit(2)
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(.rect)
     }
 
     var standaloneHeaderControls: some View {
@@ -128,20 +164,11 @@ extension AIStudyPanelView {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(DesignTokens.accent)
-                Text(
-                    viewModel.selectedSession?.title
-                        ?? String(localized: "ai.panel.title", defaultValue: "Trợ lý học tập AI")
-                )
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            sessionMenuLabel
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .tint(.primary)
         .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
         .accessibilityIdentifier("aiStandaloneSessionMenu")
     }
@@ -198,20 +225,11 @@ extension AIStudyPanelView {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(DesignTokens.accent)
-                Text(
-                    viewModel.selectedSession?.title
-                        ?? String(localized: "ai.panel.title", defaultValue: "Trợ lý học tập AI")
-                )
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            sessionMenuLabel
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .tint(.primary)
         .disabled(viewModel.isStreaming || viewModel.isCreatingSession || viewModel.isUpdatingAttachment)
         .accessibilityIdentifier("aiSessionMenu")
     }
@@ -299,5 +317,18 @@ extension AIStudyPanelView {
         .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
         .accessibilityLabel(String(localized: "ai.attachment.detachShort", defaultValue: "Gỡ đính kèm"))
         .accessibilityIdentifier("aiDetachBook.\(attachment.alias)")
+    }
+}
+
+struct StudyBannerStyle: ViewModifier {
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(DesignTokens.spacing12)
+            .background(color.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
+            .padding(.horizontal, DesignTokens.sidePadding)
+            .padding(.top, DesignTokens.spacing8)
     }
 }

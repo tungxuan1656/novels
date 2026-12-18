@@ -122,10 +122,14 @@ struct EPUBReaderView: View {
                         }
                         ReaderBottomFloatingBar(
                             theme: theme,
-                            toBottomIdentifier: "epubToBottomButton",
-                            typographyIdentifier: "epubTypographyButton",
-                            onScrollToBottom: { viewModel.requestScrollToBottom() },
-                            onTypography: { showSheet = true }
+                            format: .epub,
+                            isActive: isActive,
+                            onStudy: {
+                                loadStudyLoopIfReady()
+                                showStudyLoop = true
+                            },
+                            onAI: { toggleAIPanel() },
+                            onScrollToBottom: { viewModel.requestScrollToBottom() }
                         )
                     }
                 }
@@ -189,7 +193,6 @@ struct EPUBReaderView: View {
                         onClose: { showAIPanel = false }
                     )
                     .inspectorColumnWidth(min: 300, ideal: 360, max: 460)
-                    .presentationDetents([.medium, .large])
                 }
             }
             .onChange(of: viewModel.loadGeneration) { _, _ in
@@ -322,7 +325,7 @@ private extension EPUBReaderView {
             .padding(.vertical, 2)
             .background(theme.headerBackground)
 
-            HStack {
+            HStack(spacing: ReaderHeaderLayout.spacing) {
                 ReaderIconButton(symbol: "chevron.left", theme: theme, iconSize: 13) {
                     exitReader()
                 }
@@ -330,56 +333,51 @@ private extension EPUBReaderView {
                 .accessibilityIdentifier("epubBackButton")
                 .accessibilityLabel(String(localized: "reader.backToLibrary", defaultValue: "Quay lại Thư viện"))
 
-                Spacer()
+                Spacer(minLength: 0)
 
-                HStack(spacing: 4) {
-                    ReaderIconButton(symbol: "magnifyingglass", theme: theme) {
-                        showSearch = true
+                HStack(spacing: ReaderHeaderLayout.actionSpacing) {
+                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
+                        ReaderPillButton(symbol: "note.text", theme: theme) {
+                            loadAnnotationsIfReady()
+                            showAnnotations = true
+                        }
+                        .disabled(viewModel.book == nil)
+                        .accessibilityIdentifier("epubAnnotationsButton")
+                        .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
+
+                        ReaderPillButton(symbol: "magnifyingglass", theme: theme) {
+                            showSearch = true
+                        }
+                        .disabled(viewModel.book == nil)
+                        .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
+                        .accessibilityIdentifier("epubSearchButton")
+                        .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
+                    }
+                    .readerHeaderPill(theme: theme)
+
+                    ReaderIconButton(symbol: "textformat.size", theme: theme, iconSize: 12) {
+                        showSheet = true
                     }
                     .disabled(viewModel.book == nil)
-                    .keyboardShortcut(isActive ? KeyboardShortcut("f", modifiers: .command) : nil)
-                    .accessibilityIdentifier("epubSearchButton")
-                    .accessibilityLabel(String(localized: "reader.search", defaultValue: "Tìm kiếm"))
+                    .accessibilityIdentifier("epubTypographyButton")
+                    .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
-                    HStack(spacing: 2) {
-                        Button {
+                    HStack(spacing: ReaderHeaderLayout.pairSpacing) {
+                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
                             viewModel.goPrev()
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(
-                                    viewModel.canGoPrev
-                                        ? theme.iconTint
-                                        : theme.iconTint.opacity(theme.disabledIconOpacity)
-                                )
-                                .frame(width: 22, height: 28)
-                                .contentShape(Rectangle())
                         }
                         .disabled(!viewModel.canGoPrev)
                         .accessibilityIdentifier("epubPrevButton")
                         .accessibilityLabel(String(localized: "reader.previousChapter", defaultValue: "Chương trước"))
 
-                        Button {
+                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
                             viewModel.goNext()
-                        } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(
-                                    viewModel.canGoNext
-                                        ? theme.iconTint
-                                        : theme.iconTint.opacity(theme.disabledIconOpacity)
-                                )
-                                .frame(width: 22, height: 28)
-                                .contentShape(Rectangle())
                         }
                         .disabled(!viewModel.canGoNext)
                         .accessibilityIdentifier("epubNextButton")
                         .accessibilityLabel(String(localized: "reader.nextChapter", defaultValue: "Chương sau"))
                     }
-                    .padding(.horizontal, 2)
-                    .frame(height: 28)
-                    .background(theme.chipBackground)
-                    .clipShape(Capsule())
+                    .readerHeaderPill(theme: theme)
 
                     ReaderIconButton(symbol: "list.bullet", theme: theme) {
                         openContents()
@@ -387,33 +385,9 @@ private extension EPUBReaderView {
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("epubTocButton")
                     .accessibilityLabel(String(localized: "reader.contents", defaultValue: "Mục lục"))
-
-                    ReaderIconButton(symbol: "note.text", theme: theme) {
-                        loadAnnotationsIfReady()
-                        showAnnotations = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("epubAnnotationsButton")
-                    .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
-
-                    ReaderIconButton(symbol: "graduationcap", theme: theme) {
-                        loadStudyLoopIfReady()
-                        showStudyLoop = true
-                    }
-                    .disabled(viewModel.book == nil)
-                    .accessibilityIdentifier("epubStudyLoopButton")
-                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
-
-                    ReaderIconButton(symbol: "sparkles", theme: theme) {
-                        toggleAIPanel()
-                    }
-                    .disabled(viewModel.book == nil)
-                    .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
-                    .accessibilityIdentifier("epubAIStudyButton")
-                    .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, ReaderHeaderLayout.sidePadding)
         }
     }
 

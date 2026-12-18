@@ -218,13 +218,16 @@ actor GatedProbeService: AIProviderProbing {
     var testCalls = 0
     var lastFetchAPIKey: String?
     var lastTestAPIKey: String?
+    var lastTestModelId: String?
+    private var testError: AIProviderProbeError?
     private var continuation: CheckedContinuation<[String], any Error>?
     private var waitingReady: CheckedContinuation<Void, Never>?
     private var didStart = false
     private var didReleaseEarly = false
 
-    func configure(models: [String], resetGate: Bool = false) {
+    func configure(models: [String], resetGate: Bool = false, testError: AIProviderProbeError? = nil) {
         modelsToReturn = models
+        self.testError = testError
         if resetGate {
             continuation = nil
             waitingReady = nil
@@ -275,6 +278,10 @@ actor GatedProbeService: AIProviderProbing {
     ) async throws -> AIProviderTestResult {
         testCalls += 1
         lastTestAPIKey = apiKey
+        lastTestModelId = modelId
+        if let testError {
+            throw testError
+        }
         return AIProviderTestResult(modelId: modelId ?? "stub", latencyMs: 10, statusCode: 200)
     }
 }

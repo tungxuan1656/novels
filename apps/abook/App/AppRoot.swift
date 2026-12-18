@@ -99,6 +99,7 @@ struct AppRoot: View {
                     }
                     #else
                     destination(for: route)
+                        .toolbarVisibility(.hidden, for: .tabBar)
                     #endif
                 }
         }

@@ -185,7 +185,7 @@ final class AIStudyAndSettingsTests: XCTestCase {
         await fetchTask.value
 
         XCTAssertEqual(settingsStore.provider(withId: "openai")?.models, [])
-        XCTAssertNil(winA.probeStatusMessage)
+        XCTAssertNil(winA.fetchFeedback)
 
         // While Window A's fetch is in flight, Window B removes a model: stale fetch must NOT resurrect it
         _ = settingsStore.addManualModel("gpt-removed", toProviderId: "openai")
@@ -309,7 +309,8 @@ extension AIStudyAndSettingsTests {
         XCTAssertNil(fetchKey)
         XCTAssertNil(testKey)
         XCTAssertEqual(settingsStore.provider(withId: custom.id)?.models.map(\.id), ["llama3"])
-        XCTAssertNotNil(vm.probeStatusMessage)
+        XCTAssertNotNil(vm.fetchFeedback)
+        XCTAssertNotNil(vm.testFeedback)
         XCTAssertEqual(faultStore.readCallsByProvider[custom.id, default: 0], readsBefore)
 
         // 4) Authenticated provider with Keychain read error invokes neither probe
@@ -322,7 +323,7 @@ extension AIStudyAndSettingsTests {
         let authTestCount = await probe.testCalls
         XCTAssertEqual(authFetchCount, 1)
         XCTAssertEqual(authTestCount, 1)
-        XCTAssertNotNil(vm.probeErrorMessage)
+        XCTAssertNotNil(vm.fetchFeedback)
     }
 
     func testViewModelAdmissionRejectsLoweredSpoilerCeilingAndChangedDestination() async throws {
