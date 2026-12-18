@@ -18,15 +18,16 @@ ABook uses two layout classes driven by horizontal size class (`compact` vs `reg
 ## 2. Navigation Map
 
 ```text
-[Startup] ──► Library (or auto-resume last active EPUB/PDF if onScreen = true)
-Library ──► Reader (bookKey)
-Library ──► Settings
+[Startup] ──► Root TabView (.sidebarAdaptable on iPad/Mac): [Thư viện] | [Hội thoại]
+              (auto-resumes last active EPUB/PDF on Thư viện if onScreen = true)
+Thư viện ──► Library (.searchable, format filter, + import, Settings) ──► Reader (bookKey)
+Hội thoại ──► Conversations List (all 0–1 book chats, + new chat, Settings) ──► Conversation Detail
 Library --import--> System File Picker (.epub / .pdf)
 Reader --search / ⌘F--> Book Search (sheet)
-Reader --AI / ⌘\--> AI Study Panel (shared split inspector on regular iPad/Mac; sheet on compact)
+Reader --AI / ⌘\--> AI Study Panel (conversations attached to open book; split inspector on regular iPad/Mac; sheet on compact)
 Reader --TOC--> Contents / Outline (pushed navigation route)
 Reader --appearance--> Reading Appearance Sheet (themes, typography, EPUB alignment)
-AI Study Panel --sessions--> Session Picker (switch / new / delete; read-only badge for older book revisions)
+AI Study Panel --sessions--> Session Picker (switch / new / delete; missing-book & stale-revision actions)
 AI Study Panel --preset--> Prompt Preset Picker (Q&A Tutor / Chapter Analysis / MCQ Quiz)
 AI Study Panel --settings--> AI Configuration (direct sheet)
 Settings (General Hub) ──► AI Configuration ──► Provider Detail
@@ -38,7 +39,8 @@ Settings (General Hub) ──► About ("Sách" overview & version footer)
 
 | Screen / Panel | Purpose | Key Elements | Key States |
 |---|---|---|---|
-| **Library** | Browse & manage local EPUB/PDF books | `+` import, Settings, format filter (`"Tất cả"` / `"EPUB"` / `"PDF"`), rows/cards with format badge, title, author, unit count | Empty, Populated, Importing, Overwrite Confirm |
+| **Library (`Thư viện`)** | Browse, search & manage local EPUB/PDF books | `+` import, Settings, `.searchable` (title/author), format filter (`"Tất cả"` / `"EPUB"` / `"PDF"`), rows with format badge, title, author, unit count | Empty, Populated, Filtered, Importing, Overwrite Confirm |
+| **Conversations (`Hội thoại`)** | Manage independent 0–1 book AI study conversations | `+` new conversation (standalone or attach 1 book), Settings, list with title, attached-book / missing-book / stale-revision badge, swipe/context delete, full-screen detail | Empty, Populated, Missing Book, Stale Revision |
 | **Reader (EPUB / PDF)** | Distraction-free offline reading | Top bar (Back, title/progress, Search, AI toggle, TOC, Appearance), EPUB `WKWebView` or `PDFView` (original PDF pages), Kindle return bar while peeking | Loading, Reading, Error |
 | **Book Search** | Whole-book offline search | Pill query field, `ăá` diacritic toggle, live progress/count, 500-match cap notice, snippets | Prompt, Scanning, Results, No-match |
 | **AI Study Panel** | Chat, analyze, MCQ quiz with `pi-mobile` | Session picker, Spoiler Guard toggle, 3-preset selector, first-send data disclosure, streaming transcript with plain Markdown + interactive MCQ `QuizCard`s, input bar + Stop/Retry | Unconfigured, Idle, Streaming, Interrupted, Read-Only Revision, Error |

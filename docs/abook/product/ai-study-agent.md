@@ -19,12 +19,13 @@
    - User taps an option → immediate feedback showing correctness, explanation, and plain chapter/page reference.
 3. For open-ended recall or Socratic follow-ups, the agent simply asks and evaluates answers in normal chat turns (no separate structured short-answer card schema in v1).
 
-### Session Management
+### Session Management (Independent Conversations)
 
-- Every book (`bookKey`) maintains its own list of durable sessions persisted in `pi-durable` SQLite (`pi_sessions.sqlite`).
-- Users can create a new session, view/resume previous sessions for the current `importId` (past transcripts remain readable offline), or delete a session.
-- Sessions created against an older `importId` (before a book overwrite) remain viewable **read-only** and cannot send new turns against the replacement book.
-- Long study chats rely on `pi-durable` auto-compaction. *(Session fork UI and automatic study memory/notes tools are deferred beyond v1.)*
+- Conversations are first-class entities persisted in `pi-durable` SQLite (`pi_sessions.sqlite`) with additive book attachments (`0–1` book in Phase 4a; up to 5 books in Phase 4b).
+- Users can create standalone 0-book conversations or book-attached conversations from the **`Hội thoại`** tab, or open conversations attached to the current book inside the Reader AI inspector.
+- Deleting a book preserves all conversations intact with a `"Sách không còn trên máy"` badge; the user can detach the missing book (`"Gỡ đính kèm"`) to continue chatting without book tools or explicitly delete the conversation.
+- Overwriting a book (`importId` changed) marks attached conversations `"Phiên bản cũ"` (read-only) and offers `"Cập nhật bản mới"` (upgrading to the new `importId` with a fresh never-reused alias) or `"Phiên mới"`. Detaching or updating clearly discloses that prior excerpts/answers already in history remain in conversation context.
+- Quizzes are owned strictly by `sessionId` and render inline under their presenting `study_present_quiz` tool entry. Long conversations paginate committed history (`"Tải tin nhắn cũ hơn"`) and rely on `pi-durable` auto-compaction.
 
 ## 2. Spoiler Guard (Strict Native Enforcement)
 

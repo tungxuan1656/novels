@@ -15,9 +15,9 @@
 ## 2. Library Rules
 
 - Scans `epubs/` and `pdfs/` repositories independently off the main thread. A failure in one repository preserves the other's loaded list.
-- Shows a quick filter (`"Tất cả"` / `"EPUB"` / `"PDF"`) when both formats exist; each row shows cover/icon, title, author, format badge, and chapter/page count.
+- Shows a quick filter (`"Tất cả"` / `"EPUB"` / `"PDF"`) when both formats exist and supports `.searchable` filtering by title and author (case- and diacritic-insensitive); each row shows cover/icon, title, author, format badge, and chapter/page count.
 - Swipe (iPhone/iPad) or context menu (iPad/Mac) exposes Info and Delete.
-- Delete requires confirmation and removes the book folder, `ReadingPosition`, and linked `StudySession` rows. If session cleanup fails, surface an explicit error rather than claiming deletion completed cleanly.
+- Delete requires confirmation and removes the book folder and its `ReadingPosition` after stopping any active AI turn targeting that book; existing study conversations are preserved with a missing-book indicator (`"Sách không còn trên máy"`).
 
 ## 3. Reading Behavior
 
@@ -47,7 +47,7 @@
 ## 5. Acceptance
 
 - [x] Importing valid `.epub` and `.pdf` files works offline per device via Files/Finder and "Open With" (`Info.plist` UTType registration verified for `abook`).
-- [x] Overwrite confirmation protects existing `bookKey`s; delete removes book files, reading position, and linked study sessions/quizzes cleanup-first after confirmation (aborting with an explicit error if study cleanup fails).
+- [x] Overwrite confirmation protects existing `bookKey`s; delete removes book files and reading position after stopping any active turn for that book while preserving independent study conversations.
 - [x] EPUB renders offline with zero outbound network requests and passes EPUB security, parser, search, and bridge unit tests in `abookTests`.
 - [x] PDF renders original pages with `PDFKit`, restores page position, navigates via outline/page number, and supports text selection.
 - [x] Offline whole-book search finds matches in both EPUB and PDF and returns to the pre-search spot via the return bar without advancing committed progress while peeking.

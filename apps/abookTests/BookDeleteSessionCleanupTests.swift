@@ -1,12 +1,11 @@
+// swiftlint:disable trailing_comma
 @testable import abook
 import Foundation
 import XCTest
 
 @MainActor
 private final class MockStudySessionCleanup: StudySessionCleanup {
-    var shouldFailDelete = false
     var reservedKeys: Set<String> = []
-    var deletedBookKeys: [String] = []
     var invalidatedBookKeys: [String] = []
 
     func reserveBookMutation(bookKey: String) -> Bool {
@@ -15,13 +14,6 @@ private final class MockStudySessionCleanup: StudySessionCleanup {
 
     func releaseBookMutation(bookKey: String) {
         reservedKeys.remove(bookKey)
-    }
-
-    func deleteAllStudyData(forBookKey bookKey: String) async throws {
-        if shouldFailDelete {
-            throw NSError(domain: "TestCleanup", code: 500, userInfo: [NSLocalizedDescriptionKey: "Disk busy"])
-        }
-        deletedBookKeys.append(bookKey)
     }
 
     func invalidateActiveTurn(forBookKey bookKey: String) async {
@@ -55,7 +47,7 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
         }
     }
 
-    func testBookDeleteAbortsAndPreservesFilesWhenStudyCleanupFailsThenSucceedsOnRetry() async throws {
+    func testBookDeleteInvalidatesActiveTurnForBookAndDeletesBookWithoutPurgingConversations() async throws {
         let pdfURL = tempDir.appendingPathComponent("cleanup.pdf")
         try PDFTestBuilder.writePDF(to: pdfURL, title: "Sách Xóa", pages: ["Trang 1"])
         let pdfRepo = FilePDFRepository(root: pdfsRoot)
@@ -64,7 +56,6 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
 
         let progressStore = EPUBProgressStore(defaults: defaults, pdfRepository: pdfRepo)
         let cleanup = MockStudySessionCleanup()
-        cleanup.shouldFailDelete = true
         let toast = ToastCenter()
 
         let vm = LibraryViewModel(
@@ -76,19 +67,11 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
         )
         await vm.load(force: true)
 
-        // First delete fails during AI cleanup -> book files MUST remain intact and error toast surfaced
-        vm.confirmDeletePDF(staged.book)
-        await vm.deletePDFConfirmed()
-        XCTAssertNotNil(try pdfRepo.book(slug: staged.book.id), "Book must NOT be deleted if study cleanup fails")
-        XCTAssertTrue(cleanup.deletedBookKeys.isEmpty)
-        XCTAssertTrue(cleanup.reservedKeys.isEmpty)
-
-        // Retry after cleanup recovers -> purges study data AND deletes book cleanly
-        cleanup.shouldFailDelete = false
         vm.confirmDeletePDF(staged.book)
         await vm.deletePDFConfirmed()
         XCTAssertNil(try pdfRepo.book(slug: staged.book.id))
-        XCTAssertEqual(cleanup.deletedBookKeys, [BookFormat.pdf.bookKey(slug: staged.book.id)])
+        XCTAssertEqual(cleanup.invalidatedBookKeys, [BookFormat.pdf.bookKey(slug: staged.book.id)])
+        XCTAssertTrue(cleanup.reservedKeys.isEmpty)
     }
 
     func testStaleMultiWindowDeleteDoesNotWipeNewerRevisionStudySessions() async throws {
@@ -116,17 +99,46 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
         try epubRepo.commitImport(stagedV2)
 
         await window1.deleteEPUBConfirmed()
-        XCTAssertTrue(cleanup.deletedBookKeys.isEmpty, "Stale delete MUST NOT wipe newer revision's study sessions")
+        XCTAssertTrue(
+            cleanup.invalidatedBookKeys.isEmpty,
+            "Stale delete MUST NOT invalidate newer revision's active turn"
+        )
         XCTAssertEqual(try epubRepo.book(slug: stagedV1.book.id)?.importId, stagedV2.book.importId)
     }
 
-    func testCorruptQuizFileThrowsExplicitErrorDuringDeletionInsteadOfSilentSuccess() throws {
+    func testCorruptQuizFileThrowsExplicitErrorDuringDeletionAndRefusesOverwriteOnPresent() throws {
         try FileManager.default.createDirectory(at: sessionsDir, withIntermediateDirectories: true)
         let quizzesURL = sessionsDir.appendingPathComponent("presented_quizzes.json")
-        try Data("{not-valid-json".utf8).write(to: quizzesURL)
+        let corruptPayload = Data("{not-valid-json".utf8)
+        try corruptPayload.write(to: quizzesURL)
 
         let service = StudyToolService(sessionsDirectory: sessionsDir)
-        XCTAssertThrowsError(try service.deleteQuizzes(forBookKey: "pdf:any"))
+        XCTAssertThrowsError(try service.deleteQuizzes(forSessionIds: [1]))
+
+        let cap = TurnCapability(generation: 1, turnId: "t-corrupt", providerId: "openai", capabilityToken: "tok")
+        service.arm(capability: cap, sessionId: 1, bookKey: "")
+        let res = try service.handle(method: "study_present_quiz", params: [
+            "capability": [
+                "generation": 1,
+                "turnId": "t-corrupt",
+                "providerId": "openai",
+                "capabilityToken": "tok",
+            ],
+            "sessionId": 1,
+            "quizId": "q-new",
+            "questions": [
+                [
+                    "id": "1",
+                    "question": "1+1?",
+                    "options": ["1", "2"],
+                    "correctIndex": 1,
+                    "explanation": "2",
+                ],
+            ],
+        ])
+        XCTAssertEqual(res["presented"] as? Bool, false)
+        XCTAssertEqual(res["error"] as? String, "store_unreadable")
+        XCTAssertEqual(try Data(contentsOf: quizzesURL), corruptPayload, "Corrupt quiz store must NEVER be overwritten")
     }
 
     func testConfirmedDeleteStillRunsWhenAlertBindingClearsBeforeAsyncTaskExecutes() async throws {
@@ -152,10 +164,10 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
 
         await vm.deleteEPUBConfirmed(captured)
         XCTAssertNil(try epubRepo.book(slug: staged.book.id))
-        XCTAssertEqual(cleanup.deletedBookKeys, [BookFormat.epub.bookKey(slug: staged.book.id)])
+        XCTAssertEqual(cleanup.invalidatedBookKeys, [BookFormat.epub.bookKey(slug: staged.book.id)])
     }
 
-    func testCorruptQuizFileAbortsBookSessionPurgeBeforeWipingSQLiteHistory() async throws {
+    func testCorruptQuizFileAbortsSessionDeleteBeforeWipingSQLiteHistory() async throws {
         let bundleDir = try XCTUnwrap(PiEngine.defaultBundleDirectory())
         let pdfRepo = FilePDFRepository(root: pdfsRoot)
         let pdfURL = tempDir.appendingPathComponent("corrupt-preflight.pdf")
@@ -186,17 +198,18 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
             )
             let created = try await engine.createSession(
                 context: context,
+                bookTitle: staged.book.title,
                 title: "Phiên cần giữ nguyên",
                 presetId: .qaTutor,
                 model: ActiveModelSelection(providerId: "openai", modelId: "gpt-4.1-mini")
             )
 
-            // Corrupt presented_quizzes.json on disk BEFORE deleting book sessions
+            // Corrupt presented_quizzes.json on disk BEFORE explicit conversation deletion
             let quizzesURL = sessionsDir.appendingPathComponent("presented_quizzes.json")
             try Data("{corrupt-json".utf8).write(to: quizzesURL)
 
             do {
-                _ = try await engine.deleteSessionsForBook(bookKey: bookKey)
+                try await engine.deleteSession(sessionId: created.id)
                 XCTFail("Expected corrupt quiz store preflight error")
             } catch {
                 // Expected failure
@@ -206,10 +219,9 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
             let remaining = try await engine.listSessions(bookKey: bookKey)
             XCTAssertEqual(remaining.map(\.id), [created.id])
 
-            // Repair quiz file -> retry succeeds cleanly
+            // Repair quiz file -> explicit delete succeeds cleanly
             try Data("{}".utf8).write(to: quizzesURL)
-            let deletedCount = try await engine.deleteSessionsForBook(bookKey: bookKey)
-            XCTAssertEqual(deletedCount, 1)
+            try await engine.deleteSession(sessionId: created.id)
             let afterRetry = try await engine.listSessions(bookKey: bookKey)
             XCTAssertTrue(afterRetry.isEmpty)
         } catch {
@@ -264,7 +276,7 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
                 .init(fileName: "ch1.xhtml", title: "Chương 1", body: "<p>Nội dung chương một.</p>"),
                 .init(fileName: "ch2.xhtml", title: "Chương 2", body: "<p>Nội dung chương hai.</p>"),
                 .init(fileName: "ch3.xhtml", title: "Chương 3",
-                      body: "<p>Nội dung chương ba.</p>"), // swiftlint:disable:this trailing_comma
+                      body: "<p>Nội dung chương ba.</p>"),
             ]
         )
         let epubRepo = FileEPUBRepository(root: epubsRoot)
@@ -305,3 +317,5 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
         )
     }
 }
+
+// swiftlint:enable trailing_comma

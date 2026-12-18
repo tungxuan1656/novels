@@ -9,14 +9,35 @@ extension PiEngine {
 
     static func parseSession(_ dict: [String: Any]) -> StudySessionSummary? {
         guard let id = dict["id"] as? Int,
-              let bookKey = dict["bookKey"] as? String,
-              let importId = dict["importId"] as? String,
               let title = dict["title"] as? String,
               let createdAt = (dict["createdAt"] as? NSNumber)?.doubleValue,
               let model = dict["model"] as? [String: Any],
               let provider = model["provider"] as? String,
               let modelId = model["modelId"] as? String
         else { return nil }
+
+        let legacyBookKey = dict["bookKey"] as? String ?? ""
+        let legacyImportId = dict["importId"] as? String ?? ""
+        let legacySpoilerGuard = dict["spoilerGuardEnabled"] as? Bool ?? true
+
+        let parsedAttachments: [BookAttachment]?
+        if let rawAttachments = dict["attachments"] as? [[String: Any]] {
+            parsedAttachments = rawAttachments.compactMap { raw -> BookAttachment? in
+                guard let alias = raw["alias"] as? String,
+                      let bookKey = raw["bookKey"] as? String,
+                      let importId = raw["importId"] as? String
+                else { return nil }
+                return BookAttachment(
+                    alias: alias,
+                    bookKey: bookKey,
+                    importId: importId,
+                    title: raw["title"] as? String ?? "",
+                    spoilerGuardEnabled: raw["spoilerGuardEnabled"] as? Bool ?? true
+                )
+            }
+        } else {
+            parsedAttachments = nil
+        }
 
         let interrupted: StudyInterruptedTurn?
         if let rawInterrupted = dict["interruptedTurn"] as? [String: Any],
@@ -31,12 +52,14 @@ extension PiEngine {
 
         return StudySessionSummary(
             id: id,
-            bookKey: bookKey,
-            importId: importId,
+            bookKey: legacyBookKey,
+            importId: legacyImportId,
+            attachments: parsedAttachments,
+            nextAttachmentAliasIndex: dict["nextAttachmentAliasIndex"] as? Int,
             title: title,
             createdAt: createdAt,
             lastActiveAt: (dict["lastActiveAt"] as? NSNumber)?.doubleValue,
-            spoilerGuardEnabled: dict["spoilerGuardEnabled"] as? Bool ?? true,
+            spoilerGuardEnabled: legacySpoilerGuard,
             presetId: dict["presetId"] as? String ?? StudyPromptPresetID.qaTutor.rawValue,
             modelProvider: provider,
             modelId: modelId,
@@ -63,7 +86,10 @@ extension PiEngine {
                 thinking: dict["thinking"] as? String ?? "",
                 toolName: dict["toolName"] as? String,
                 isError: dict["isError"] as? Bool ?? false,
-                errorMessage: dict["error"] as? String
+                errorMessage: dict["error"] as? String,
+                quizId: dict["quizId"] as? String,
+                quizPresented: dict["quizPresented"] as? Bool ?? false,
+                quizDuplicate: dict["quizDuplicate"] as? Bool ?? false
             )
         }
     }

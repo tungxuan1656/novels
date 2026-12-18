@@ -19,7 +19,7 @@ nonisolated enum StudyToolError: LocalizedError, Equatable {
 /// `pi_sessions.sqlite` so transcript reloads and recovery never duplicate cards or accept conflicting reuse.
 @MainActor
 final class StudyToolService {
-    private struct ArmedQuizTurn {
+    private nonisolated struct ArmedQuizTurn: Sendable {
         let capability: TurnCapability
         let sessionId: Int
         let bookKey: String
@@ -35,6 +35,8 @@ final class StudyToolService {
         loadFromDisk()
     }
 
+    nonisolated deinit {}
+
     func arm(capability: TurnCapability, sessionId: Int, bookKey: String) {
         armedTurn = ArmedQuizTurn(capability: capability, sessionId: sessionId, bookKey: bookKey)
     }
@@ -44,7 +46,9 @@ final class StudyToolService {
     }
 
     func quizzes(forSessionId sessionId: Int) -> [StudyQuizPresentation] {
-        records.values
+        // Best-effort refresh if disk is valid; preserve in-memory snapshot if readable, or empty if absent.
+        try? reloadAndValidateFromDiskIfPresent()
+        return records.values
             .filter { $0.sessionId == sessionId }
             .sorted { $0.quizId < $1.quizId }
     }
@@ -59,14 +63,6 @@ final class StudyToolService {
         guard !sessionIds.isEmpty else { return }
         try reloadAndValidateFromDiskIfPresent()
         let updated = records.filter { !sessionIds.contains($0.value.sessionId) }
-        guard updated.count != records.count else { return }
-        try persistToDisk(updated)
-        records = updated
-    }
-
-    func deleteQuizzes(forBookKey bookKey: String) throws {
-        try reloadAndValidateFromDiskIfPresent()
-        let updated = records.filter { $0.value.bookKey != bookKey }
         guard updated.count != records.count else { return }
         try persistToDisk(updated)
         records = updated
@@ -106,6 +102,14 @@ final class StudyToolService {
             return ["presented": false, "count": 0, "error": "invalid_question_payload"]
         }
 
+        // Reload & validate disk state BEFORE duplicate detection and writing so a corrupt/unreadable
+        // `presented_quizzes.json` is NEVER overwritten and wiped by a subsequent quiz presentation.
+        do {
+            try reloadAndValidateFromDiskIfPresent()
+        } catch {
+            return ["presented": false, "count": 0, "error": "store_unreadable"]
+        }
+
         let presentation = StudyQuizPresentation(
             sessionId: armed.sessionId,
             bookKey: armed.bookKey,
@@ -115,8 +119,8 @@ final class StudyToolService {
         let key = presentation.id
 
         if let existing = records[key] {
-            if existing == presentation {
-                return ["presented": true, "count": parsed.count, "duplicate": true]
+            if existing.matchesReplay(presentation) {
+                return ["presented": true, "count": parsed.count, "duplicate": true, "quizId": quizId]
             }
             return ["presented": false, "count": 0, "error": "conflicting_quiz_id"]
         }
@@ -129,7 +133,7 @@ final class StudyToolService {
             return ["presented": false, "count": 0, "error": "persistence_failed"]
         }
         records = updated
-        return ["presented": true, "count": parsed.count, "duplicate": false]
+        return ["presented": true, "count": parsed.count, "duplicate": false, "quizId": quizId]
     }
 
     private static func parseQuestions(_ rawQuestions: [[String: Any]]) -> [StudyQuizQuestion]? {
@@ -171,15 +175,17 @@ final class StudyToolService {
         records = decoded
     }
 
-    /// Reads and validates `presented_quizzes.json` if present on disk so deletion never silently
-    /// succeeds over a corrupt or unreadable quiz file.
+    /// Reads and validates `presented_quizzes.json` if present on disk so reads, writes, and deletion
+    /// never silently overwrite a corrupt file or retain stale cache when the file is absent.
     private func reloadAndValidateFromDiskIfPresent() throws {
         let data: Data
         do {
             data = try Data(contentsOf: storeURL)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            records = [:]
             return
         } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            records = [:]
             return
         }
         records = try JSONDecoder().decode([String: StudyQuizPresentation].self, from: data)

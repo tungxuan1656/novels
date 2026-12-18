@@ -44,21 +44,47 @@ onCommand("recovery.verify", () => requireRuntime().ensureWritableAndRecovered()
 
 onCommand("session.list", (params?: { bookKey?: string }) => requireRuntime().listSessions(params?.bookKey));
 
-onCommand("session.transcript", (params: { sessionId: number }) => requireRuntime().getTranscript(params.sessionId));
+onCommand("session.transcript", (params: { sessionId: number; limit?: number; beforeEntryId?: number }) =>
+	requireRuntime().getTranscript(params.sessionId, {
+		limit: params.limit,
+		beforeEntryId: params.beforeEntryId,
+	}),
+);
 
 onCommand(
 	"session.create",
 	(params: {
-		bookKey: string;
-		importId: string;
+		bookKey?: string | null;
+		importId?: string | null;
+		bookTitle?: string;
 		title: string;
-		spoilerGuardEnabled: boolean;
+		spoilerGuardEnabled?: boolean;
 		presetId: string;
 		model: { provider: string; modelId: string };
 	}) => requireRuntime().createSession(params),
 );
 
-onCommand("session.delete", (params: { sessionId: number }) => requireRuntime().deleteSession(params.sessionId));
+onCommand(
+	"session.updateAttachment",
+	(params: {
+		sessionId: number;
+		expectedAlias: string | null;
+		expectedNextAliasIndex: number;
+		attachment: { bookKey: string; importId: string; title: string; spoilerGuardEnabled: boolean } | null;
+	}) => requireRuntime().updateAttachment(params),
+);
+
+onCommand("session.delete", (params: { sessionId: number; deferClearPending?: boolean }) =>
+	requireRuntime().deleteSession(params.sessionId, { deferClearPending: params.deferClearPending }),
+);
+
+onCommand("session.confirmPurged", (params: { sessionIds: number[] }) =>
+	requireRuntime().confirmPurged(params.sessionIds),
+);
+
+onCommand("session.flushPendingPurges", (params?: { deferClearPending?: boolean }) =>
+	requireRuntime().flushPendingPurges({ deferClearPending: params?.deferClearPending }),
+);
 
 onCommand("session.deleteForBook", (params: { bookKey: string }) =>
 	requireRuntime().deleteSessionsForBook(params.bookKey),
@@ -73,8 +99,11 @@ onCommand(
 		capabilityToken: string;
 		text?: string;
 		continueInterrupted?: boolean;
-		bookKey: string;
-		importId: string;
+		bookKey?: string | null;
+		importId?: string | null;
+		attachmentAlias?: string | null;
+		bookFormat?: "epub" | "pdf" | null;
+		committedUnitIndex?: number | null;
 		spoilerGuardEnabled: boolean;
 		maxAllowedUnit: number;
 		presetId: string;

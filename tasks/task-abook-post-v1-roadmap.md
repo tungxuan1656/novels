@@ -1,6 +1,6 @@
 # Task: ABook Locked Post-v1 Roadmap (Step 0 & Phases 4–7)
 
-- **Status:** active (Step 0 done; Phase 4a next; Phases 4b–7 queued in order)
+- **Status:** active (Step 0 & Phase 4a done; Phase 4b next; Phases 5–7 queued in order)
 - **Owner:** agent (architectural sign-off with `pi` via `task_638447c606d6`, `task_ea9409a38d62`, `task_e494f84088cd`)
 - **Depends on:** PR #58–#64 (`task-abook-settings-and-display-names.md`)
 - **Canonical docs:** [overview.md](../docs/abook/product/overview.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md), [SECURITY.md](../SECURITY.md)
@@ -15,7 +15,8 @@
 
 1. **Step 0 (`done`, PR #65) — Upstream `pi v1.10.0` + Portable `pi-codemode` (`quickjs.wasm`):**
    - Tracked in [task-abook-pi-v1-10-codemode.md](task-abook-pi-v1-10-codemode.md).
-2. **Phase 4a (`todo`) — Independent Conversations (0–1 Book), Two-Tab Root & Core Fixes:**
+2. **Phase 4a (`done`, PR #66) — Independent Conversations (0–1 Book), Two-Tab Root & Core Fixes:**
+   - Tracked in [task-abook-phase-4a.md](task-abook-phase-4a.md).
    - Evolve `StudySessionMeta` to first-class independent conversations with additive `attachments: [BookAttachment]` (normalized across both read-only and writable paths); move quiz ownership to `sessionId`.
    - Book deletion keeps conversations intact with `"Sách không còn trên máy"` badge (eliminating book-delete vs chat-purge loss); book overwrite marks attachment `"Phiên bản cũ"` with explicit `"Cập nhật bản mới"` (new never-reused alias).
    - Thin `sessions.ts` (`createConversation(...init...)`, paginated transcript reads); add native 2-tab root (`Thư viện` | `Hội thoại`, `.sidebarAdaptable` on iPad/Mac) while keeping Reader inspector filtered to conversations attached to the open book.
@@ -33,4 +34,4 @@
 
 ## Next Action
 
-Open Phase 4a task & branch (`feat/abook-phase-4a-independent-conversations`) after PR #65 merges into `main`.
+Start Phase 4b (multi-book attachments up to 5, scoped tools, cross-book `codemode`, and `Drew on` source jumps) after PR #66 merges into `main`.

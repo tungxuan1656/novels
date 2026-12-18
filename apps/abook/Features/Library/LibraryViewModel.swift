@@ -50,6 +50,24 @@ enum LibraryItem: Identifiable, Equatable {
         }
         // swiftlint:enable switch_case_alignment
     }
+
+    var authorText: String? {
+        // swiftlint:disable switch_case_alignment
+        switch self {
+            case let .epub(book): return book.author
+            case let .pdf(book): return book.author
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+
+    var formatBadgeLabel: String {
+        // swiftlint:disable switch_case_alignment
+        switch self {
+            case .epub: return "EPUB"
+            case .pdf: return "PDF"
+        }
+        // swiftlint:enable switch_case_alignment
+    }
 }
 
 enum PendingOverwriteImport: Equatable {
@@ -89,6 +107,7 @@ final class LibraryViewModel {
     var epubBooks: [EPUBBook] = []
     var pdfBooks: [PDFBook] = []
     var filter: LibraryFilter = .all
+    var searchText = ""
     var isLoading = false
     var selectedEPUB: EPUBBook?
     var showEPUBInfo = false
@@ -222,20 +241,28 @@ final class LibraryViewModel {
         // swiftlint:enable switch_case_alignment
     }
 
+    var isSearchActive: Bool {
+        !LibrarySearchMatcher.normalize(searchText).isEmpty
+    }
+
     var filteredItems: [LibraryItem] {
+        let base: [LibraryItem]
         // swiftlint:disable switch_case_alignment
         switch effectiveFilter {
             case .all:
                 let merged = epubBooks.map(LibraryItem.epub) + pdfBooks.map(LibraryItem.pdf)
-                return merged.sorted {
+                base = merged.sorted {
                     $0.sortTitle.localizedCaseInsensitiveCompare($1.sortTitle) == .orderedAscending
                 }
             case .epubs:
-                return epubBooks.map(LibraryItem.epub)
+                base = epubBooks.map(LibraryItem.epub)
             case .pdfs:
-                return pdfBooks.map(LibraryItem.pdf)
+                base = pdfBooks.map(LibraryItem.pdf)
         }
         // swiftlint:enable switch_case_alignment
+        let normalizedQuery = LibrarySearchMatcher.normalize(searchText)
+        guard !normalizedQuery.isEmpty else { return base }
+        return base.filter { LibrarySearchMatcher.matches(item: $0, normalizedQuery: normalizedQuery) }
     }
 
     var externalOpenBusyMessage: String {
@@ -368,10 +395,8 @@ extension LibraryViewModel {
             guard let current = try epubRepository.book(slug: epub.id), current.importId == epub.importId else {
                 throw EPUBError.destinationChanged
             }
-            guard await purgeStudyDataBeforeBookDelete(bookKey: bookKey, logId: epub.id) else {
-                showDeleteEPUBConfirm = nil
-                return
-            }
+            // Independent conversations survive book deletion; only stop any active AI turn targeting this book.
+            await sessionCleanup.invalidateActiveTurn(forBookKey: bookKey)
             try epubRepository.deleteBook(slug: epub.id, expectedImportId: epub.importId)
             epubProgressStore.removePosition(bookId: epub.id, expectedImportId: epub.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .epub, bookId: epub.id)
@@ -409,10 +434,8 @@ extension LibraryViewModel {
             guard let current = try pdfRepository.book(slug: pdf.id), current.importId == pdf.importId else {
                 throw PDFError.destinationChanged
             }
-            guard await purgeStudyDataBeforeBookDelete(bookKey: bookKey, logId: pdf.id) else {
-                showDeletePDFConfirm = nil
-                return
-            }
+            // Independent conversations survive book deletion; only stop any active AI turn targeting this book.
+            await sessionCleanup.invalidateActiveTurn(forBookKey: bookKey)
             try pdfRepository.deleteBook(slug: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.removePDFPosition(bookId: pdf.id, expectedImportId: pdf.importId)
             epubProgressStore.clearActiveSessionIfMatching(format: .pdf, bookId: pdf.id)
@@ -429,23 +452,6 @@ extension LibraryViewModel {
                 message: String(localized: "library.delete.failed", defaultValue: "Không thể xóa sách")
             )
             await load()
-        }
-    }
-
-    private func purgeStudyDataBeforeBookDelete(bookKey: String, logId: String) async -> Bool {
-        do {
-            try await sessionCleanup.deleteAllStudyData(forBookKey: bookKey)
-            return true
-        } catch {
-            logger.error(
-                "Study cleanup failed for \(logId, privacy: .private): \(Self.safeErrorCode(error), privacy: .public)"
-            )
-            let msg = String(
-                localized: "library.delete.studyCleanupFailed",
-                defaultValue: "Không thể xóa lịch sử học tập AI của sách này. Sách chưa bị xóa, vui lòng thử lại."
-            )
-            toast.show(msg, type: .error)
-            return false
         }
     }
 

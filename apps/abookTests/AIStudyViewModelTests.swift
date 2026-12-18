@@ -4,129 +4,6 @@ import Foundation
 import XCTest
 
 @MainActor
-private final class MockStudyEngineController: StudyEngineControlling {
-    struct RecordedSend {
-        let sessionId: Int
-        let text: String?
-        let continueInterrupted: Bool
-        let providerId: String
-        let thinkingLevel: AIThinkingLevel
-    }
-
-    var isTurnActive = false
-    var eventHandlers: [UUID: (PiEngineStreamEvent) -> Void] = [:]
-    var terminationHandlers: [UUID: (PiOpenSnapshot?) -> Void] = [:]
-    var sessions: [StudySessionSummary] = []
-    var transcriptsBySessionId: [Int: PiTranscriptSnapshot] = [:]
-    var nextSessionId = 1
-    var recordedSends: [RecordedSend] = []
-    var stoppedOwners: [(ownerId: UUID, sessionId: Int?)] = []
-    var syncedProviderCounts: [Int] = []
-    var nextSendResult = PiTurnResult(status: "done", text: "Câu trả lời mẫu", error: nil, reason: nil)
-    var onSendHook: ((UUID, Int) -> Void)?
-
-    func registerEventHandler(ownerId: UUID, handler: @escaping (PiEngineStreamEvent) -> Void) {
-        eventHandlers[ownerId] = handler
-    }
-
-    func unregisterEventHandler(ownerId: UUID) {
-        eventHandlers.removeValue(forKey: ownerId)
-    }
-
-    func registerTerminationHandler(ownerId: UUID, handler: @escaping (PiOpenSnapshot?) -> Void) {
-        terminationHandlers[ownerId] = handler
-    }
-
-    func unregisterTerminationHandler(ownerId: UUID) {
-        terminationHandlers.removeValue(forKey: ownerId)
-    }
-
-    func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
-        let interrupted = sessions.filter { $0.interruptedTurn != nil }.map(\.id)
-        return PiOpenSnapshot(sessions: sessions, interruptedIds: interrupted)
-    }
-
-    func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {
-        syncedProviderCounts.append(providers.count)
-    }
-
-    func listSessions(bookKey: String) async throws -> [StudySessionSummary] {
-        sessions.filter { $0.bookKey == bookKey }
-    }
-
-    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
-        if let snap = transcriptsBySessionId[sessionId] {
-            return snap
-        }
-        let session = sessions.first { $0.id == sessionId }
-        return PiTranscriptSnapshot(
-            session: session,
-            items: [],
-            quizzes: [],
-            interrupted: session?.interruptedTurn != nil
-        )
-    }
-
-    func createSession(
-        context: TurnBookContext,
-        title: String,
-        presetId: StudyPromptPresetID,
-        model: ActiveModelSelection
-    ) async throws -> StudySessionSummary {
-        let created = StudySessionSummary(
-            id: nextSessionId,
-            bookKey: context.bookKey,
-            importId: context.importId,
-            title: title,
-            createdAt: Date().timeIntervalSince1970,
-            lastActiveAt: Date().timeIntervalSince1970,
-            spoilerGuardEnabled: context.spoilerGuardEnabled,
-            presetId: presetId.rawValue,
-            modelProvider: model.providerId,
-            modelId: model.modelId,
-            interruptedTurn: nil
-        )
-        nextSessionId += 1
-        sessions.insert(created, at: 0)
-        return created
-    }
-
-    func deleteSession(sessionId: Int) async throws {
-        sessions.removeAll { $0.id == sessionId }
-        transcriptsBySessionId.removeValue(forKey: sessionId)
-    }
-
-    // swiftlint:disable:next function_parameter_count
-    func sendTurn(
-        ownerId: UUID,
-        sessionId: Int,
-        context: TurnBookContext,
-        text: String?,
-        continueInterrupted: Bool,
-        presetId: StudyPromptPresetID,
-        presetPrompt: String,
-        model: ActiveModelSelection,
-        provider: AIProviderConfig,
-        providers: [AIProviderConfig],
-        thinkingLevel: AIThinkingLevel
-    ) async throws -> PiTurnResult {
-        recordedSends.append(RecordedSend(
-            sessionId: sessionId,
-            text: text,
-            continueInterrupted: continueInterrupted,
-            providerId: provider.id,
-            thinkingLevel: thinkingLevel
-        ))
-        onSendHook?(ownerId, sessionId)
-        return nextSendResult
-    }
-
-    func stopTurn(ownerId: UUID, sessionId: Int?) async {
-        stoppedOwners.append((ownerId, sessionId))
-    }
-}
-
-@MainActor
 final class AIStudyViewModelTests: XCTestCase {
     private var tempDir: URL!
     private var pdfsRoot: URL!
@@ -380,7 +257,7 @@ final class AIStudyViewModelTests: XCTestCase {
             ]
         )
         controller.eventHandlers[vm.ownerId]?(.quizPresented(generation: 1, sessionId: 11, turnId: "t", quiz: quiz))
-        XCTAssertEqual(vm.quizzes.count, 1)
+        XCTAssertEqual(vm.pendingLiveQuizzes.count, 1)
         vm.selectQuizOption(quizId: quiz.id, questionId: "item-1", optionIndex: 0)
         XCTAssertEqual(vm.selectedOption(quizId: quiz.id, questionId: "item-1"), 0)
         vm.resetQuiz(quiz)

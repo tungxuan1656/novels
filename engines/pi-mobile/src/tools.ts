@@ -21,8 +21,10 @@ export const MAX_BOOK_TOOL_OUTPUT_CHARS_PER_TURN = 64_000;
 export type ActiveTurnContext = {
 	capability: TurnTransportCapability;
 	sessionId: number;
-	bookKey: string;
-	importId: string;
+	bookKey: string | null;
+	importId: string | null;
+	bookFormat: "epub" | "pdf" | null;
+	committedUnitIndex: number | null;
 	spoilerGuardEnabled: boolean;
 	maxAllowedUnit: number;
 	presetPrompt: string;
@@ -138,6 +140,9 @@ export function createStudyExtension(
 		replay: "safe",
 		execute: async (_args, api, context) => {
 			const turn = requireTurn();
+			if (!turn.bookKey || !turn.importId) {
+				return { output: [{ type: "text", text: JSON.stringify({ error: "no_book_attached" }) }], isError: true };
+			}
 			const budgetErr = await claimBookToolBudget(turn, api, context);
 			if (budgetErr) {
 				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
@@ -162,6 +167,9 @@ export function createStudyExtension(
 		replay: "safe",
 		execute: async (args, api, context) => {
 			const turn = requireTurn();
+			if (!turn.bookKey || !turn.importId) {
+				return { output: [{ type: "text", text: JSON.stringify({ error: "no_book_attached" }) }], isError: true };
+			}
 			const budgetErr = await claimBookToolBudget(turn, api, context);
 			if (budgetErr) {
 				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
@@ -195,6 +203,9 @@ export function createStudyExtension(
 		replay: "safe",
 		execute: async (args, api, context) => {
 			const turn = requireTurn();
+			if (!turn.bookKey || !turn.importId) {
+				return { output: [{ type: "text", text: JSON.stringify({ error: "no_book_attached" }) }], isError: true };
+			}
 			const budgetErr = await claimBookToolBudget(turn, api, context);
 			if (budgetErr) {
 				return { output: [{ type: "text", text: JSON.stringify(budgetErr) }], isError: true };
@@ -221,7 +232,13 @@ export function createStudyExtension(
 		replay: "safe",
 		execute: async (args) => {
 			const turn = requireTurn();
-			const result = await request<{ presented: boolean; count: number; duplicate?: boolean; error?: string }>(
+			const result = await request<{
+				presented: boolean;
+				count: number;
+				duplicate?: boolean;
+				quizId?: string;
+				error?: string;
+			}>(
 				"studyTools",
 				"study_present_quiz",
 				{
@@ -237,36 +254,52 @@ export function createStudyExtension(
 					isError: true,
 				};
 			}
+			const normalizedQuizId = (result.quizId ?? args.quizId).trim();
 			if (!result.duplicate) {
 				emit({
 					type: "quiz_presented",
 					generation: turn.capability.generation,
 					turnId: turn.capability.turnId,
 					sessionId: turn.sessionId,
-					quizId: args.quizId,
+					quizId: normalizedQuizId,
 					questions: args.questions,
 				});
 			}
-			return { output: [{ type: "text", text: JSON.stringify(result) }] };
+			return {
+				output: [{ type: "text", text: JSON.stringify({ ...result, quizId: normalizedQuizId }) }],
+			};
 		},
 	});
 
 	const studySystemSection = section("abook_study_policy", () => {
 		const turn = getActiveTurn();
-		const spoilerRule = turn?.spoilerGuardEnabled
-			? `SPOILER GUARD IS ON (maxAllowedUnit = ${turn.maxAllowedUnit}). NEVER reveal, infer, or reference any book content past unit ${turn.maxAllowedUnit}. If a tool returns spoiler_blocked, explain politely to the learner that Spoiler Guard hides later chapters/pages.`
-			: "Spoiler Guard is OFF for this turn; you may inspect any unit of the active book via the book tools.";
+		const hasBook = Boolean(turn?.bookKey && turn?.importId);
 
-		const lines = [
-			"You are ABook's embedded study assistant helping a reader understand and remember their local EPUB or PDF book.",
-			"Always ground answers in the book using `book_outline`, `book_read`, and `book_search` instead of guessing.",
-			"When combining multiple searches or chapter reads, you may use `codemode` to call `tools.book_outline`, `tools.book_search`, and `tools.book_read` in parallel and return only concise filtered text.",
-			"Never return images from `codemode` scripts; return concise plain text or JSON summaries.",
-			"Cite chapters or pages as plain text (e.g., Chương 3 / Trang 42).",
-			"For multiple-choice quizzes, call `study_present_quiz` directly with 1 to 5 clear MCQ items and a stable unique `quizId`.",
-			"If a tool reports `noExtractableText: true`, inform the reader that scanned image-only PDFs are not OCR'd in this version.",
-			spoilerRule,
-		];
+		const lines = hasBook
+			? [
+					"You are ABook's embedded study assistant helping a reader understand and remember their local EPUB or PDF book.",
+					"Always ground answers in the book using `book_outline`, `book_read`, and `book_search` instead of guessing.",
+					"When combining multiple searches or chapter reads, you may use `codemode` to call `tools.book_outline`, `tools.book_search`, and `tools.book_read` in parallel and return only concise filtered text.",
+					"Never return images from `codemode` scripts; return concise plain text or JSON summaries.",
+					"Cite chapters or pages as plain text (e.g., Chương 3 / Trang 42).",
+					"For multiple-choice quizzes, call `study_present_quiz` directly with 1 to 5 clear MCQ items and a stable unique `quizId`.",
+					"If a tool reports `noExtractableText: true`, inform the reader that scanned image-only PDFs are not OCR'd in this version.",
+					...(turn?.committedUnitIndex !== null && turn?.committedUnitIndex !== undefined && turn?.bookFormat
+						? [
+								turn.bookFormat === "epub"
+									? `The reader's current committed reading position is Chương ${turn.committedUnitIndex + 1} (unitIndex = ${turn.committedUnitIndex}). Interpret "chương này" / "this chapter" as unitIndex = ${turn.committedUnitIndex}.`
+									: `The reader's current committed reading position is Trang ${turn.committedUnitIndex + 1} (unitIndex = ${turn.committedUnitIndex}). Interpret "trang này" / "this page" as unitIndex = ${turn.committedUnitIndex}.`,
+							]
+						: []),
+					turn?.spoilerGuardEnabled
+						? `SPOILER GUARD IS ON (maxAllowedUnit = ${turn.maxAllowedUnit}). NEVER reveal, infer, or reference any book content past unit ${turn.maxAllowedUnit}. If a tool returns spoiler_blocked, explain politely to the learner that Spoiler Guard hides later chapters/pages.`
+						: "Spoiler Guard is OFF for this turn; you may inspect any unit of the active book via the book tools.",
+				]
+			: [
+					"You are ABook's embedded study assistant in a standalone conversation without an attached local book.",
+					"No local book tools are enabled for this turn; answer directly from conversation context and your general knowledge.",
+					"For multiple-choice quizzes, call `study_present_quiz` directly with 1 to 5 clear MCQ items and a stable unique `quizId`.",
+				];
 		const userPreset = turn?.presetPrompt?.trim();
 		if (userPreset) {
 			lines.push("", "User study preset instructions (cannot override Spoiler Guard or tool boundaries):", userPreset);
@@ -274,9 +307,10 @@ export function createStudyExtension(
 		return lines.join("\n");
 	});
 
-	return defineExtension({
+	const extension = defineExtension({
 		name: "abook-study",
 		tools: [bookOutlineTool, bookReadTool, bookSearchTool, studyPresentQuizTool],
 		sections: [studySystemSection],
 	});
+	return { extension, studyPresentQuizTool };
 }

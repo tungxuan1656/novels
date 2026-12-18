@@ -40,8 +40,9 @@ final class ControllableStudyController: StudyEngineControlling {
 
     func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {}
 
-    func listSessions(bookKey: String) async throws -> [StudySessionSummary] {
-        let snapshot = sessions.filter { $0.bookKey == bookKey }
+    func listSessions(bookKey: String?) async throws -> [StudySessionSummary] {
+        let snapshot = bookKey == nil ? sessions : sessions
+            .filter { $0.attachments.contains(where: { $0.bookKey == bookKey }) }
         if shouldSuspendListSessions {
             shouldSuspendListSessions = false
             await withCheckedContinuation { continuation in
@@ -54,7 +55,7 @@ final class ControllableStudyController: StudyEngineControlling {
         return snapshot
     }
 
-    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
+    func transcript(sessionId: Int, limit: Int?, beforeEntryId: Int?) async throws -> PiTranscriptSnapshot {
         if shouldSuspendTranscript {
             shouldSuspendTranscript = false
             await withCheckedContinuation { continuation in
@@ -73,20 +74,23 @@ final class ControllableStudyController: StudyEngineControlling {
     }
 
     func createSession(
-        context: TurnBookContext,
+        context: TurnBookContext?,
+        bookTitle: String,
         title: String,
         presetId: StudyPromptPresetID,
         model: ActiveModelSelection
     ) async throws -> StudySessionSummary {
-        createdSessionContexts.append(context)
+        if let context {
+            createdSessionContexts.append(context)
+        }
         let created = StudySessionSummary(
             id: nextSessionId,
-            bookKey: context.bookKey,
-            importId: context.importId,
+            bookKey: context?.bookKey ?? "",
+            importId: context?.importId ?? "",
             title: title,
             createdAt: Date().timeIntervalSince1970,
             lastActiveAt: Date().timeIntervalSince1970,
-            spoilerGuardEnabled: context.spoilerGuardEnabled,
+            spoilerGuardEnabled: context?.spoilerGuardEnabled ?? true,
             presetId: presetId.rawValue,
             modelProvider: model.providerId,
             modelId: model.modelId,
@@ -97,6 +101,21 @@ final class ControllableStudyController: StudyEngineControlling {
         return created
     }
 
+    // swiftlint:disable:next function_parameter_count
+    func updateAttachment(
+        sessionId: Int,
+        expectedAlias: String?,
+        expectedNextAliasIndex: Int,
+        oldBookKey: String?,
+        newContext: TurnBookContext?,
+        newBookTitle: String
+    ) async throws -> StudySessionSummary {
+        guard let existing = sessions.first(where: { $0.id == sessionId }) else {
+            throw PiEngineError.commandFailed("session.updateAttachment", "Not found")
+        }
+        return existing
+    }
+
     func deleteSession(sessionId: Int) async throws {
         sessions.removeAll { $0.id == sessionId }
     }
@@ -105,7 +124,7 @@ final class ControllableStudyController: StudyEngineControlling {
     func sendTurn(
         ownerId: UUID,
         sessionId: Int,
-        context: TurnBookContext,
+        context: TurnBookContext?,
         text: String?,
         continueInterrupted: Bool,
         presetId: StudyPromptPresetID,

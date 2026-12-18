@@ -253,6 +253,34 @@ nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, I
     }
 }
 
+nonisolated struct BookAttachment: Codable, Equatable, Hashable, Sendable, Identifiable {
+    let alias: String
+    let bookKey: String
+    let importId: String
+    let title: String
+    let spoilerGuardEnabled: Bool
+
+    var id: String {
+        alias
+    }
+
+    var format: BookFormat? {
+        if bookKey.hasPrefix("epub:") {
+            return .epub
+        }
+        if bookKey.hasPrefix("pdf:") {
+            return .pdf
+        }
+        return nil
+    }
+
+    var slug: String? {
+        guard let colon = bookKey.firstIndex(of: ":") else { return nil }
+        let raw = String(bookKey[bookKey.index(after: colon)...])
+        return raw.isEmpty ? nil : raw
+    }
+}
+
 nonisolated struct TurnBookContext: Equatable, Sendable {
     let format: BookFormat
     let slug: String
@@ -261,6 +289,23 @@ nonisolated struct TurnBookContext: Equatable, Sendable {
     /// Committed reading unit index (`spineIndex` for EPUB, `pageIndex` for PDF).
     /// Un-committed search peeks MUST NOT advance this value.
     let maxAllowedUnit: Int
+    let attachmentAlias: String?
+
+    init(
+        format: BookFormat,
+        slug: String,
+        importId: String,
+        spoilerGuardEnabled: Bool,
+        maxAllowedUnit: Int,
+        attachmentAlias: String? = nil
+    ) {
+        self.format = format
+        self.slug = slug
+        self.importId = importId
+        self.spoilerGuardEnabled = spoilerGuardEnabled
+        self.maxAllowedUnit = maxAllowedUnit
+        self.attachmentAlias = attachmentAlias
+    }
 
     var bookKey: String {
         "\(format.rawValue):\(slug)"
@@ -293,6 +338,8 @@ nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendab
     let id: Int
     let bookKey: String
     let importId: String
+    let attachments: [BookAttachment]
+    let nextAttachmentAliasIndex: Int
     let title: String
     let createdAt: Double
     let lastActiveAt: Double?
@@ -301,6 +348,57 @@ nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendab
     let modelProvider: String
     let modelId: String
     let interruptedTurn: StudyInterruptedTurn?
+
+    init(
+        id: Int,
+        bookKey: String,
+        importId: String,
+        attachments: [BookAttachment]? = nil,
+        nextAttachmentAliasIndex: Int? = nil,
+        title: String,
+        createdAt: Double,
+        lastActiveAt: Double?,
+        spoilerGuardEnabled: Bool,
+        presetId: String,
+        modelProvider: String,
+        modelId: String,
+        interruptedTurn: StudyInterruptedTurn?
+    ) {
+        let resolvedAttachments: [BookAttachment] = if let attachments {
+            attachments
+        } else if !bookKey.isEmpty {
+            [
+                BookAttachment(
+                    alias: "b1",
+                    bookKey: bookKey,
+                    importId: importId,
+                    title: "",
+                    spoilerGuardEnabled: spoilerGuardEnabled
+                ),
+            ]
+        } else {
+            []
+        }
+        let resolvedNextIndex = nextAttachmentAliasIndex ??
+            (resolvedAttachments.isEmpty ? 1 : resolvedAttachments.count + 1)
+        self.id = id
+        self.attachments = resolvedAttachments
+        self.nextAttachmentAliasIndex = max(1, resolvedNextIndex)
+        self.bookKey = resolvedAttachments.first?.bookKey ?? ""
+        self.importId = resolvedAttachments.first?.importId ?? ""
+        self.title = title
+        self.createdAt = createdAt
+        self.lastActiveAt = lastActiveAt
+        self.spoilerGuardEnabled = resolvedAttachments.first?.spoilerGuardEnabled ?? spoilerGuardEnabled
+        self.presetId = presetId
+        self.modelProvider = modelProvider
+        self.modelId = modelId
+        self.interruptedTurn = interruptedTurn
+    }
+
+    var primaryAttachment: BookAttachment? {
+        attachments.first
+    }
 }
 
 nonisolated struct StudyQuizQuestion: Codable, Equatable, Identifiable, Sendable {
@@ -328,6 +426,10 @@ nonisolated struct StudyQuizPresentation: Codable, Equatable, Identifiable, Send
     var id: String {
         "\(sessionId)::\(quizId)"
     }
+
+    func matchesReplay(_ other: StudyQuizPresentation) -> Bool {
+        sessionId == other.sessionId && quizId == other.quizId && questions == other.questions
+    }
 }
 
 nonisolated enum StudyTranscriptItemKind: String, Codable, Sendable {
@@ -345,6 +447,33 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
     let toolName: String?
     let isError: Bool
     let errorMessage: String?
+    let quizId: String?
+    let quizPresented: Bool
+    let quizDuplicate: Bool
+
+    init(
+        id: Int,
+        kind: StudyTranscriptItemKind,
+        text: String,
+        thinking: String,
+        toolName: String?,
+        isError: Bool,
+        errorMessage: String?,
+        quizId: String? = nil,
+        quizPresented: Bool = false,
+        quizDuplicate: Bool = false
+    ) {
+        self.id = id
+        self.kind = kind
+        self.text = text
+        self.thinking = thinking
+        self.toolName = toolName
+        self.isError = isError
+        self.errorMessage = errorMessage
+        self.quizId = quizId
+        self.quizPresented = quizPresented
+        self.quizDuplicate = quizDuplicate
+    }
 }
 
 nonisolated enum PiEngineStreamEvent: Equatable, Sendable {

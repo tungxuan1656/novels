@@ -75,7 +75,8 @@ final class PiEngineCodemodeE2ETests: XCTestCase {
             slug: staged.book.id,
             importId: staged.book.importId.uuidString,
             spoilerGuardEnabled: true,
-            maxAllowedUnit: 0
+            maxAllowedUnit: 0,
+            attachmentAlias: "b1"
         )
         let created = PiEngine(
             bundleDirectory: bundleDir,

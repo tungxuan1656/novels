@@ -11,6 +11,7 @@ final class SettingsStore {
     }
 
     private let userDefaults: UserDefaults
+    let notificationCenter: NotificationCenter
 
     var readingTheme: ReadingTheme
     var epubTextAlignment: EPUBTextAlignment
@@ -25,8 +26,12 @@ final class SettingsStore {
 
     static let shared = SettingsStore()
 
-    init(userDefaults: UserDefaults = .standard) {
+    init(
+        userDefaults: UserDefaults = .standard,
+        notificationCenter: NotificationCenter = .default
+    ) {
         self.userDefaults = userDefaults
+        self.notificationCenter = notificationCenter
         readingTheme = Defaults.readingTheme
         epubTextAlignment = Defaults.epubTextAlignment
         typography = .default
@@ -261,7 +266,7 @@ final class SettingsStore {
         return didStrip
     }
 
-    private func saveAISettings() {
+    func saveAISettings() {
         if let aiActiveModel, let data = try? JSONEncoder().encode(aiActiveModel) {
             userDefaults.set(data, forKey: DefaultsKeys.aiActiveModel)
         } else {
@@ -285,6 +290,10 @@ final class SettingsStore {
                 userDefaults.removeObject(forKey: preset.defaultsKey)
             }
         }
+    }
+
+    func notifySettingsDidChange() {
+        notificationCenter.post(name: .abookSettingsDidChange, object: self)
     }
 
     private func doubleValue(forKey key: String) -> Double? {
