@@ -8,7 +8,8 @@
 LibraryBook (key: <format>:<slug>, revision: importId)
   ├── 1──* OutlineItem (TOC / PDF outline, nested up to depth 16)
   ├── 1──1 ReadingPosition (committed device-local anchor bound to importId)
-  └── 1──* StudySession (durable pi-durable conversation bound to bookKey + importId)
+  ├── 1──* BookAnnotation (single-color highlight + optional plain note bound to importId)
+  └── *──* StudySession (durable pi-durable conversation with 0–5 book attachments)
              └── 1──* QuizCard (interactive MCQ emitted during chat)
 
 PromptPreset (3 editable UserDefaults presets) ──* StudySession (applied per turn)
@@ -22,6 +23,7 @@ ProviderConfig (BYOK / self-hosted endpoint)  ──* StudySession (selectable m
 | **LibraryBook** | Locally imported EPUB or PDF book | `id` (slug), `format` (`epub` \| `pdf`), `bookKey` (`<format>:<slug>`), `title`, `author`, `unitCount` (linear spine items or pages), `importId` (UUID), `importedAt`, `coverPath?` | Local repository (`FileManager`) |
 | **OutlineItem** | Navigation entry in TOC or PDF outline | `id`, `title`, `unitIndex`, `anchor?`, `children[]` | Parsed book metadata / `PDFDocument` |
 | **ReadingPosition** | Committed last reading spot for current import | `bookKey`, `importId`, `unitIndex`, `scrollFraction` (or PDF vertical offset), `updatedAt` | `UserDefaults` |
+| **BookAnnotation** | Single-color highlight + optional plain note bound to one book revision | `id`, `unitIndex`, `utf16Start`, `utf16Length`, `witness`, `quote`, `note?`, `createdAt`, `updatedAt` | Per-book `annotations.json` (`AnnotationStore`) |
 | **StudySession** | Durable AI conversation bound to one book revision | `sessionId`, `bookKey`, `importId`, `title`, `spoilerGuardEnabled`, `modelId`, `updatedAt` | `pi-durable` SQLite (`pi_sessions.sqlite`) |
 | **QuizCard** | Interactive MCQ check inside a session | `id`, `question`, `options[]`, `correctIndex`, `explanation`, `citation?`, `selectedIndex?` | Session transcript / SwiftUI state |
 | **PromptPreset** | One of 3 fixed editable study prompts | `presetId` (`qa_tutor` \| `chapter_analysis` \| `mcq_quiz`), `promptText`, `defaultText` | `ABookSettingsStore` (`UserDefaults`) |
@@ -38,8 +40,8 @@ idle ──► staging & validating ──► [bookKey exists?]
 ```
 
 - External user files are copied read-only into app storage and never modified or deleted.
-- Overwriting replaces the book with a new `importId` and resets its `ReadingPosition`.
-- Prior `StudySession` records bound to the previous `importId` remain viewable read-only; they MUST NOT resume sending new turns against the replacement book.
+- Overwriting replaces the book with a new `importId`, resets its `ReadingPosition`, and permanently removes prior-revision `annotations.json`.
+- Prior `StudySession` attachments bound to the previous `importId` become read-only until upgraded or detached.
 
 ### Spoiler Guard (per StudySession)
 
@@ -47,7 +49,7 @@ idle ──► staging & validating ──► [bookKey exists?]
 protected (default: maxAllowedUnit = committed ReadingPosition.unitIndex) ◄──► unlocked (full book)
 ```
 
-- Enforced in Swift across **every** book-derived model input: `book_outline`, `book_read`, `book_search`, and user passage selection (`"Hỏi AI"`).
+- Enforced in Swift across **every** book-derived model input: `book_outline`, `book_read`, `book_search`, and user passage selection (`"Hỏi AI"`, including saved highlights and their attached notes).
 - Temporary search peek jumps that have not committed `ReadingPosition` MUST NOT advance `maxAllowedUnit`.
 - Each turn captures `(bookKey, importId, maxAllowedUnit)` at send time; turning Spoiler Guard back ON later cannot retract prior answers or conversation context already sent.
 

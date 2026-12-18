@@ -1,6 +1,6 @@
 # Task: ABook Locked Post-v1 Roadmap (Step 0 & Phases 4–7)
 
-- **Status:** active (Step 0, Phase 4a & Phase 4b done; Phases 5–7 queued in order)
+- **Status:** active (Step 0, Phase 4a & Phase 4b done; Phase 5 active; Phases 6–7 queued in order)
 - **Owner:** agent (architectural sign-off with `pi` via `task_638447c606d6`, `task_ea9409a38d62`, `task_e494f84088cd`)
 - **Depends on:** PR #58–#64 (`task-abook-settings-and-display-names.md`)
 - **Canonical docs:** [overview.md](../docs/abook/product/overview.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md), [SECURITY.md](../SECURITY.md)
@@ -21,13 +21,14 @@
    - Book deletion keeps conversations intact with `"Sách không còn trên máy"` badge (eliminating book-delete vs chat-purge loss); book overwrite marks attachment `"Phiên bản cũ"` with explicit `"Cập nhật bản mới"` (new never-reused alias).
    - Thin `sessions.ts` (`createConversation(...init...)`, paginated transcript reads); add native 2-tab root (`Thư viện` | `Hội thoại`, `.sidebarAdaptable` on iPad/Mac) while keeping Reader inspector filtered to conversations attached to the open book.
    - Core fixes: refuse destructive writes over unreadable quiz sidecar, guard stale multiwindow Settings overwrites, tighten `Test Connection` (block redirects + validate JSON completion), inline `QuizCardView` anchored by `(sessionId, quizId)` with legacy fallback, settled native block Markdown renderer (headings, lists, code fences), stop forced auto-scroll when user scrolled up, inject revision-pinned committed reading location into prompt, add `.searchable` in Library.
-3. **Phase 4b (`done`) — Multi-Book Attachments (Cap 5), Scoped Tools + Cross-Book `codemode` & `Drew on` Source Jumps:**
+3. **Phase 4b (`done`, PR #69) — Multi-Book Attachments (Cap 5), Scoped Tools + Cross-Book `codemode` & `Drew on` Source Jumps:**
    - Tracked in [task-abook-phase-4b.md](task-abook-phase-4b.md).
    - Attach/detach up to 5 active books per conversation with per-book committed Spoiler Guard & revision pinning; explicitly disclose that detaching stops future tool access without redacting prior history.
    - Scope `book_outline`, `book_read`, `book_search` by explicit `bookId` with practical output caps + shared per-turn evidence cap + cross-book `codemode` queries (keeping upstream `pi-durable` 128K+ model defaults; no small-model `contextWindow` Settings UI per owner decision).
    - Native **"Đã dựa trên" (`Drew on`)** tappable chips derived strictly from verified tool outputs (direct + nested `codemode`) & vetted user passages, jumping via non-persisting peek without moving committed reading progress or `activeSession`.
-4. **Phase 5 (`todo`) — Offline Highlights & Notes:**
-   - Single-color highlight + optional plain note per book revision (`annotations.json`, atomic writes, EPUB UTF-16 DOM-verified locator, PDF single-page range with clear cue for cross-page selection, Markdown export, attach saved highlight/note into Ask AI).
+4. **Phase 5 (`active`) — Offline Highlights & Notes:**
+   - Tracked in [task-abook-phase-5.md](task-abook-phase-5.md).
+   - Single-color highlight + optional plain note per book revision (`annotations.json` under the book folder, serialized under repository root lock with atomic writes, EPUB UTF-16 DOM-verified locator, PDF single-page contiguous range with clear cue for cross-page selection, peek jump, Markdown export, Spoiler-safe Ask AI).
 5. **Phase 6 (`todo`) — `LearnHarness` Guided Study Loop (`Measure → Plan → Teach → Practice`):**
    - Add a durable per-book/topic guided learning mode (`Concept` / `Lesson` / `Attempt` stored cleanly in Swift JSON, independent of chat SQLite): prediction + `"Vì sao bạn nghĩ vậy?"` reasoning check before revealing explanations, 2–4 source-linked steps, single-step teach/check/repair, and offline practice review (`"Ôn lại"` / `"Đã nắm"`).
 6. **Phase 7 (`todo`) — Lightweight Reading Aids (Small Independent PRs):**
@@ -35,4 +36,4 @@
 
 ## Next Action
 
-Start Phase 5 (Offline Highlights & Notes) when approved by the user.
+Complete Phase 5 (Offline Highlights & Notes), then start Phase 6 (`LearnHarness` Guided Study Loop) when approved by the user.
