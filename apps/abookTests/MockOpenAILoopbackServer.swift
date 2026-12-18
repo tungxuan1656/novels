@@ -19,7 +19,6 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
 
     enum ScriptedBehavior: Sendable {
         case streamChunks([String], delayMs: UInt64)
-        case gatedStream(firstChunk: String, secondChunk: String)
         case toolCallsThenAnswer(calls: [ToolCallSpec], finalText: String)
         case hangAfterFirstChunk(String)
         case redirect(location: String)
@@ -44,12 +43,9 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
     private var activeConnections: [NWConnection] = []
     private var behaviors: [ScriptedBehavior] = []
     private var recordedRequests: [RecordedRequest] = []
-    private var clientCancelledCount = 0
     private var startContinuation: CheckedContinuation<Void, Error>?
     private var firstChunkDeliveredCount = 0
     private var firstChunkWaiters: [ChunkWaiter] = []
-    private var gatedChunkReleased = false
-    private var pendingGatedSend: (() -> Void)?
 
     private(set) var port: UInt16 = 0
 
@@ -69,12 +65,6 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
         return recordedRequests
     }
 
-    func cancelledConnectionCount() -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return clientCancelledCount
-    }
-
     /// Latched waiter with per-waiter deadline: returns immediately if a first chunk was already delivered.
     func waitForFirstChunkDelivered(timeoutSeconds: Double = 5.0) async -> Bool {
         if consumeFirstChunkDeliveryIfLatched() {
@@ -90,15 +80,6 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
                 self?.timeoutFirstChunkWaiter(id: waiterId)
             }
         }
-    }
-
-    func releaseGatedChunk() {
-        lock.lock()
-        gatedChunkReleased = true
-        let action = pendingGatedSend
-        pendingGatedSend = nil
-        lock.unlock()
-        action?()
     }
 
     func start() async throws {
@@ -144,7 +125,6 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
         activeConnections.removeAll()
         let waiters = firstChunkWaiters
         firstChunkWaiters.removeAll()
-        pendingGatedSend = nil
         lock.unlock()
 
         pendingStart?.resume(throwing: CancellationError())
@@ -270,8 +250,6 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
                 sendSplitBody(header: Self.sseHeader, body: body, splitInside: auth, on: connection)
             case let .streamChunks(chunks, delayMs):
                 streamSSE(chunks: chunks, delayMs: delayMs, on: connection)
-            case let .gatedStream(firstChunk, secondChunk):
-                streamGatedSSE(firstChunk: firstChunk, secondChunk: secondChunk, on: connection)
             case let .toolCallsThenAnswer(calls, finalText):
                 if req.body.contains("\"role\":\"tool\"") || req.body.contains("\"role\": \"tool\"") {
                     streamSSE(chunks: [finalText], delayMs: 0, on: connection)
@@ -301,39 +279,6 @@ extension MockOpenAILoopbackServer {
             guard let self else { return }
             self.sendNextChunk(chunks: chunks, index: 0, delayMs: delayMs, on: connection)
         })
-    }
-
-    private func streamGatedSSE(firstChunk: String, secondChunk: String, on connection: NWConnection) {
-        let first = Self.sseDataLine(delta: ["role": "assistant", "content": firstChunk], finishReason: nil)
-        connection.send(
-            content: Data((Self.sseHeader + first).utf8),
-            completion: .contentProcessed { [weak self] error in
-                guard let self, error == nil else {
-                    connection.cancel()
-                    return
-                }
-                self.notifyFirstChunkDelivered()
-                let finishSend: () -> Void = { [weak self] in
-                    guard let self else { return }
-                    let second = Self.sseDataLine(
-                        delta: ["role": "assistant", "content": secondChunk],
-                        finishReason: nil
-                    )
-                        + Self.sseDataLine(delta: [:], finishReason: "stop")
-                        + "data: [DONE]\n\n"
-                    self.sendAndClose(Data(second.utf8), on: connection)
-                }
-                self.lock.lock()
-                if self.gatedChunkReleased {
-                    self.gatedChunkReleased = false
-                    self.lock.unlock()
-                    finishSend()
-                } else {
-                    self.pendingGatedSend = finishSend
-                    self.lock.unlock()
-                }
-            }
-        )
     }
 
     private func sendNextChunk(chunks: [String], index: Int, delayMs: UInt64, on connection: NWConnection) {
@@ -382,11 +327,8 @@ extension MockOpenAILoopbackServer {
         let chunk = Self.sseDataLine(delta: ["role": "assistant", "content": firstChunk], finishReason: nil)
         connection.send(content: Data((Self.sseHeader + chunk).utf8), completion: .contentProcessed { [weak self] _ in
             self?.notifyFirstChunkDelivered()
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self] _, _, isComplete, error in
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { _, _, isComplete, error in
                 if isComplete || error != nil {
-                    self?.lock.lock()
-                    self?.clientCancelledCount += 1
-                    self?.lock.unlock()
                     connection.cancel()
                 }
             }

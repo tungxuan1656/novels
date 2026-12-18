@@ -1,160 +1,19 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
-import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
+import {
+	installNativeBridgeMock,
+	openSqliteWithMode,
+	providerConfig,
+	sseText,
+	sseToolCalls,
+	StudyEngineRuntime,
+} from "./helpers/runtime.mjs";
 
 const workDir = mkdtempSync(join(tmpdir(), "abook-pi-4a-"));
-const sessionsModulePath = fileURLToPath(new URL("../dist/.test-4a-sessions.mjs", import.meta.url));
-await build({
-	entryPoints: [fileURLToPath(new URL("../src/sessions.ts", import.meta.url))],
-	outfile: sessionsModulePath,
-	bundle: true,
-	format: "esm",
-	platform: "node",
-	packages: "external",
-	logLevel: "silent",
-});
-const { StudyEngineRuntime } = await import(sessionsModulePath);
-
-function sseText(text) {
-	const chunks = [
-		`data: ${JSON.stringify({
-			id: "chatcmpl-4a",
-			object: "chat.completion.chunk",
-			created: 1700000000,
-			model: "mock-model",
-			choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }],
-		})}\n\n`,
-		`data: ${JSON.stringify({
-			id: "chatcmpl-4a",
-			object: "chat.completion.chunk",
-			created: 1700000000,
-			model: "mock-model",
-			choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-		})}\n\n`,
-		"data: [DONE]\n\n",
-	];
-	return streamSSE(chunks);
-}
-
-function sseToolCalls(calls) {
-	const chunks = calls.map((call, index) =>
-		`data: ${JSON.stringify({
-			id: "chatcmpl-4a-tool",
-			object: "chat.completion.chunk",
-			created: 1700000000,
-			model: "mock-model",
-			choices: [
-				{
-					index: 0,
-					delta: {
-						role: index === 0 ? "assistant" : undefined,
-						tool_calls: [
-							{
-								index,
-								id: call.id,
-								type: "function",
-								function: { name: call.name, arguments: call.argumentsJSON },
-							},
-						],
-					},
-					finish_reason: null,
-				},
-			],
-		})}\n\n`,
-	);
-	chunks.push(
-		`data: ${JSON.stringify({
-			id: "chatcmpl-4a-tool",
-			object: "chat.completion.chunk",
-			created: 1700000000,
-			model: "mock-model",
-			choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-		})}\n\n`,
-		"data: [DONE]\n\n",
-	);
-	return streamSSE(chunks);
-}
-
-function streamSSE(chunks) {
-	const encoder = new TextEncoder();
-	const stream = new ReadableStream({
-		start(controller) {
-			for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
-			controller.close();
-		},
-	});
-	return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
-}
-
-function openSqliteWithMode(dbPath, mode) {
-	if (mode === "readOnly") {
-		if (!existsSync(dbPath)) return null;
-		const raw = new DatabaseSync(dbPath, { readOnly: true });
-		return {
-			async exec() {
-				throw new Error("Write exec forbidden on readOnly handle");
-			},
-			async run() {
-				throw new Error("Write run forbidden on readOnly handle");
-			},
-			async runCounted() {
-				throw new Error("Write runCounted forbidden on readOnly handle");
-			},
-			async get(sql, ...params) {
-				return raw.prepare(sql).get(...params);
-			},
-			async all(sql, ...params) {
-				return raw.prepare(sql).all(...params);
-			},
-			async transaction() {
-				throw new Error("Transaction forbidden on readOnly handle");
-			},
-			async close() {
-				raw.close();
-			},
-		};
-	}
-	return openNodeSqliteDatabase(dbPath);
-}
-
-function installNativeBridgeMock(handler) {
-	const prev = globalThis.window;
-	globalThis.window = {
-		webkit: {
-			messageHandlers: {
-				pi: {
-					async postMessage(message) {
-						if (message.service === "events" || message.service === "log") return { ok: true };
-						return handler(message);
-					},
-				},
-			},
-		},
-	};
-	return () => {
-		if (prev === undefined) {
-			delete globalThis.window;
-		} else {
-			globalThis.window = prev;
-		}
-	};
-}
-
-const providerConfig = [
-	{
-		id: "mock-local",
-		name: "Mock Local",
-		baseUrl: "http://127.0.0.1:9999/v1",
-		protocol: "openai-completions",
-		models: [{ id: "mock-model", name: "Mock Model" }],
-	},
-];
 
 test("legacy session without attachments normalizes to b1/next=2 read-only without writes, and CAS updateAttachment prevents ABA/alias reuse", async () => {
 	const dbPath = join(workDir, "legacy_and_cas.sqlite");
@@ -678,5 +537,4 @@ test("transcript pagination returns identical ascending order on read-only & wri
 
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
-	rmSync(sessionsModulePath, { force: true });
 });

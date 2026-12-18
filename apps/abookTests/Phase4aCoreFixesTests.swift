@@ -254,6 +254,31 @@ final class Phase4aCoreFixesTests: XCTestCase {
         XCTAssertEqual(settingsStore.provider(withId: "openai")?.models, [])
         XCTAssertNil(winA.probeStatusMessage)
     }
+
+    func testLibrarySearchMatcherHandlesVietnameseDiacriticsAndDStroke() {
+        let book = LibraryItem.pdf(PDFBook(
+            id: "dac-nhan-tam",
+            importId: UUID(),
+            title: "Đắc Nhân Tâm",
+            author: "Nguyễn Văn An",
+            pageCount: 10,
+            coverFileName: nil,
+            outline: [],
+            importedAt: Date()
+        ))
+        XCTAssertTrue(LibrarySearchMatcher.matches(
+            item: book,
+            normalizedQuery: LibrarySearchMatcher.normalize("dac nhan")
+        ))
+        XCTAssertTrue(LibrarySearchMatcher.matches(
+            item: book,
+            normalizedQuery: LibrarySearchMatcher.normalize("NGUYEN VAN AN")
+        ))
+        XCTAssertFalse(LibrarySearchMatcher.matches(
+            item: book,
+            normalizedQuery: LibrarySearchMatcher.normalize("khong co")
+        ))
+    }
 }
 
 // swiftlint:enable trailing_comma

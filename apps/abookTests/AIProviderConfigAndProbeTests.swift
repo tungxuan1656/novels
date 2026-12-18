@@ -2,43 +2,13 @@
 import Foundation
 import XCTest
 
-private final class StubProbeService: AIProviderProbing, @unchecked Sendable {
-    var modelsToReturn: [String] = []
-    var testResultToReturn = AIProviderTestResult(modelId: "stub-model", latencyMs: 42, statusCode: 200)
-
-    func fetchModels(baseUrl: String, useExactRequestURL: Bool, apiKey: String?) async throws -> [String] {
-        modelsToReturn
-    }
-
-    func testConnection(
-        baseUrl: String,
-        useExactRequestURL: Bool,
-        apiKey: String?,
-        modelId: String?
-    ) async throws -> AIProviderTestResult {
-        testResultToReturn
-    }
-}
-
 @MainActor
 final class AIProviderConfigAndProbeTests: XCTestCase {
-    private var suiteName: String!
-    private var defaults: UserDefaults!
-    private var settingsStore: SettingsStore!
-    private var keyStore: InMemoryAPIKeyStore!
     private var server: MockOpenAILoopbackServer!
-
-    override func setUpWithError() throws {
-        suiteName = "provider-probe-tests-\(UUID().uuidString)"
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        settingsStore = SettingsStore(userDefaults: defaults)
-        keyStore = InMemoryAPIKeyStore()
-    }
 
     override func tearDownWithError() throws {
         server?.stop()
         server = nil
-        defaults?.removePersistentDomain(forName: suiteName)
     }
 
     func testURLResolverStandardVersionedAndExactModes() throws {
@@ -122,40 +92,6 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
             XCTAssertFalse(error.localizedDescription.contains(secret))
             XCTAssertTrue(error.localizedDescription.contains("[REDACTED]"))
         }
-    }
-
-    func testSettingsViewModelPresetsFetchAndThinkingLevel() async throws {
-        let probe = StubProbeService()
-        probe.modelsToReturn = ["gpt-4.1-mini", "o4-mini"]
-        let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
-
-        vm.setThinkingLevel(.high)
-        XCTAssertEqual(SettingsStore(userDefaults: defaults).aiThinkingLevel, .high)
-
-        let added = vm.addProvider(from: .custom)
-        vm.draftBaseURL = "https://api.example.com"
-        XCTAssertTrue(vm.commitSelectedProviderEdits())
-        XCTAssertEqual(vm.finalRequestURLPreview, "https://api.example.com/v1/chat/completions")
-
-        await vm.fetchModelsForSelectedProvider()
-        let updated = try XCTUnwrap(vm.selectedProvider)
-        XCTAssertEqual(updated.models.map(\.id), ["gpt-4.1-mini", "o4-mini"])
-        XCTAssertEqual(vm.activeProviderId, added.id)
-        XCTAssertEqual(vm.activeModel, ActiveModelSelection(providerId: added.id, modelId: "gpt-4.1-mini"))
-
-        // Switching active provider to one with no models keeps activeProviderId and clears activeModel
-        vm.selectActiveProvider(id: "openai")
-        XCTAssertEqual(vm.activeProviderId, "openai")
-        XCTAssertNil(vm.activeModel)
-        vm.selectActiveProvider(id: added.id)
-        XCTAssertEqual(vm.activeModel, ActiveModelSelection(providerId: added.id, modelId: "gpt-4.1-mini"))
-
-        await vm.testConnectionForSelectedProvider()
-        XCTAssertNotNil(vm.probeStatusMessage)
-        XCTAssertNil(vm.probeErrorMessage)
-
-        vm.deleteProvider(id: added.id)
-        XCTAssertNil(settingsStore.provider(withId: added.id))
     }
 
     func testProbeBlocksRedirectsOnModelsPingAndRetry() async throws {
