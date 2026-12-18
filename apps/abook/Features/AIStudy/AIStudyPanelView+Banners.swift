@@ -1,6 +1,17 @@
 import SwiftUI
 
 extension AIStudyPanelView {
+    var stopButton: some View {
+        Button {
+            Task { await viewModel.stopStreaming() }
+        } label: {
+            panelActionIcon("stop.fill", background: DesignTokens.error, foreground: .white)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "ai.composer.stop", defaultValue: "Dừng"))
+        .accessibilityIdentifier("aiStopButton")
+    }
+
     @ViewBuilder
     var bannersSection: some View {
         if !viewModel.isProviderConfigured {

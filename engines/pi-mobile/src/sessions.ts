@@ -74,6 +74,7 @@ type RawStudySessionMeta = {
 	id: number;
 	kind?: StudySessionKind;
 	learnState?: LearningState;
+	learnSubmissionId?: SubmissionId;
 	followUp?: FollowUp;
 	bookKey?: string;
 	importId?: string;
@@ -320,6 +321,11 @@ export class StudyEngineRuntime {
 
 		this.interruptedSessionIds = await this.queryUnfinishedConversationsReadOnly(db);
 		const doc = await this.readSessionsDocReadOnly(db);
+		for (const session of doc.sessions) {
+			if (session.kind !== "learn" || session.learnSubmissionId === undefined) continue;
+			const row = await db.get<{ status: string }>("SELECT status FROM submissions WHERE id = ?", session.learnSubmissionId);
+			if (row?.status === "unanswered") this.interruptedSessionIds.add(session.id);
+		}
 		const sessions = doc.sessions.map(normalizeSessionMeta);
 		const pendingPurgeIds = [...new Set(doc.pendingPurges.map((p) => p.sessionId))];
 		return {
@@ -789,7 +795,7 @@ export class StudyEngineRuntime {
 			if (clearedInterrupt) {
 				this.interruptedSessionIds.delete(params.sessionId);
 			}
-			return updated;
+			return this.projectInterruptedState([updated])[0];
 		} finally {
 			this.activeHarnessOps -= 1;
 			this.isUpdatingAttachments = false;
@@ -1125,14 +1131,7 @@ export class StudyEngineRuntime {
 
 			const settled = await submission.wait(BG_CONTEXT);
 			if (session.kind === "learn" && settled.status === "unanswered") {
-				await root.commit(async (tx) => {
-					const doc = await tx.doc(StudySessionsDoc, root.id);
-					const raw = doc.sessions.find((item) => item.id === session.id);
-					if (!raw || !raw.learnState?.started) return;
-					const pending = raw.learnState.questions.at(-1);
-					if (pending && !pending.answer) return;
-					raw.interruptedTurn = { requestId: params.requestId, timestamp: Date.now(), reason: settled.reason ?? "unanswered" };
-				}, BG_CONTEXT);
+				this.interruptedSessionIds.add(session.id);
 			}
 			let replyText = "";
 			let replyError: string | null = null;
@@ -1193,14 +1192,21 @@ export class StudyEngineRuntime {
 			const doc = await tx.doc(StudySessionsDoc, rootId);
 			const raw = doc.sessions.find((session) => session.id === conversation.id && session.kind === "learn");
 			if (!raw) throw new Error("Learning session not found");
+			if (await tx.submissionByRequest(conversation.id, params.requestId)) {
+				throw new Error("Learning request ID was already used");
+			}
 			raw.learnState ??= { started: false, questions: [] };
 			const state = raw.learnState;
 			if (params.continueInterrupted) {
 				const last = state.questions.at(-1);
-				if (!raw.interruptedTurn || !state.started || (last && !last.answer) || params.learnAnswer || params.text) {
+				const previous = raw.learnSubmissionId === undefined ? undefined : await tx.submission(raw.learnSubmissionId);
+				if (!(raw.interruptedTurn || previous?.status === "unanswered") || !state.started ||
+					(last && !last.answer) || params.learnAnswer || params.text) {
 					throw new Error("This learning session cannot be continued now");
 				}
-				return conversation.admit(tx, { type: "continue", requestId: params.requestId });
+				const admitted = await conversation.admit(tx, { type: "continue", requestId: params.requestId });
+				raw.learnSubmissionId = admitted;
+				return admitted;
 			}
 			let content: string;
 			if (params.learnAnswer) {
@@ -1212,7 +1218,7 @@ export class StudyEngineRuntime {
 				content = params.text.trim();
 				state.started = true;
 			}
-			return conversation.admit(tx, {
+			const admitted = await conversation.admit(tx, {
 				type: "input",
 				content,
 				requestId: params.requestId,
@@ -1221,6 +1227,8 @@ export class StudyEngineRuntime {
 					? { entry: { kind: "abook.learn_answer", data: { questionId: params.learnAnswer.questionId } } }
 					: sources.length ? { entry: { kind: "abook.user", data: { abookSources: sources } } } : {}),
 			});
+			raw.learnSubmissionId = admitted;
+			return admitted;
 		}, BG_CONTEXT);
 		const submission = await this.requireHarness().submission(id, BG_CONTEXT);
 		if (!submission) throw new Error("Learning submission not found");

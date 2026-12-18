@@ -220,7 +220,7 @@ extension EPUBReaderView {
         guard let book = viewModel.book else { return }
         showStudyLoop = false
         clearEPUBSelection()
-        let unit = epubUnitTitle(for: passage?.unitIndex ?? viewModel.spineIndex)
+        let unit = epubUnitTitle(for: passage?.unitIndex ?? min(viewModel.spineIndex, viewModel.committedSpoilerUnit))
         let goal = passage == nil
             ? String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
             : String(localized: "learn.reader.selectionGoal", defaultValue: "Giúp tôi học đoạn trích này.")

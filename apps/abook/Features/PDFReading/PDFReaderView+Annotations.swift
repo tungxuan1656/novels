@@ -243,7 +243,10 @@ extension PDFReaderView {
         guard let book = viewModel.book else { return }
         showStudyLoop = false
         clearPDFSelection()
-        let unit = pdfUnitTitle(for: passage?.unitIndex ?? viewModel.currentPageIndex)
+        let unit = pdfUnitTitle(for: passage?.unitIndex ?? min(
+            viewModel.currentPageIndex,
+            viewModel.committedSpoilerUnit
+        ))
         let goal = passage == nil
             ? String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
             : String(localized: "learn.reader.selectionGoal", defaultValue: "Giúp tôi học đoạn trích này.")

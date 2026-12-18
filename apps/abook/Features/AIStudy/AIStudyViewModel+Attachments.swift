@@ -31,6 +31,7 @@ extension AIStudyViewModel {
     }
 
     var canAttachMoreBooks: Bool {
+        guard sessionKind != .followUp else { return false }
         guard let session = selectedSession else { return false }
         return session.attachments.count < BookAttachment.maxPerConversation
     }

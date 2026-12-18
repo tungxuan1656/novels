@@ -1,11 +1,26 @@
 import Foundation
 
 extension AIStudyViewModel {
+    func applyReaderGoal(_ goal: LearnReaderGoal) {
+        guard isSelectedSessionTranscriptReady, draftText.isEmpty, pendingSpoilerPassage == nil else { return }
+        if let passage = goal.passage {
+            requestAskAI(passage: passage)
+        }
+        if goal.passage == nil || attachedPassage != nil {
+            draftText = goal.text
+        }
+    }
+
     func openLearnFollowUp(entryId: Int) async -> StudySessionSummary? {
         guard sessionKind == .learn, !isStreaming, !isCreatingSession,
               let sessionId = selectedSessionId else { return nil }
         isCreatingSession = true
-        defer { isCreatingSession = false }
+        defer {
+            isCreatingSession = false
+            if pendingSessionRefresh {
+                Task { await drainPendingSessionRefreshIfIdle() }
+            }
+        }
         do {
             let reference = LearnFollowUpReference(sessionId: sessionId, entryId: entryId)
             let sessions = try await coordinator.listSessions(bookKey: nil)

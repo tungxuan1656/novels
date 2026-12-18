@@ -1,6 +1,6 @@
 # ABook: Separate Chat Agent and LearnHarness
 
-- Status: active
+- Status: done
 - Owner: current implementation agent
 - Scope: ABook and `engines/pi-mobile`; no Novels changes.
 - Product and UX: [LearnHarness and Chat Agent](../docs/abook/product/learnharness.md).
@@ -19,5 +19,6 @@
 
 - Reference: operated the existing Dao De Jing lesson and separately verified wrong-answer repair, a new check, then planning after a correct answer in a scratch LearnHarness conversation.
 - Antigravity design (`ctx_bed1d119caf7`) and implementation review (`ctx_4af573eaa769`) informed atomic admission, recovery refresh, companion isolation, cascading deletion, responsive layout and navigation fixes.
-- Full `./init.sh` passed: format, strict lint, 13 pi-mobile tests and bundle verification, both apps' iPhone simulator tests/builds, ABook iPad simulator build, and both unsigned Mac builds. The learning regression covers persistence, rejected duplicate answers, mixed tool order, explicit recovery, attachment projection and companion purge.
-- Next: publish the PR and complete independent review on the final diff. Live cloud/LAN, minimum-OS and signed-device verification are not covered.
+- Full `./init.sh` passed after review fixes: format, strict lint, 13 pi-mobile tests and bundle verification, both apps' iPhone simulator tests/builds, ABook iPad simulator build, and both unsigned Mac builds. The learning regression covers persistence, rejected duplicate answers, mixed tool order, explicit recovery, attachment projection and companion purge.
+- Published [PR #75](https://github.com/tungxuan1656/novels/pull/75). Independent review and Antigravity re-review (`ctx_caa075f7dbfa`) found recovery, request identity, draft retention, Spoiler Guard and companion controls issues; the follow-up diff addresses them and adds regression checks.
+- Remaining release checks: live cloud/LAN providers, minimum-OS runtime, and signed-device behavior. These are not covered by automated verification.

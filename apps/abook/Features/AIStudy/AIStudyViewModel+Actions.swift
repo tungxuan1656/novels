@@ -58,8 +58,9 @@ extension AIStudyViewModel {
         // swiftlint:enable switch_case_alignment
     }
 
-    func confirmUnlockSpoilerForPassage() async {
-        guard !isStreaming, !isUpdatingAttachment, let passage = pendingSpoilerPassage else { return }
+    func confirmUnlockSpoilerForPassage(_ capturedPassage: PassageSelection? = nil) async {
+        guard !isStreaming, !isUpdatingAttachment,
+              let passage = capturedPassage ?? pendingSpoilerPassage else { return }
         pendingSpoilerPassage = nil
         if let session = selectedSession {
             guard let att = session.attachments.first(where: {

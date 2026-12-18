@@ -137,7 +137,7 @@ struct AppRoot: View {
                     sessionId: sessionId,
                     kind: kind,
                     readerGoal: learnReaderGoals[sessionId],
-                    onApplyReaderGoal: { learnReaderGoals.removeValue(forKey: sessionId) },
+                    onDiscardReaderGoal: { learnReaderGoals.removeValue(forKey: sessionId) },
                     epubRepository: router.epubRepository,
                     pdfRepository: router.pdfRepository,
                     progressStore: router.epubProgressStore,
@@ -177,7 +177,7 @@ struct AppRoot: View {
             )
             return
         }
-        learnReaderGoals = [session.id: goal]
+        learnReaderGoals[session.id] = goal
         learnPath = [session.id]
         selectedTab = .learn
     }

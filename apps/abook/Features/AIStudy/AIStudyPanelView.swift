@@ -11,7 +11,7 @@ struct AIStudyPanelView: View {
     let settingsStore: SettingsStore
     var showsCloseButton = true
     var readerGoal: LearnReaderGoal?
-    var onApplyReaderGoal: (() -> Void)?
+    var onDiscardReaderGoal: (() -> Void)?
     var onOpenSource: ((StudySourcePeekRequest) -> Void)?
     let onClose: () -> Void
 
@@ -37,7 +37,7 @@ struct AIStudyPanelView: View {
         )) {
             if let followUp {
                 followUpPanel(followUp)
-                    .frame(minWidth: 300, minHeight: 440)
+                    .frame(minHeight: 440)
             }
         }
         .onDisappear { closeFollowUp() }
@@ -46,14 +46,15 @@ struct AIStudyPanelView: View {
         .task {
             viewModel.ensureBound()
             await viewModel.onPanelOpened()
-            if let readerGoal, viewModel.isSelectedSessionTranscriptReady, viewModel.draftText.isEmpty {
-                if let passage = readerGoal.passage {
-                    viewModel.requestAskAI(passage: passage)
-                }
-                if readerGoal.passage == nil || viewModel.attachedPassage != nil {
-                    viewModel.draftText = readerGoal.text
-                }
-                onApplyReaderGoal?()
+            if viewModel.selectedSession?.learning?.started == true {
+                onDiscardReaderGoal?()
+            } else if let readerGoal {
+                viewModel.applyReaderGoal(readerGoal)
+            }
+        }
+        .onChange(of: viewModel.selectedSession?.learning?.started) { _, started in
+            if started == true {
+                onDiscardReaderGoal?()
             }
         }
         .sheet(isPresented: $viewModel.showSettingsSheet) {
@@ -135,15 +136,23 @@ struct AIStudyPanelView: View {
                         viewModel.cancelUnlockSpoilerForPassage()
                     }
                 }
-            )
-        ) {
+            ),
+            presenting: viewModel.pendingSpoilerPassage
+        ) { passage in
             Button(String(localized: "ai.spoiler.unlockConfirm", defaultValue: "Bật chế độ Cả quyển sách")) {
-                Task { await viewModel.confirmUnlockSpoilerForPassage() }
+                let sessionId = viewModel.selectedSessionId
+                Task {
+                    guard sessionId == viewModel.selectedSessionId else { return }
+                    await viewModel.confirmUnlockSpoilerForPassage(passage)
+                }
             }
             Button(String(localized: "common.cancel", defaultValue: "Hủy"), role: .cancel) {
                 viewModel.cancelUnlockSpoilerForPassage()
+                if readerGoal?.passage != nil {
+                    onDiscardReaderGoal?()
+                }
             }
-        } message: {
+        } message: { _ in
             Text(
                 String(
                     localized: "ai.spoiler.unlockMessage",
@@ -306,7 +315,7 @@ private extension AIStudyPanelView {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
 
-                    if viewModel.sessionKind != .followUp, viewModel.canAttachMoreBooks {
+                    if viewModel.canAttachMoreBooks {
                         Button {
                             viewModel.showAttachBookSheet = true
                         } label: {
@@ -400,17 +409,6 @@ private extension AIStudyPanelView {
             : String(localized: "ai.composer.standalonePlaceholder", defaultValue: "Nhập câu hỏi cho AI...")
     }
 
-    var stopButton: some View {
-        Button {
-            Task { await viewModel.stopStreaming() }
-        } label: {
-            panelActionIcon("stop.fill", background: DesignTokens.error, foreground: .white)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "ai.composer.stop", defaultValue: "Dừng"))
-        .accessibilityIdentifier("aiStopButton")
-    }
-
     var composerArea: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
             if let passage = viewModel.attachedPassage {
@@ -435,6 +433,9 @@ private extension AIStudyPanelView {
                     Spacer()
                     Button {
                         viewModel.removeAttachedPassage()
+                        if readerGoal?.passage != nil {
+                            onDiscardReaderGoal?()
+                        }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)

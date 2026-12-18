@@ -70,8 +70,7 @@ struct AIStudyTranscriptListView: View {
                                 .font(.subheadline)
                             }
                             .buttonStyle(.borderless)
-                            .disabled(viewModel.isStreaming || viewModel.isCreatingSession || viewModel
-                                .isSelectedSessionReadOnly)
+                            .disabled(viewModel.isStreaming || viewModel.isCreatingSession)
                         }
                         if let anchoredQuiz = placement.anchoredByItemId[item.id] {
                             quizCard(anchoredQuiz)
@@ -393,6 +392,8 @@ private extension AIStudyTranscriptListView {
             case "book_read": String(localized: "ai.tool.read", defaultValue: "Đã đọc nội dung sách")
             case "book_search": String(localized: "ai.tool.search", defaultValue: "Đã tìm trong sách")
             case "codemode": String(localized: "ai.tool.codemode", defaultValue: "Đã chạy mã tổng hợp")
+            case "learn_ask_question": String(localized: "learn.check", defaultValue: "Kiểm tra hiểu bài")
+            case "learn_set_plan": String(localized: "learn.plan", defaultValue: "Kế hoạch học")
             case "study_present_quiz": String(localized: "ai.tool.quiz", defaultValue: "Đã tạo câu hỏi ôn tập")
             case "study_propose_lesson":
                 String(localized: "ai.tool.lessonProposal", defaultValue: "Đã đề xuất lộ trình học")

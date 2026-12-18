@@ -68,7 +68,7 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		await assert.rejects(turn(learn, { continueInterrupted: true }), /cannot be continued/);
 		const learnAnswer = { questionId: pending.id, option: 0, confidence: 95, reasoning: "I counted once" };
 		await assert.rejects(turn(learn, { learnAnswer: { ...learnAnswer, option: 22 } }), /Invalid learning answer/);
-		const answered = await turn(learn, { learnAnswer });
+		const answered = await turn(learn, { learnAnswer, requestId: "first-answer" });
 		assert.equal(answered.status, "done");
 		assert.match(JSON.stringify(requests[1].messages), /I counted once/);
 		assert.match(JSON.stringify(requests[1].messages), /correct\\":false/);
@@ -80,6 +80,11 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		assert.equal(resumed.session.learning.questions[1].prompt, "Try another example");
 		assert.equal(resumed.session.learning.questions[1].stage, "check");
 		assert.equal(resumed.session.learning.questions[1].correctOption, undefined);
+		await assert.rejects(turn(learn, {
+			learnAnswer: { ...learnAnswer, questionId: resumed.session.learning.questions[1].id },
+			requestId: "first-answer",
+		}), /Learning request ID was already used/);
+		assert.deepEqual((await rt.getTranscript(learn.id)).session.learning, resumed.session.learning);
 		await turn(chat, { text: "Explain counting" });
 		assert.ok(!(requests[2].tools ?? []).some((tool) => tool.function.name.includes("learn") || tool.function.name.includes("study")));
 

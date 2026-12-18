@@ -8,7 +8,7 @@ struct ConversationDetailView: View {
     let settingsStore: SettingsStore
     let onDeleted: () -> Void
     let readerGoal: LearnReaderGoal?
-    let onApplyReaderGoal: () -> Void
+    let onDiscardReaderGoal: () -> Void
 
     @Environment(\.openStudySource) private var openStudySource
     @State private var studyViewModel: AIStudyViewModel
@@ -17,7 +17,7 @@ struct ConversationDetailView: View {
         sessionId: Int,
         kind: StudySessionKind = .chat,
         readerGoal: LearnReaderGoal? = nil,
-        onApplyReaderGoal: @escaping () -> Void = {},
+        onDiscardReaderGoal: @escaping () -> Void = {},
         epubRepository: any EPUBBookRepository,
         pdfRepository: any PDFBookRepository,
         progressStore: EPUBProgressStore,
@@ -26,7 +26,7 @@ struct ConversationDetailView: View {
     ) {
         self.sessionId = sessionId
         self.readerGoal = readerGoal
-        self.onApplyReaderGoal = onApplyReaderGoal
+        self.onDiscardReaderGoal = onDiscardReaderGoal
         self.epubRepository = epubRepository
         self.pdfRepository = pdfRepository
         self.progressStore = progressStore
@@ -48,7 +48,7 @@ struct ConversationDetailView: View {
             settingsStore: settingsStore,
             showsCloseButton: false,
             readerGoal: readerGoal,
-            onApplyReaderGoal: onApplyReaderGoal,
+            onDiscardReaderGoal: onDiscardReaderGoal,
             onOpenSource: openStudySource,
             onClose: onDeleted
         )
