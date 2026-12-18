@@ -13,7 +13,7 @@ extension AIStudyViewModel {
     }
 
     func requestAskAI(passage: PassageSelection) {
-        guard !isStreaming else { return }
+        guard !isStreaming, !isStandaloneMode else { return }
         errorMessage = nil
         guard passage.bookKey == bookKey, passage.importId == currentImportId else { return }
         let trimmed = passage.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,8 +25,9 @@ extension AIStudyViewModel {
             text: trimmed
         )
 
+        guard let context = makeTurnContext(forSessionCreation: true) else { return }
         let result = bookToolService.validatePassageSelection(
-            context: makeTurnContext(),
+            context: context,
             unitIndex: cleaned.unitIndex,
             selectedText: cleaned.text
         )
@@ -52,8 +53,9 @@ extension AIStudyViewModel {
         guard !isStreaming, let passage = pendingSpoilerPassage else { return }
         spoilerGuardEnabled = false
         pendingSpoilerPassage = nil
+        guard let context = makeTurnContext(forSessionCreation: true) else { return }
         let result = bookToolService.validatePassageSelection(
-            context: makeTurnContext(),
+            context: context,
             unitIndex: passage.unitIndex,
             selectedText: passage.text
         )
@@ -153,91 +155,46 @@ extension AIStudyViewModel {
         return ActiveModelSelection(providerId: provider.id, modelId: firstModel.id)
     }
 
-    func makeTurnContext() -> TurnBookContext {
-        TurnBookContext(
+    func makeTurnContext(forSessionCreation: Bool = false) -> TurnBookContext? {
+        if isStandaloneMode {
+            guard let att = selectedSession?.primaryAttachment else { return nil }
+            let unit = StudyAttachmentResolver.resolveCommittedUnit(
+                for: att,
+                epubRepository: epubRepository,
+                pdfRepository: pdfRepository,
+                progressStore: progressStore
+            )
+            return StudyAttachmentResolver.makeLiveTurnContext(
+                for: att,
+                spoilerGuardEnabled: spoilerGuardEnabled,
+                committedUnit: unit
+            )
+        }
+        if !forSessionCreation, let session = selectedSession, session.primaryAttachment == nil {
+            return nil
+        }
+        return TurnBookContext(
             format: format,
             slug: slug,
             importId: currentImportId,
             spoilerGuardEnabled: spoilerGuardEnabled,
-            maxAllowedUnit: committedSpoilerUnit
+            maxAllowedUnit: committedSpoilerUnit,
+            attachmentAlias: forSessionCreation ? nil : selectedSession?.primaryAttachment?.alias
         )
-    }
-
-    func bindCoordinatorHandlers() {
-        coordinator.registerEventHandler(ownerId: ownerId) { [weak self] event in
-            guard let self else { return }
-            // swiftlint:disable switch_case_alignment
-            switch event {
-                case let .textDelta(_, sessionId, _, delta) where sessionId == self.selectedSessionId:
-                    self.streamingText += delta
-                case let .thinkingDelta(_, sessionId, _, delta) where sessionId == self.selectedSessionId:
-                    self.streamingThinking += delta
-                case let .quizPresented(_, sessionId, _, quiz) where sessionId == self.selectedSessionId:
-                    if !self.quizzes.contains(where: { $0.id == quiz.id }) {
-                        self.quizzes.append(quiz)
-                    }
-                case let .turnError(_, sessionId, _, error) where sessionId == self.selectedSessionId:
-                    self.errorMessage = error
-                default:
-                    break
-            }
-            // swiftlint:enable switch_case_alignment
-        }
-
-        coordinator.registerTerminationHandler(ownerId: ownerId) { [weak self] snapshot in
-            guard let self else { return }
-            self.isStreaming = false
-            self.streamingText = ""
-            self.streamingThinking = ""
-            if let snapshot, let currentId = self.selectedSessionId {
-                self.isSessionInterrupted = snapshot.interruptedIds.contains(currentId)
-            } else if snapshot == nil {
-                self.errorMessage = String(
-                    localized: "ai.error.engineRestartFailed",
-                    defaultValue: "Không thể khởi động lại công cụ AI. Vui lòng thử lại."
-                )
-            }
-        }
-    }
-
-    func observeLibraryChanges() {
-        libraryObserver = notificationCenter.addObserver(
-            forName: .abookLibraryDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            let changedKey = notification.userInfo?["bookKey"] as? String
-            let action = notification.userInfo?["action"] as? String
-            MainActor.assumeIsolated {
-                guard let self, changedKey == self.bookKey else { return }
-                if action == "deleted" {
-                    self.isBookDeleted = true
-                    self.attachedPassage = nil
-                    self.sessions = []
-                    self.selectedSessionId = nil
-                    self.transcriptItems = []
-                    self.quizzes = []
-                } else if action == "overwritten" {
-                    let newImportId = notification.userInfo?["importId"] as? String
-                    if newImportId == nil || newImportId != self.currentImportId {
-                        self.isBookRevisionStale = true
-                        self.attachedPassage = nil
-                        self.pendingSpoilerPassage = nil
-                    }
-                }
-            }
-        }
     }
 }
 
 private extension AIStudyViewModel {
     func submitAction(_ action: PendingAISendAction) async {
-        guard !isStreaming, !isBooting, !isCreatingSession, isSelectedSessionTranscriptReady else { return }
+        guard !isStreaming,
+              !isBooting,
+              !isCreatingSession,
+              !isUpdatingAttachment,
+              isSelectedSessionTranscriptReady
+        else { return }
+        refreshAttachmentStatus()
         guard !isSelectedSessionReadOnly else {
-            errorMessage = String(
-                localized: "ai.error.readOnlyRevision",
-                defaultValue: "Phiên này thuộc bản sách cũ và chỉ có thể xem. Hãy tạo phiên mới."
-            )
+            errorMessage = readOnlyStatusMessage
             return
         }
         guard let model = activeModelSelection, let provider = activeProvider, isProviderReady(provider) else {
@@ -257,9 +214,33 @@ private extension AIStudyViewModel {
         await executeSend(action: action, model: model, provider: provider)
     }
 
-    func validateAttachedPassage(_ passage: PassageSelection?, context: TurnBookContext) -> Bool {
+    var readOnlyStatusMessage: String {
+        // swiftlint:disable switch_case_alignment
+        switch activeAttachmentStatus {
+            case .missingBook:
+                return String(
+                    localized: "ai.error.missingAttachedBook",
+                    defaultValue: "Sách đính kèm không còn trên máy. Hãy gỡ đính kèm để tiếp tục trò chuyện."
+                )
+            case .repositoryError:
+                return String(
+                    localized: "ai.error.bookReadFailed",
+                    defaultValue: "Không thể đọc sách đính kèm. Vui lòng thử lại sau."
+                )
+            case .staleRevision, .live, .none:
+                return String(
+                    localized: "ai.error.readOnlyRevision",
+                    defaultValue: """
+                    Phiên này thuộc bản sách cũ và chỉ có thể xem. Hãy cập nhật bản mới hoặc tạo phiên mới.
+                    """
+                )
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+
+    func validateAttachedPassage(_ passage: PassageSelection?, context: TurnBookContext?) -> Bool {
         guard let passage else { return true }
-        guard passage.bookKey == context.bookKey, passage.importId == context.importId else {
+        guard let context, passage.bookKey == context.bookKey, passage.importId == context.importId else {
             attachedPassage = nil
             errorMessage = BookToolError.revisionMismatch.localizedDescription
             return false
@@ -357,6 +338,7 @@ private extension AIStudyViewModel {
             }
             let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let sessionId = try await resolveSessionIdForSend(context: context, model: model)
+            let finalContext = makeTurnContext()
             guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
             guard let immutableSnapshot = verifyConsentedProviderSnapshot(for: provider, action: action) else {
                 return false
@@ -368,7 +350,7 @@ private extension AIStudyViewModel {
             let result = try await coordinator.sendTurn(
                 ownerId: ownerId,
                 sessionId: sessionId,
-                context: context,
+                context: finalContext,
                 text: composedText,
                 continueInterrupted: action == .continueInterrupted,
                 presetId: selectedPreset,
@@ -457,12 +439,13 @@ private extension AIStudyViewModel {
         }
     }
 
-    func resolveSessionIdForSend(context: TurnBookContext, model: ActiveModelSelection) async throws -> Int {
+    func resolveSessionIdForSend(context: TurnBookContext?, model: ActiveModelSelection) async throws -> Int {
         if let existingId = selectedSessionId {
             return existingId
         }
         let created = try await coordinator.createSession(
             context: context,
+            bookTitle: bookTitle,
             title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
             presetId: selectedPreset,
             model: model
@@ -473,6 +456,7 @@ private extension AIStudyViewModel {
         sessions.insert(created, at: 0)
         selectedSessionId = created.id
         loadedTranscriptSessionId = created.id
+        refreshAttachmentStatus()
         return created.id
     }
 

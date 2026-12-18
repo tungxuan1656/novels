@@ -1,7 +1,14 @@
 import SwiftUI
 
+enum AppTab: Hashable {
+    case library
+    case conversations
+}
+
 struct AppRoot: View {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedTab: AppTab = .library
+    @State private var conversationsPath: [Int] = []
     @State private var router: Router
     @State private var libraryViewModel: LibraryViewModel
     @State private var settingsStore: SettingsStore
@@ -19,6 +26,51 @@ struct AppRoot: View {
     }
 
     var body: some View {
+        TabView(selection: $selectedTab) {
+            Tab(
+                String(localized: "library.title", defaultValue: "Thư viện"),
+                systemImage: "books.vertical",
+                value: AppTab.library
+            ) {
+                libraryTabContent
+            }
+
+            Tab(
+                String(localized: "conversations.title", defaultValue: "Hội thoại"),
+                systemImage: "bubble.left.and.bubble.right",
+                value: AppTab.conversations
+            ) {
+                conversationsTabContent
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .environment(router)
+        .environment(router.toast)
+        .environment(settingsStore)
+        .toast(center: router.toast)
+        .onOpenURL { url in
+            selectedTab = .library
+            handleOpenURL(url)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background || newPhase == .inactive {
+                settingsStore.save()
+            } else if newPhase == .active, selectedTab == .library, router.path.isEmpty {
+                Task { await libraryViewModel.load(force: true) }
+            }
+        }
+        .task {
+            let epubRepo = router.epubRepository
+            let pdfRepo = router.pdfRepository
+            Task.detached(priority: .utility) {
+                epubRepo.cleanupAbandonedStagingDirectories()
+                pdfRepo.cleanupAbandonedTemporaryFiles()
+            }
+            router.restoreInitialRoute()
+        }
+    }
+
+    private var libraryTabContent: some View {
         NavigationStack(path: $router.path) {
             LibraryView(router: router, viewModel: libraryViewModel)
                 .navigationDestination(for: Router.Route.self) { route in
@@ -37,28 +89,29 @@ struct AppRoot: View {
                     #endif
                 }
         }
-        .environment(router)
-        .environment(router.toast)
-        .environment(settingsStore)
-        .toast(center: router.toast)
-        .onOpenURL { url in
-            handleOpenURL(url)
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background || newPhase == .inactive {
-                settingsStore.save()
-            } else if newPhase == .active, router.path.isEmpty {
-                Task { await libraryViewModel.load(force: true) }
+    }
+
+    private var conversationsTabContent: some View {
+        NavigationStack(path: $conversationsPath) {
+            ConversationsListView(
+                navigationPath: $conversationsPath,
+                epubRepository: router.epubRepository,
+                pdfRepository: router.pdfRepository,
+                progressStore: router.epubProgressStore,
+                settingsStore: settingsStore
+            )
+            .navigationDestination(for: Int.self) { sessionId in
+                ConversationDetailView(
+                    sessionId: sessionId,
+                    epubRepository: router.epubRepository,
+                    pdfRepository: router.pdfRepository,
+                    progressStore: router.epubProgressStore,
+                    settingsStore: settingsStore,
+                    onDeleted: {
+                        conversationsPath.removeAll { $0 == sessionId }
+                    }
+                )
             }
-        }
-        .task {
-            let epubRepo = router.epubRepository
-            let pdfRepo = router.pdfRepository
-            Task.detached(priority: .utility) {
-                epubRepo.cleanupAbandonedStagingDirectories()
-                pdfRepo.cleanupAbandonedTemporaryFiles()
-            }
-            router.restoreInitialRoute()
         }
     }
 
@@ -69,7 +122,7 @@ struct AppRoot: View {
             case let .epubReading(bookId):
                 EPUBReaderView(
                     bookId: bookId,
-                    isActive: router.path.last == .epubReading(bookId: bookId),
+                    isActive: selectedTab == .library && router.path.last == .epubReading(bookId: bookId),
                     selectedTarget: $router.epubContentsSelection,
                     onBack: { router.popEPUBReading(bookId: bookId) },
                     onContents: { pinnedBook, currentIndex in
@@ -84,7 +137,7 @@ struct AppRoot: View {
             case let .pdfReading(bookId):
                 PDFReaderView(
                     bookId: bookId,
-                    isActive: router.path.last == .pdfReading(bookId: bookId),
+                    isActive: selectedTab == .library && router.path.last == .pdfReading(bookId: bookId),
                     selectedTarget: $router.pdfOutlineSelection,
                     onBack: { router.popPDFReading(bookId: bookId) },
                     onOutline: { pinnedBook, currentPage in

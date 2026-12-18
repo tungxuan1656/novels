@@ -257,7 +257,7 @@ final class AIStudyViewModelTests: XCTestCase {
             ]
         )
         controller.eventHandlers[vm.ownerId]?(.quizPresented(generation: 1, sessionId: 11, turnId: "t", quiz: quiz))
-        XCTAssertEqual(vm.quizzes.count, 1)
+        XCTAssertEqual(vm.pendingLiveQuizzes.count, 1)
         vm.selectQuizOption(quizId: quiz.id, questionId: "item-1", optionIndex: 0)
         XCTAssertEqual(vm.selectedOption(quizId: quiz.id, questionId: "item-1"), 0)
         vm.resetQuiz(quiz)

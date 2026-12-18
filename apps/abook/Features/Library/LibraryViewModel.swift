@@ -50,6 +50,24 @@ enum LibraryItem: Identifiable, Equatable {
         }
         // swiftlint:enable switch_case_alignment
     }
+
+    var authorText: String? {
+        // swiftlint:disable switch_case_alignment
+        switch self {
+            case let .epub(book): return book.author
+            case let .pdf(book): return book.author
+        }
+        // swiftlint:enable switch_case_alignment
+    }
+
+    var formatBadgeLabel: String {
+        // swiftlint:disable switch_case_alignment
+        switch self {
+            case .epub: return "EPUB"
+            case .pdf: return "PDF"
+        }
+        // swiftlint:enable switch_case_alignment
+    }
 }
 
 enum PendingOverwriteImport: Equatable {
@@ -89,6 +107,7 @@ final class LibraryViewModel {
     var epubBooks: [EPUBBook] = []
     var pdfBooks: [PDFBook] = []
     var filter: LibraryFilter = .all
+    var searchText = ""
     var isLoading = false
     var selectedEPUB: EPUBBook?
     var showEPUBInfo = false
@@ -222,20 +241,28 @@ final class LibraryViewModel {
         // swiftlint:enable switch_case_alignment
     }
 
+    var isSearchActive: Bool {
+        !LibrarySearchMatcher.normalize(searchText).isEmpty
+    }
+
     var filteredItems: [LibraryItem] {
+        let base: [LibraryItem]
         // swiftlint:disable switch_case_alignment
         switch effectiveFilter {
             case .all:
                 let merged = epubBooks.map(LibraryItem.epub) + pdfBooks.map(LibraryItem.pdf)
-                return merged.sorted {
+                base = merged.sorted {
                     $0.sortTitle.localizedCaseInsensitiveCompare($1.sortTitle) == .orderedAscending
                 }
             case .epubs:
-                return epubBooks.map(LibraryItem.epub)
+                base = epubBooks.map(LibraryItem.epub)
             case .pdfs:
-                return pdfBooks.map(LibraryItem.pdf)
+                base = pdfBooks.map(LibraryItem.pdf)
         }
         // swiftlint:enable switch_case_alignment
+        let normalizedQuery = LibrarySearchMatcher.normalize(searchText)
+        guard !normalizedQuery.isEmpty else { return base }
+        return base.filter { LibrarySearchMatcher.matches(item: $0, normalizedQuery: normalizedQuery) }
     }
 
     var externalOpenBusyMessage: String {

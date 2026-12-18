@@ -21,6 +21,10 @@ struct LibraryView: View {
         contentArea
             .background(DesignTokens.backgroundWhite)
             .navigationTitle(String(localized: "library.title", defaultValue: "Thư viện"))
+            .searchable(
+                text: $viewModel.searchText,
+                prompt: String(localized: "library.search.placeholder", defaultValue: "Tìm theo tên sách hoặc tác giả")
+            )
         #if os(iOS)
             .toolbarTitleDisplayMode(.large)
         #endif
@@ -250,25 +254,30 @@ private extension LibraryView {
                     .accessibilityIdentifier("libraryFormatFilter")
                 }
 
-                List {
-                    Section {
-                        ForEach(viewModel.filteredItems) { item in
-                            // swiftlint:disable switch_case_alignment
-                            switch item {
-                                case let .epub(epub):
-                                    epubRow(epub)
-                                case let .pdf(pdf):
-                                    pdfRow(pdf)
+                if viewModel.filteredItems.isEmpty, viewModel.isSearchActive {
+                    ContentUnavailableView.search(text: viewModel.searchText)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        Section {
+                            ForEach(viewModel.filteredItems) { item in
+                                // swiftlint:disable switch_case_alignment
+                                switch item {
+                                    case let .epub(epub):
+                                        epubRow(epub)
+                                    case let .pdf(pdf):
+                                        pdfRow(pdf)
+                                }
+                                // swiftlint:enable switch_case_alignment
                             }
-                            // swiftlint:enable switch_case_alignment
                         }
                     }
-                }
-                .scrollContentBackground(.hidden)
-                .background(DesignTokens.backgroundWhite)
-                .disabled(viewModel.isImportBusy)
-                .refreshable {
-                    await viewModel.load(force: true)
+                    .scrollContentBackground(.hidden)
+                    .background(DesignTokens.backgroundWhite)
+                    .disabled(viewModel.isImportBusy)
+                    .refreshable {
+                        await viewModel.load(force: true)
+                    }
                 }
             }
         }
