@@ -64,18 +64,7 @@ function wrapStreamsWithFetch(base: ProviderStreams, providerFetch: typeof fetch
 			});
 		},
 		streamSimple(model, context, options) {
-			const wantsReasoning = options?.reasoning !== undefined;
-			const effectiveModel: Model<Api> = wantsReasoning
-				? {
-						...model,
-						reasoning: true,
-						thinkingLevelMap: {
-							...(model.thinkingLevelMap ?? {}),
-							xhigh: "xhigh",
-						},
-					}
-				: { ...model, reasoning: false };
-			return base.streamSimple(effectiveModel, context, {
+			return base.streamSimple(model, context, {
 				...options,
 				fetch: providerFetch,
 				maxRetries: 0,
@@ -105,18 +94,22 @@ export function syncProviders(
 			? createExactUrlFetch(trimmedUrl, nativeFetch)
 			: nativeFetch;
 		const apiStreams = wrapStreamsWithFetch(openAICompletionsApi(), providerFetch);
-		const modelList: Model<Api>[] = provider.models.map((item) => ({
-			id: item.id,
-			name: item.name ?? item.id,
-			api: "openai-completions",
-			provider: provider.id,
-			baseUrl: normalizedBaseUrl,
-			reasoning: item.reasoning ?? false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: item.contextWindow ?? 128_000,
-			maxTokens: item.maxTokens ?? 4_096,
-		}));
+		const modelList: Model<Api>[] = provider.models.map((item) => {
+			const supportsReasoning = item.reasoning ?? false;
+			return {
+				id: item.id,
+				name: item.name ?? item.id,
+				api: "openai-completions",
+				provider: provider.id,
+				baseUrl: normalizedBaseUrl,
+				reasoning: supportsReasoning,
+				...(supportsReasoning ? { thinkingLevelMap: { xhigh: "xhigh" } } : {}),
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: item.contextWindow ?? 128_000,
+				maxTokens: item.maxTokens ?? 4_096,
+			};
+		});
 
 		models.setProvider(
 			createProvider({

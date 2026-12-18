@@ -964,7 +964,7 @@ test("in-flight read-only transcript load drains cleanly before concurrent writa
 	rmSync(testDir, { recursive: true, force: true });
 });
 
-test("useExactRequestURL sends to the exact URL and thinkingLevel forwards reasoning_effort only when enabled", async () => {
+test("useExactRequestURL sends to the exact URL and thinkingLevel respects model and provider capabilities", async () => {
 	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-exact-url-thinking-"));
 	const dbPath = join(testDir, "pi_sessions.sqlite");
 	const captured = [];
@@ -996,7 +996,24 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel forwards reaso
 				baseUrl: exactUrl,
 				protocol: "openai-completions",
 				useExactRequestURL: true,
-				models: [{ id: "mock-model", name: "Mock" }],
+				models: [
+					{ id: "gpt-4.1-mini", name: "GPT-4.1 mini", reasoning: false },
+					{ id: "o4-mini", name: "o4-mini", reasoning: true },
+				],
+			},
+			{
+				id: "openrouter",
+				name: "OpenRouter",
+				baseUrl: "https://openrouter.ai/api/v1",
+				protocol: "openai-completions",
+				models: [{ id: "openai/o4-mini", name: "OpenRouter o4-mini", reasoning: true }],
+			},
+			{
+				id: "deepseek",
+				name: "DeepSeek",
+				baseUrl: "https://api.deepseek.com/v1",
+				protocol: "openai-completions",
+				models: [{ id: "deepseek-reasoner", name: "DeepSeek Reasoner", reasoning: true }],
 			},
 		],
 		customFetch,
@@ -1005,18 +1022,35 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel forwards reaso
 	const session = await runtime.createSession({
 		bookKey: "epub:exact",
 		importId: "imp-1",
-		title: "Exact URL Test",
+		title: "Exact URL & Capability Test",
 		spoilerGuardEnabled: true,
 		presetId: "qa_tutor",
-		model: { provider: "exact-local", modelId: "mock-model" },
+		model: { provider: "exact-local", modelId: "gpt-4.1-mini" },
 	});
 
-	// Turn 1: thinkingLevel "off" must omit reasoning_effort and hit exactUrl verbatim
+	// 1. Non-reasoning model (gpt-4.1-mini) MUST NEVER receive reasoning_effort even when thinkingLevel="high"
+	await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-non-reasoning",
+		requestId: "req-non-reasoning",
+		capabilityToken: "cap-1",
+		text: "Hello non-reasoning",
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 0,
+		presetId: "qa_tutor",
+		presetPrompt: "Be helpful",
+		model: { provider: "exact-local", modelId: "gpt-4.1-mini" },
+		thinkingLevel: "high",
+	});
+
+	// 2. Reasoning model with thinkingLevel "off" on OpenAI omits reasoning_effort
 	await runtime.sendTurn({
 		sessionId: session.id,
 		turnId: "turn-off",
 		requestId: "req-off",
-		capabilityToken: "cap-1",
+		capabilityToken: "cap-2",
 		text: "Hello off",
 		bookKey: "epub:exact",
 		importId: "imp-1",
@@ -1024,28 +1058,11 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel forwards reaso
 		maxAllowedUnit: 0,
 		presetId: "qa_tutor",
 		presetPrompt: "Be helpful",
-		model: { provider: "exact-local", modelId: "mock-model" },
+		model: { provider: "exact-local", modelId: "o4-mini" },
 		thinkingLevel: "off",
 	});
 
-	// Turn 2: thinkingLevel "high" must include reasoning_effort: "high"
-	await runtime.sendTurn({
-		sessionId: session.id,
-		turnId: "turn-high",
-		requestId: "req-high",
-		capabilityToken: "cap-2",
-		text: "Hello high",
-		bookKey: "epub:exact",
-		importId: "imp-1",
-		spoilerGuardEnabled: true,
-		maxAllowedUnit: 0,
-		presetId: "qa_tutor",
-		presetPrompt: "Be helpful",
-		model: { provider: "exact-local", modelId: "mock-model" },
-		thinkingLevel: "high",
-	});
-
-	// Turn 3: thinkingLevel "xhigh" must include reasoning_effort: "xhigh"
+	// 3. Reasoning model with thinkingLevel "xhigh" sends reasoning_effort: "xhigh" to exactUrl verbatim
 	await runtime.sendTurn({
 		sessionId: session.id,
 		turnId: "turn-xhigh",
@@ -1058,17 +1075,69 @@ test("useExactRequestURL sends to the exact URL and thinkingLevel forwards reaso
 		maxAllowedUnit: 0,
 		presetId: "qa_tutor",
 		presetPrompt: "Be helpful",
-		model: { provider: "exact-local", modelId: "mock-model" },
+		model: { provider: "exact-local", modelId: "o4-mini" },
 		thinkingLevel: "xhigh",
 	});
 
-	assert.equal(captured.length, 3);
-	for (const req of captured) {
-		assert.equal(req.url, exactUrl, "useExactRequestURL must not append /chat/completions");
-	}
-	assert.equal("reasoning_effort" in captured[0].body, false, "thinkingLevel off must omit reasoning_effort");
-	assert.equal(captured[1].body.reasoning_effort, "high");
+	// 4. OpenRouter reasoning model uses nested reasoning: { effort: "high" }
+	await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-or",
+		requestId: "req-or",
+		capabilityToken: "cap-4",
+		text: "Hello OpenRouter",
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 0,
+		presetId: "qa_tutor",
+		presetPrompt: "Be helpful",
+		model: { provider: "openrouter", modelId: "openai/o4-mini" },
+		thinkingLevel: "high",
+	});
+
+	// 5. DeepSeek Reasoner preserves adapter-specific thinking disable on "off" and enable on "high"
+	await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-ds-off",
+		requestId: "req-ds-off",
+		capabilityToken: "cap-5",
+		text: "Hello DeepSeek off",
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 0,
+		presetId: "qa_tutor",
+		presetPrompt: "Be helpful",
+		model: { provider: "deepseek", modelId: "deepseek-reasoner" },
+		thinkingLevel: "off",
+	});
+	await runtime.sendTurn({
+		sessionId: session.id,
+		turnId: "turn-ds-high",
+		requestId: "req-ds-high",
+		capabilityToken: "cap-6",
+		text: "Hello DeepSeek high",
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 0,
+		presetId: "qa_tutor",
+		presetPrompt: "Be helpful",
+		model: { provider: "deepseek", modelId: "deepseek-reasoner" },
+		thinkingLevel: "high",
+	});
+
+	assert.equal(captured.length, 6);
+	assert.equal(captured[0].url, exactUrl);
+	assert.equal("reasoning_effort" in captured[0].body, false, "non-reasoning model must omit reasoning_effort");
+	assert.equal(captured[1].url, exactUrl);
+	assert.equal("reasoning_effort" in captured[1].body, false, "OpenAI thinkingLevel off must omit reasoning_effort");
+	assert.equal(captured[2].url, exactUrl);
 	assert.equal(captured[2].body.reasoning_effort, "xhigh");
+	assert.deepEqual(captured[3].body.reasoning, { effort: "high" });
+	assert.deepEqual(captured[4].body.thinking, { type: "disabled" });
+	assert.deepEqual(captured[5].body.thinking, { type: "enabled" });
 
 	await runtime.closeHarness();
 	rmSync(testDir, { recursive: true, force: true });

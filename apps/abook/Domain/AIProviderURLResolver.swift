@@ -141,11 +141,57 @@ nonisolated enum AIProviderURLResolver {
         return path
     }
 
+    static func authorityKey(for rawURL: String) -> String? {
+        guard let (components, _) = try? validateBaseComponents(rawURL: rawURL) else { return nil }
+        return normalizedAuthority(from: components)
+    }
+
+    static func exactWireKey(for rawURL: String) -> String? {
+        guard let (components, _) = try? validateBaseComponents(rawURL: rawURL) else { return nil }
+        guard let authority = normalizedAuthority(from: components) else { return nil }
+        return "\(authority)\(components.percentEncodedPath)"
+    }
+
+    static func exactWireKey(for url: URL) -> String? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil,
+              let authority = normalizedAuthority(from: components)
+        else { return nil }
+        return "\(authority)\(components.percentEncodedPath)"
+    }
+
+    static func hasVersionSuffix(rawURL: String) -> Bool {
+        guard let (components, _) = try? validateBaseComponents(rawURL: rawURL) else { return false }
+        var path = components.percentEncodedPath
+        while path.hasSuffix("/"), path.count > 1 {
+            path.removeLast()
+        }
+        return endsWithVersionSegment(path)
+    }
+
     static func previewFinalRequestURL(baseUrl rawURL: String, useExactRequestURL: Bool) -> String {
         if let resolved = try? resolve(baseUrl: rawURL, useExactRequestURL: useExactRequestURL) {
             return resolved.chatCompletionsURL.absoluteString
         }
         return rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedAuthority(from components: URLComponents) -> String? {
+        guard let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host?.lowercased(),
+              !host.isEmpty
+        else { return nil }
+        let defaultPort = scheme == "https" ? 443 : 80
+        let portSuffix = if let port = components.port, port != defaultPort {
+            ":\(port)"
+        } else {
+            ""
+        }
+        return "\(scheme)://\(host)\(portSuffix)"
     }
 
     /// Detects OpenAI-compatible version suffix segments such as `/v1`, `/v2`, `/v4`, `/v1beta`.

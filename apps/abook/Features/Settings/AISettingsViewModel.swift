@@ -24,6 +24,7 @@ final class AISettingsViewModel {
     var activeModel: ActiveModelSelection?
     var thinkingLevel: AIThinkingLevel = .off
     var promptTexts: [StudyPromptPresetID: String] = [:]
+    @ObservationIgnored var providerEditGenerations: [String: Int] = [:]
 
     // Selected provider editor drafts (synced in real time on valid edits; API key stays strictly in Keychain).
     var draftName = ""
@@ -81,6 +82,14 @@ final class AISettingsViewModel {
         )
     }
 
+    func editGeneration(forProviderId providerId: String) -> Int {
+        providerEditGenerations[providerId, default: 0]
+    }
+
+    func bumpEditGeneration(forProviderId providerId: String) {
+        providerEditGenerations[providerId, default: 0] += 1
+    }
+
     func reload() {
         providers = settingsStore.allProviders()
         activeModel = settingsStore.aiActiveModel
@@ -96,9 +105,11 @@ final class AISettingsViewModel {
         if let current = selectedProviderId, providers.contains(where: { $0.id == current }) {
             loadDrafts(forProviderId: current)
         } else if let activeId = activeModel?.providerId, providers.contains(where: { $0.id == activeId }) {
-            selectProvider(id: activeId)
+            selectedProviderId = activeId
+            loadDrafts(forProviderId: activeId)
         } else if let firstId = providers.first?.id {
-            selectProvider(id: firstId)
+            selectedProviderId = firstId
+            loadDrafts(forProviderId: firstId)
         } else {
             selectedProviderId = nil
             clearDrafts()
@@ -106,8 +117,10 @@ final class AISettingsViewModel {
     }
 
     func selectProvider(id: String) {
-        if let currentId = selectedProviderId, currentId != id {
-            flushPendingDraftsForCurrentProvider()
+        // Reselecting the already-active provider chip is a no-op so unsaved drafts are never wiped.
+        guard selectedProviderId != id else { return }
+        if selectedProviderId != nil {
+            guard flushPendingDraftsForCurrentProvider() else { return }
         }
         selectedProviderId = id
         showAPIKey = false
@@ -120,24 +133,31 @@ final class AISettingsViewModel {
         loadDrafts(forProviderId: id)
     }
 
-    func flushPendingDraftsForCurrentProvider() {
+    @discardableResult
+    func flushPendingDraftsForCurrentProvider() -> Bool {
         guard let currentId = selectedProviderId,
               providers.contains(where: { $0.id == currentId })
-        else { return }
-        persistDraftAPIKeyIfChanged(forProviderId: currentId)
-        commitSelectedProviderEdits(silently: true)
+        else { return true }
+        guard commitSelectedProviderEdits(silently: false) else { return false }
+        return persistDraftAPIKeyIfChanged(forProviderId: currentId)
     }
 
-    func persistDraftAPIKeyIfChanged(forProviderId providerId: String) {
+    @discardableResult
+    func persistDraftAPIKeyIfChanged(forProviderId providerId: String) -> Bool {
         let trimmed = draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stored = ((try? keyStore.readKey(forProvider: providerId)) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != stored else { return }
-        if trimmed.isEmpty {
-            clearAPIKey(forProviderId: providerId)
-        } else {
-            saveAPIKey(trimmed, forProviderId: providerId)
+        let stored: String
+        do {
+            stored = try (keyStore.readKey(forProvider: providerId) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
+        guard trimmed != stored else { return true }
+        if trimmed.isEmpty {
+            return clearAPIKey(forProviderId: providerId)
+        }
+        return saveAPIKey(trimmed, forProviderId: providerId)
     }
 
     func loadDrafts(forProviderId id: String) {

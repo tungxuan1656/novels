@@ -107,7 +107,9 @@ final class SettingsStore {
 
     func destinationKey(for provider: AIProviderConfig) -> String {
         if provider.useExactRequestURL {
-            return "exact|\(normalizedDestinationKey(for: provider.baseUrl))"
+            let wireKey = AIProviderURLResolver.exactWireKey(for: provider.baseUrl)
+                ?? provider.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "exact-v2|\(wireKey)"
         }
         return normalizedDestinationKey(for: provider.resolvedEngineBaseURLString)
     }
@@ -204,7 +206,13 @@ final class SettingsStore {
         { // swiftlint:disable:this opening_brace
             aiProviders = decoded
         } else {
-            aiProviders = AIProviderConfig.builtInProviders
+            let migratedLegacy = aiCustomProviders.map(Self.migrateLegacyCustomProvider)
+            aiProviders = AIProviderConfig.builtInProviders + migratedLegacy
+            aiCustomProviders = []
+        }
+
+        if let active = aiActiveModel, !allProviders().contains(where: { $0.id == active.providerId }) {
+            aiActiveModel = nil
         }
 
         if let rawThinking = userDefaults.string(forKey: DefaultsKeys.aiThinkingLevel),
@@ -258,6 +266,20 @@ final class SettingsStore {
                 userDefaults.removeObject(forKey: preset.defaultsKey)
             }
         }
+    }
+
+    private static func migrateLegacyCustomProvider(_ provider: AIProviderConfig) -> AIProviderConfig {
+        guard !provider.useExactRequestURL else { return provider }
+        let trimmed = provider.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !AIProviderURLResolver.hasVersionSuffix(rawURL: trimmed) else { return provider }
+        let stripped = trimmed.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        let exactChatURL = stripped.lowercased().hasSuffix("/chat/completions")
+            ? stripped
+            : "\(stripped)/chat/completions"
+        var migrated = provider
+        migrated.baseUrl = exactChatURL
+        migrated.useExactRequestURL = true
+        return migrated
     }
 
     private func doubleValue(forKey key: String) -> Double? {

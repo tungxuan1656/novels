@@ -54,12 +54,16 @@ nonisolated struct ArmedProviderTransport: Sendable {
             return false
         }
 
+        if useExactRequestURL {
+            guard rawComponents.query == nil,
+                  rawComponents.fragment == nil,
+                  let expectedWire = AIProviderURLResolver.exactWireKey(for: baseURL),
+                  let targetWire = AIProviderURLResolver.exactWireKey(for: targetURL)
+            else { return false }
+            return targetWire == expectedWire
+        }
         let baseSegments = Self.canonicalPathSegments(of: baseURL)
         let targetSegments = Self.canonicalPathSegments(of: targetURL)
-        if useExactRequestURL {
-            guard rawComponents.query == nil, rawComponents.fragment == nil else { return false }
-            return targetSegments == baseSegments
-        }
         if baseSegments.isEmpty {
             return true
         }
@@ -228,7 +232,8 @@ final class NetProxy {
             for (rawKey, rawValue) in http.allHeaderFields {
                 guard let key = rawKey as? String, let value = rawValue as? String else { continue }
                 if !Self.droppedResponseHeaders.contains(key.lowercased()) {
-                    filteredHeaders[key] = Self.redactSecret(secret, in: value)
+                    let safeKey = Self.redactSecret(secret, in: key)
+                    filteredHeaders[safeKey] = Self.redactSecret(secret, in: value)
                 }
             }
             filteredHeaders["Access-Control-Allow-Origin"] = "abook-pi://app"

@@ -76,6 +76,17 @@ nonisolated struct AIModelConfig: Codable, Equatable, Hashable, Sendable, Identi
         self.maxTokens = maxTokens
         self.reasoning = reasoning
     }
+
+    static func infersReasoningSupport(modelId: String) -> Bool {
+        let lower = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let base = lower.split(separator: "/").last.map(String.init) ?? lower
+        let exactPrefixes = ["o1", "o3", "o4", "gpt-5", "qwq", "qwen3", "glm-z1", "glm-4.5", "gemini-2.5"]
+        if exactPrefixes.contains(where: { base == $0 || base.hasPrefix("\($0)-") || base.hasPrefix("\($0):") }) {
+            return true
+        }
+        let tokens = ["reasoner", "thinking", "-r1", ":r1", "claude-3-7", "claude-sonnet-4", "claude-opus-4"]
+        return tokens.contains { lower.contains($0) }
+    }
 }
 
 /// Non-secret OpenAI-compatible provider configuration persisted in `UserDefaults`.

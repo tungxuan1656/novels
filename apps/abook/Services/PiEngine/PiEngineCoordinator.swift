@@ -269,6 +269,10 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         }
 
         let activeEngine = try resolveOrCreateEngine()
+        // Capture the consented provider URL and its Keychain credential atomically BEFORE any await
+        // so concurrent Settings origin/key edits in another window can never cross-pair them.
+        let capturedCredentials = try activeEngine.resolveTransportCredentials(provider: provider)
+
         let attemptId = UUID()
         activeTurnOwnerId = ownerId
         activeTurnBookKey = context.bookKey
@@ -308,6 +312,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
             model: model,
             provider: provider,
             thinkingLevel: thinkingLevel,
+            resolvedCredentials: capturedCredentials,
             shouldAbortBeforeAdmission: { [weak self] in
                 guard let self else { return true }
                 return self.cancelledAttemptIds.contains(attemptId)

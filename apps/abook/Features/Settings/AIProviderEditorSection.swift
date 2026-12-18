@@ -336,11 +336,24 @@ private extension AIProviderEditorSection {
             .foregroundStyle(.secondary)
         } else {
             ForEach(provider.models) { model in
-                HStack {
+                HStack(spacing: 8) {
                     Text(model.id)
                         .font(.caption.monospaced())
                         .lineLimit(1)
                     Spacer()
+                    Button {
+                        viewModel.toggleModelReasoning(modelId: model.id, forProviderId: provider.id)
+                    } label: {
+                        Image(systemName: "brain")
+                            .font(.caption)
+                            .foregroundStyle(model.reasoning ? DesignTokens.accent : .secondary.opacity(0.45))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        model.reasoning
+                            ? String(localized: "settings.ai.reasoningEnabled", defaultValue: "Hỗ trợ suy luận: Bật")
+                            : String(localized: "settings.ai.reasoningDisabled", defaultValue: "Hỗ trợ suy luận: Tắt")
+                    )
                     Button(role: .destructive) {
                         viewModel.removeModel(modelId: model.id, fromProviderId: provider.id)
                     } label: {

@@ -11,6 +11,7 @@ nonisolated enum AIProviderProbeError: LocalizedError, Equatable, Sendable {
     case invalidResponse
     case responseTooLarge
     case redirectRejected
+    case secretReflectedInResponse
     case noModelsReturned
     case missingModelForTest
     case httpError(statusCode: Int, message: String)
@@ -31,6 +32,11 @@ nonisolated enum AIProviderProbeError: LocalizedError, Equatable, Sendable {
                 return String(
                     localized: "settings.ai.probe.redirectRejected",
                     defaultValue: "Máy chủ chuyển hướng không được phép vì lý do bảo mật."
+                )
+            case .secretReflectedInResponse:
+                return String(
+                    localized: "settings.ai.probe.secretReflected",
+                    defaultValue: "Phản hồi từ máy chủ chứa lại API key nên đã bị từ chối để bảo vệ bí mật."
                 )
             case .noModelsReturned:
                 return String(
@@ -71,12 +77,17 @@ nonisolated protocol AIProviderProbing: Sendable {
 
 /// Native OpenAI-compatible provider probe service for explicit user-initiated `Fetch Models`
 /// and `Test Connection` actions. Never sends book content, strictly blocks HTTP redirects,
-/// uses ephemeral cookie-less sessions, caps response size, and redacts any reflected API key.
+/// enforces an incremental download byte cap, rejects secret-bearing model metadata, and redacts
+/// reflected API keys from error details.
 final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
-    private static let maxResponseBytes = 2 * 1024 * 1024
+    static let defaultMaxResponseBytes = 2 * 1024 * 1024
     private static let requestTimeoutSeconds: TimeInterval = 20
 
-    init() {}
+    private let maxResponseBytes: Int
+
+    init(maxResponseBytes: Int = AIProviderProbeService.defaultMaxResponseBytes) {
+        self.maxResponseBytes = maxResponseBytes
+    }
 
     func fetchModels(
         baseUrl: String,
@@ -99,14 +110,14 @@ final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
             request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
         }
 
-        let (data, status) = try await performRequest(request, secretToRedact: trimmedKey)
+        let (data, status) = try await performBoundedRequest(request, secretToRedact: trimmedKey)
         guard (200 ..< 300).contains(status) else {
             throw AIProviderProbeError.httpError(
                 statusCode: status,
                 message: extractSafeErrorMessage(from: data, secret: trimmedKey)
             )
         }
-        let ids = parseModelIDs(from: data)
+        let ids = try parseValidatedModelIDs(from: data, secret: trimmedKey)
         guard !ids.isEmpty else {
             throw AIProviderProbeError.noModelsReturned
         }
@@ -216,10 +227,10 @@ final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        return try await performRequest(request, secretToRedact: apiKey)
+        return try await performBoundedRequest(request, secretToRedact: apiKey)
     }
 
-    private func performRequest(
+    private func performBoundedRequest(
         _ request: URLRequest,
         secretToRedact: String?
     ) async throws -> (data: Data, status: Int) {
@@ -230,39 +241,23 @@ final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
         config.timeoutIntervalForRequest = Self.requestTimeoutSeconds
         config.timeoutIntervalForResource = Self.requestTimeoutSeconds + 5
 
-        let delegate = RedirectBlockingDelegate()
+        let delegate = BoundedProbeSessionDelegate(
+            maxBytes: maxResponseBytes,
+            secretToRedact: secretToRedact
+        )
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            if delegate.didBlockRedirect {
-                throw AIProviderProbeError.redirectRejected
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                delegate.start(request: request, in: session, continuation: continuation)
             }
-            if let secret = secretToRedact, !secret.isEmpty,
-               error.localizedDescription.contains(secret)
-            { // swiftlint:disable:this opening_brace
-                throw AIProviderProbeError.invalidResponse
-            }
-            throw error
+        } onCancel: {
+            delegate.cancel()
         }
-
-        if delegate.didBlockRedirect {
-            throw AIProviderProbeError.redirectRejected
-        }
-        guard let http = response as? HTTPURLResponse else {
-            throw AIProviderProbeError.invalidResponse
-        }
-        guard data.count <= Self.maxResponseBytes else {
-            throw AIProviderProbeError.responseTooLarge
-        }
-        return (data, http.statusCode)
     }
 
-    private func parseModelIDs(from data: Data) -> [String] {
+    private func parseValidatedModelIDs(from data: Data, secret: String?) throws -> [String] {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return []
         }
@@ -273,10 +268,18 @@ final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
             rawIDs = items.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }
         }
         var seen = Set<String>()
-        return rawIDs
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        var validated: [String] = []
+        for raw in rawIDs {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if let secret, !secret.isEmpty, trimmed.contains(secret) {
+                throw AIProviderProbeError.secretReflectedInResponse
+            }
+            if seen.insert(trimmed).inserted {
+                validated.append(trimmed)
+            }
+        }
+        return validated.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private func normalizedAPIKey(_ raw: String?) -> String? {
@@ -310,12 +313,37 @@ final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
     }
 }
 
-private final class RedirectBlockingDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class BoundedProbeSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
-    private var blocked = false
+    private let maxBytes: Int
+    private let secretToRedact: String?
+    private var continuation: CheckedContinuation<(Data, Int), Error>?
+    private var dataTask: URLSessionDataTask?
+    private var buffer = Data()
+    private var statusCode: Int?
+    private var terminalError: Error?
 
-    var didBlockRedirect: Bool {
-        lock.withLock { blocked }
+    init(maxBytes: Int, secretToRedact: String?) {
+        self.maxBytes = maxBytes
+        self.secretToRedact = secretToRedact
+    }
+
+    func start(
+        request: URLRequest,
+        in session: URLSession,
+        continuation: CheckedContinuation<(Data, Int), Error>
+    ) {
+        let task = session.dataTask(with: request)
+        lock.withLock {
+            self.continuation = continuation
+            dataTask = task
+        }
+        task.resume()
+    }
+
+    func cancel() {
+        let task: URLSessionDataTask? = lock.withLock { dataTask }
+        task?.cancel()
     }
 
     func urlSession(
@@ -325,9 +353,78 @@ private final class RedirectBlockingDelegate: NSObject, URLSessionTaskDelegate, 
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        lock.withLock { blocked = true }
+        lock.withLock {
+            if terminalError == nil {
+                terminalError = AIProviderProbeError.redirectRejected
+            }
+        }
         task.cancel()
         completionHandler(nil)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse else {
+            lock.withLock { terminalError = AIProviderProbeError.invalidResponse }
+            completionHandler(.cancel)
+            return
+        }
+        if response.expectedContentLength > Int64(maxBytes) {
+            lock.withLock { terminalError = AIProviderProbeError.responseTooLarge }
+            completionHandler(.cancel)
+            return
+        }
+        lock.withLock { statusCode = http.statusCode }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let exceeded: Bool = lock.withLock {
+            if terminalError != nil {
+                return true
+            }
+            if buffer.count + data.count > maxBytes {
+                terminalError = AIProviderProbeError.responseTooLarge
+                buffer.removeAll(keepingCapacity: false)
+                return true
+            }
+            buffer.append(data)
+            return false
+        }
+        if exceeded {
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let outcome: Result<(Data, Int), Error> = lock.withLock {
+            if let terminalError {
+                return .failure(terminalError)
+            }
+            if let error {
+                if let secret = secretToRedact, !secret.isEmpty,
+                   error.localizedDescription.contains(secret)
+                { // swiftlint:disable:this opening_brace
+                    return .failure(AIProviderProbeError.invalidResponse)
+                }
+                return .failure(error)
+            }
+            guard let statusCode else {
+                return .failure(AIProviderProbeError.invalidResponse)
+            }
+            return .success((buffer, statusCode))
+        }
+        let pending: CheckedContinuation<(Data, Int), Error>? = lock.withLock {
+            let current = continuation
+            continuation = nil
+            dataTask = nil
+            return current
+        }
+        pending?.resume(with: outcome)
     }
 }
 
