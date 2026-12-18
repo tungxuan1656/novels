@@ -112,7 +112,8 @@ final class ControllableStudyController: StudyEngineControlling {
         presetPrompt: String,
         model: ActiveModelSelection,
         provider: AIProviderConfig,
-        providers: [AIProviderConfig]
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel
     ) async throws -> PiTurnResult {
         sendCallCount += 1
         if shouldSuspendSendTurn {

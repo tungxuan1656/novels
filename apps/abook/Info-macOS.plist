@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>vi</string>
 	<key>CFBundleDisplayName</key>
-	<string>ABook</string>
+	<string>Sách</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

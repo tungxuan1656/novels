@@ -10,17 +10,43 @@ extension PiEngine {
         studyToolService.disarm()
     }
 
+    // swiftlint:disable:next function_parameter_count
+    func armServicesForTurn(
+        capability: TurnCapability,
+        sessionId: Int,
+        context: TurnBookContext,
+        baseURL: URL,
+        apiKey: String?,
+        provider: AIProviderConfig
+    ) throws {
+        try bookToolService.arm(capability: capability, context: context)
+        studyToolService.arm(capability: capability, sessionId: sessionId, bookKey: context.bookKey)
+        netProxy.arm(ArmedProviderTransport(
+            capability: capability,
+            baseURL: baseURL,
+            authHeaderStyle: provider.authHeaderStyle,
+            apiKey: apiKey,
+            useExactRequestURL: provider.useExactRequestURL
+        ))
+    }
+
     func resolveTransportCredentials(provider: AIProviderConfig) throws -> (URL, String?) {
-        guard let baseURL = URL(string: provider.baseUrl) else {
+        let resolved: ResolvedProviderEndpoints
+        do {
+            resolved = try AIProviderURLResolver.resolve(
+                baseUrl: provider.baseUrl,
+                useExactRequestURL: provider.useExactRequestURL
+            )
+        } catch {
             throw PiEngineError.invalidProviderURL(provider.baseUrl)
         }
         if provider.requiresAPIKey {
             guard let stored = try keyStore.readKey(forProvider: provider.id), !stored.isEmpty else {
                 throw PiEngineError.missingAPIKey(provider.id)
             }
-            return (baseURL, stored)
+            return (resolved.engineBaseURL, stored)
         }
-        return (baseURL, try? keyStore.readKey(forProvider: provider.id))
+        return (resolved.engineBaseURL, try? keyStore.readKey(forProvider: provider.id))
     }
 
     // swiftlint:disable:next function_parameter_count
@@ -33,7 +59,8 @@ extension PiEngine {
         continueInterrupted: Bool,
         presetId: StudyPromptPresetID,
         presetPrompt: String,
-        model: ActiveModelSelection
+        model: ActiveModelSelection,
+        thinkingLevel: AIThinkingLevel = .off
     ) -> [String: Any] {
         var params: [String: Any] = [
             "sessionId": sessionId,
@@ -48,6 +75,7 @@ extension PiEngine {
             "presetId": presetId.rawValue,
             "presetPrompt": presetPrompt,
             "model": ["provider": model.providerId, "modelId": model.modelId],
+            "thinkingLevel": thinkingLevel.rawValue,
         ]
         if let text {
             params["text"] = text

@@ -9,8 +9,8 @@
 
 Two independent offline-first Apple reading apps in one repository (no shared Swift package):
 
-1. **`novels`** (`apps/novels`) — iPhone & Mac (`iOS/macOS 26.0+`, Vietnamese UI): offline ZIP novel reader with AI chapter rewrite, bilingual VI/EN learning, sentence audio, prefetch, whole-book search, and private iCloud reading-progress sync.
-2. **`abook`** (`apps/abook` + `engines/pi-mobile`, `"ABook"`) — iPhone, iPad & Mac (`iOS/iPadOS/macOS 26.0+`, Vietnamese UI via `Localizable.xcstrings`): local EPUB & native `PDFKit` study reader with embedded static `pi-mobile` AI study agent, Spoiler-Guarded book tools, interactive MCQ quizzes, and Keychain-backed BYOK/self-hosted providers.
+1. **`novels`** (`apps/novels`, `"Truyện"`) — iPhone & Mac (`iOS/macOS 26.0+`, Vietnamese UI): offline ZIP novel reader with AI chapter rewrite, bilingual VI/EN learning, sentence audio, prefetch, whole-book search, and private iCloud reading-progress sync.
+2. **`abook`** (`apps/abook` + `engines/pi-mobile`, `"Sách"`) — iPhone, iPad & Mac (`iOS/iPadOS/macOS 26.0+`, Vietnamese UI via `Localizable.xcstrings`): local EPUB & native `PDFKit` study reader with embedded static `pi-mobile` AI study agent, Spoiler-Guarded book tools, interactive MCQ quizzes, and Keychain-backed BYOK/self-hosted providers.
 
 ## Start here
 

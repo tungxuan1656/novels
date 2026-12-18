@@ -12,4 +12,9 @@ final class TestHostTests: XCTestCase {
         let contentTypes = docTypes.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
         XCTAssertFalse(contentTypes.contains("org.idpf.epub-container"))
     }
+
+    func testHostBundleDisplayNameIsTruyen() {
+        let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        XCTAssertEqual(displayName, "Truyện")
+    }
 }

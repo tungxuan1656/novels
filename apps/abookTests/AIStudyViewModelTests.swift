@@ -10,6 +10,7 @@ private final class MockStudyEngineController: StudyEngineControlling {
         let text: String?
         let continueInterrupted: Bool
         let providerId: String
+        let thinkingLevel: AIThinkingLevel
     }
 
     var isTurnActive = false
@@ -106,13 +107,15 @@ private final class MockStudyEngineController: StudyEngineControlling {
         presetPrompt: String,
         model: ActiveModelSelection,
         provider: AIProviderConfig,
-        providers: [AIProviderConfig]
+        providers: [AIProviderConfig],
+        thinkingLevel: AIThinkingLevel
     ) async throws -> PiTurnResult {
         recordedSends.append(RecordedSend(
             sessionId: sessionId,
             text: text,
             continueInterrupted: continueInterrupted,
-            providerId: provider.id
+            providerId: provider.id,
+            thinkingLevel: thinkingLevel
         ))
         onSendHook?(ownerId, sessionId)
         return nextSendResult

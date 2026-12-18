@@ -1,22 +1,13 @@
 import type { Api, Model, ProviderStreams } from "@earendil-works/pi-ai";
-import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { createModels, createProvider, type MutableModels } from "@earendil-works/pi-ai/models";
 
 /**
- * App-local provider configuration registered via `pi-ai`'s `createProvider(...)`.
- *
- * Security boundary:
- * - Browser-only AuthContext (`fileExists` always returns false, `env` always returns undefined)
- *   prevents any ambient Node fs/os/env lookup.
- * - JS only sees a non-empty placeholder credential (`"abook-placeholder"`); real API keys live
- *   in native Apple Keychain and are injected exclusively inside native `NetProxy`.
- * - Every stream call passes our explicit native `fetch` and `maxRetries: 0` so there are never
- *   hidden background retries outside explicit user Retry.
+ * App-local OpenAI-compatible provider registry (`openai-completions`).
+ * Real API keys stay in native Apple Keychain and are injected inside native `NetProxy`.
  */
 
-export type ProviderProtocol = "openai-completions" | "openai-responses" | "anthropic-messages";
+export type ProviderProtocol = "openai-completions";
 
 export type CustomProviderModel = {
 	id: string;
@@ -31,12 +22,13 @@ export type CustomProvider = {
 	name: string;
 	baseUrl: string;
 	protocol: ProviderProtocol;
+	useExactRequestURL?: boolean;
 	models: CustomProviderModel[];
 };
 
 const PLACEHOLDER_API_KEY = "abook-placeholder";
 
-export function createEngineModels(nativeFetch: typeof fetch): MutableModels {
+export function createEngineModels(_nativeFetch: typeof fetch): MutableModels {
 	return createModels({
 		authContext: {
 			env: async () => undefined,
@@ -46,34 +38,27 @@ export function createEngineModels(nativeFetch: typeof fetch): MutableModels {
 	});
 }
 
-function wrapStreamsWithFetch(base: ProviderStreams, nativeFetch: typeof fetch): ProviderStreams {
-	return {
-		stream(model, context, options) {
-			return base.stream(model, context, {
-				...options,
-				fetch: nativeFetch,
-				maxRetries: 0,
-			});
-		},
-		streamSimple(model, context, options) {
-			return base.streamSimple(model, context, {
-				...options,
-				fetch: nativeFetch,
-				maxRetries: 0,
-			});
-		},
-	};
+function createExactUrlFetch(exactUrl: string, nativeFetch: typeof fetch): typeof fetch {
+	return ((input: RequestInfo | URL, init?: RequestInit) => {
+		if (input instanceof Request) {
+			return nativeFetch(new Request(exactUrl, input), init);
+		}
+		return nativeFetch(exactUrl, init);
+	}) as typeof fetch;
 }
 
-function streamsForProtocol(protocol: ProviderProtocol, nativeFetch: typeof fetch): ProviderStreams {
-	switch (protocol) {
-		case "openai-completions":
-			return wrapStreamsWithFetch(openAICompletionsApi(), nativeFetch);
-		case "openai-responses":
-			return wrapStreamsWithFetch(openAIResponsesApi(), nativeFetch);
-		case "anthropic-messages":
-			return wrapStreamsWithFetch(anthropicMessagesApi(), nativeFetch);
-	}
+function wrapStreamsWithFetch(base: ProviderStreams, providerFetch: typeof fetch): ProviderStreams {
+	return {
+		stream(model, context, options) {
+			return base.stream(model, context, { ...options, fetch: providerFetch, maxRetries: 0 });
+		},
+		streamSimple(model, context, options) {
+			const effectiveModel: Model<Api> = options?.reasoning
+				? { ...model, reasoning: true, thinkingLevelMap: { xhigh: "xhigh" } }
+				: { ...model, reasoning: false };
+			return base.streamSimple(effectiveModel, context, { ...options, fetch: providerFetch, maxRetries: 0 });
+		},
+	};
 }
 
 export function syncProviders(
@@ -91,12 +76,15 @@ export function syncProviders(
 	}
 
 	for (const provider of providers) {
-		const normalizedBaseUrl = provider.baseUrl.replace(/\/+$/, "");
-		const apiStreams = streamsForProtocol(provider.protocol, nativeFetch);
+		const trimmed = provider.baseUrl.trim();
+		const exactUrl = provider.useExactRequestURL ? new URL(trimmed).toString() : trimmed;
+		const normalizedBaseUrl = provider.useExactRequestURL ? exactUrl : trimmed.replace(/\/+$/, "");
+		const providerFetch = provider.useExactRequestURL ? createExactUrlFetch(exactUrl, nativeFetch) : nativeFetch;
+		const apiStreams = wrapStreamsWithFetch(openAICompletionsApi(), providerFetch);
 		const modelList: Model<Api>[] = provider.models.map((item) => ({
 			id: item.id,
 			name: item.name ?? item.id,
-			api: provider.protocol,
+			api: "openai-completions",
 			provider: provider.id,
 			baseUrl: normalizedBaseUrl,
 			reasoning: item.reasoning ?? false,

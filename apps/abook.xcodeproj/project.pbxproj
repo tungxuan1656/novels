@@ -429,7 +429,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = abook/Info.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = "abook/Info-macOS.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "ABook";
+				INFOPLIST_KEY_CFBundleDisplayName = "Sách";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -473,7 +473,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = abook/Info.plist;
 				"INFOPLIST_FILE[sdk=macosx*]" = "abook/Info-macOS.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "ABook";
+				INFOPLIST_KEY_CFBundleDisplayName = "Sách";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (

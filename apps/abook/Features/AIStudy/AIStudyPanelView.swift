@@ -42,7 +42,8 @@ struct AIStudyPanelView: View {
                         localized: "ai.consent.message",
                         defaultValue: """
                         Câu hỏi, đoạn trích đã chọn, lịch sử hội thoại trong phiên và các phần sách mà AI đọc qua \
-                        công cụ sẽ được gửi tới \(provider.name) (\(provider.baseUrl)). Bạn có muốn tiếp tục không?
+                        công cụ sẽ được gửi tới \(provider.name) (\(provider
+                            .finalChatCompletionsURLString)). Bạn có muốn tiếp tục không?
                         """
                     )
                 )
@@ -179,7 +180,7 @@ private extension AIStudyPanelView {
 
     var controlsStrip: some View {
         VStack(spacing: DesignTokens.spacing8) {
-            HStack {
+            HStack(spacing: DesignTokens.spacing8) {
                 Toggle(isOn: $viewModel.spoilerGuardEnabled) {
                     Label(
                         viewModel.spoilerGuardEnabled
@@ -193,6 +194,39 @@ private extension AIStudyPanelView {
                 .controlSize(.mini)
                 .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
                 .accessibilityIdentifier("aiSpoilerGuardToggle")
+
+                Menu {
+                    ForEach(AIThinkingLevel.allCases) { level in
+                        Button {
+                            viewModel.setThinkingLevel(level)
+                        } label: {
+                            HStack {
+                                Text(level.displayName)
+                                if level == viewModel.thinkingLevel {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "brain")
+                            .font(.caption2)
+                        Text(viewModel.thinkingLevel.displayName)
+                            .font(.caption2.weight(.medium))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        viewModel.thinkingLevel == .off
+                            ? Color.secondary.opacity(0.1)
+                            : DesignTokens.accent.opacity(0.16),
+                        in: Capsule()
+                    )
+                }
+                .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
+                .accessibilityLabel(String(localized: "ai.thinking.menuLabel", defaultValue: "Mức suy luận"))
+                .accessibilityIdentifier("aiThinkingLevelMenu")
             }
 
             Picker(

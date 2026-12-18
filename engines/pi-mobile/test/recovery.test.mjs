@@ -964,6 +964,91 @@ test("in-flight read-only transcript load drains cleanly before concurrent writa
 	rmSync(testDir, { recursive: true, force: true });
 });
 
+test("useExactRequestURL sends to the exact URL and thinkingLevel forwards reasoning_effort only when enabled", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-exact-url-thinking-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	const captured = [];
+
+	const exactUrl = "http://127.0.0.1:9999/custom/completions-gateway";
+	const ssePayload = [
+		'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"mock-model","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}\n\n',
+		'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"mock-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}\n\n',
+		"data: [DONE]\n\n",
+	].join("");
+
+	const customFetch = async (input, init) => {
+		const req = new Request(input, init);
+		captured.push({ url: req.url, body: JSON.parse(await req.text()) });
+		return new Response(ssePayload, { status: 200, headers: { "content-type": "text/event-stream" } });
+	};
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: [
+			{
+				id: "exact-local",
+				name: "Exact Local",
+				baseUrl: exactUrl,
+				protocol: "openai-completions",
+				useExactRequestURL: true,
+				models: [{ id: "mock-model", name: "Mock" }],
+			},
+			{
+				id: "exact-root",
+				name: "Exact Root",
+				baseUrl: "http://127.0.0.1:9999",
+				protocol: "openai-completions",
+				useExactRequestURL: true,
+				models: [{ id: "root-model", name: "Root" }],
+			},
+		],
+		customFetch,
+	});
+
+	const session = await runtime.createSession({
+		bookKey: "epub:exact",
+		importId: "imp-1",
+		title: "Exact URL & Thinking",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "exact-local", modelId: "mock-model" },
+	});
+
+	for (const [turnId, provider, modelId, thinkingLevel] of [
+		["turn-off", "exact-local", "mock-model", "off"],
+		["turn-high", "exact-local", "mock-model", "high"],
+		["turn-xhigh", "exact-local", "mock-model", "xhigh"],
+		["turn-root", "exact-root", "root-model", "off"],
+	]) {
+		await runtime.sendTurn({
+			sessionId: session.id,
+			turnId,
+			requestId: `req-${turnId}`,
+			capabilityToken: `cap-${turnId}`,
+			text: `Hello ${turnId}`,
+			bookKey: "epub:exact",
+			importId: "imp-1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 0,
+			presetId: "qa_tutor",
+			presetPrompt: "Be helpful",
+			model: { provider, modelId },
+			thinkingLevel,
+		});
+	}
+
+	assert.equal(captured.length, 4);
+	assert.equal(captured[0].url, exactUrl);
+	assert.equal("reasoning_effort" in captured[0].body, false);
+	assert.equal(captured[1].body.reasoning_effort, "high");
+	assert.equal(captured[2].body.reasoning_effort, "xhigh");
+	assert.equal(captured[3].url, "http://127.0.0.1:9999/");
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 	rmSync(sessionsModulePath, { force: true });

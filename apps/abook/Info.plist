@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>vi</string>
 	<key>CFBundleDisplayName</key>
-	<string>ABook</string>
+	<string>Sách</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -59,7 +59,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ABook cần quyền truy cập mạng cục bộ để kết nối tới máy chủ AI tự lưu trữ (như Ollama hoặc vLLM) trên mạng LAN của bạn.</string>
+	<string>Sách cần quyền truy cập mạng cục bộ để kết nối tới máy chủ AI tự lưu trữ (như Ollama hoặc vLLM) trên mạng LAN của bạn.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>BeVietnamPro-Regular.ttf</string>

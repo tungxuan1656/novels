@@ -26,6 +26,7 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
         case errorEchoingAuth(status: Int)
         case splitErrorEchoingAuth(status: Int)
         case splitStreamEchoingAuth
+        case jsonResponse(status: Int, body: String)
     }
 
     private struct ChunkWaiter {
@@ -281,6 +282,10 @@ final class MockOpenAILoopbackServer: @unchecked Sendable {
                 }
             case let .hangAfterFirstChunk(firstChunk):
                 streamHangingSSE(firstChunk: firstChunk, on: connection)
+            case let .jsonResponse(status, body):
+                let response = "HTTP/1.1 \(status) OK\r\nContent-Type: application/json\r\n"
+                    + "Content-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                sendAndClose(Data(response.utf8), on: connection)
         }
     }
 }
