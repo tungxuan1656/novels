@@ -237,6 +237,7 @@ final class PiEngine: NSObject {
         provider: AIProviderConfig,
         thinkingLevel: AIThinkingLevel = .off,
         expectedAPIKey: String?? = nil,
+        mode: StudyTurnMode? = nil,
         shouldAbortBeforeAdmission: (@MainActor () -> Bool)? = nil
     ) async throws -> PiTurnResult {
         if let stoppingTurnTask {
@@ -280,7 +281,7 @@ final class PiEngine: NSObject {
             apiKey: apiKey,
             provider: provider
         )
-        let params = buildTurnParams(
+        var params = buildTurnParams(
             sessionId: sessionId,
             turnId: turnId,
             capabilityToken: capability.capabilityToken,
@@ -293,6 +294,11 @@ final class PiEngine: NSObject {
             model: model,
             thinkingLevel: thinkingLevel
         )
+        mode?.apply(to: &params)
+        return try await sendTurnCommand(params)
+    }
+
+    private func sendTurnCommand(_ params: [String: Any]) async throws -> PiTurnResult {
         let raw = try await sendCommand("session.send", params: params)
         let dict = raw as? [String: Any] ?? [:]
         return PiTurnResult(

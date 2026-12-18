@@ -4,6 +4,7 @@ import Observation
 enum PendingAISendAction: Equatable {
     case draft
     case continueInterrupted
+    case learnAnswer(LearnAnswer)
 }
 
 @MainActor
@@ -14,6 +15,7 @@ final class AIStudyViewModel {
     let ownerId = UUID()
     let isStandaloneMode: Bool
     let pinnedSessionId: Int?
+    let sessionKind: StudySessionKind
     let format: BookFormat
     let slug: String
     let bookTitle: String
@@ -37,7 +39,6 @@ final class AIStudyViewModel {
     @ObservationIgnored var transcriptLoadGeneration = 0
     @ObservationIgnored var sessionListGeneration = 0
     @ObservationIgnored var pendingSessionRefresh = false
-    @ObservationIgnored var pendingInitialPreset: StudyPromptPresetID?
 
     var sessions: [StudySessionSummary] = []
     var selectedSessionId: Int?
@@ -59,14 +60,6 @@ final class AIStudyViewModel {
     var didDeletePinnedSession = false
 
     var spoilerGuardEnabled = true
-    var selectedPreset: StudyPromptPresetID = .qaTutor {
-        didSet {
-            if selectedPreset != pendingInitialPreset {
-                pendingInitialPreset = nil
-            }
-        }
-    }
-
     var draftText = ""
     var attachedPassage: PassageSelection?
     var pendingSpoilerPassage: PassageSelection?
@@ -109,6 +102,7 @@ final class AIStudyViewModel {
     ) {
         isStandaloneMode = false
         pinnedSessionId = nil
+        sessionKind = .chat
         self.format = format
         self.slug = slug
         currentImportId = importId
@@ -135,6 +129,7 @@ final class AIStudyViewModel {
 
     init(
         pinnedSessionId: Int,
+        sessionKind: StudySessionKind = .chat,
         coordinator: (any StudyEngineControlling)? = nil,
         settingsStore: SettingsStore? = nil,
         keyStore: (any APIKeyStore)? = nil,
@@ -146,6 +141,7 @@ final class AIStudyViewModel {
     ) {
         isStandaloneMode = true
         self.pinnedSessionId = pinnedSessionId
+        self.sessionKind = sessionKind
         selectedSessionId = pinnedSessionId
         format = .epub
         slug = ""
@@ -324,7 +320,6 @@ final class AIStudyViewModel {
         await performPanelBoot()
         isBooting = false
         await drainPendingSessionRefreshIfIdle()
-        pendingInitialPreset = nil
     }
 
     private func performPanelBoot() async {
@@ -355,12 +350,6 @@ extension AIStudyViewModel {
                 self?.refreshSavedProposalKeys()
             }
         }
-    }
-
-    func selectPresetForNextOpen(_ preset: StudyPromptPresetID) {
-        guard !isStreaming else { return }
-        pendingInitialPreset = preset
-        selectedPreset = preset
     }
 
     func canSaveLessonProposal(_ proposal: StudyLessonProposal) -> Bool {

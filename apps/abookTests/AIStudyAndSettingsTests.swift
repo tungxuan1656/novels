@@ -410,23 +410,26 @@ extension AIStudyAndSettingsTests {
         await coordinator.waitForCreateStart()
         center.post(name: .abookStudySessionsDidChange, object: nil, userInfo: ["sessionId": 100])
 
-        // Releasing drain1 must NOT clear create2's busy flag
         coordinator.gateList = false
         coordinator.releaseList()
         await create1.value
         XCTAssertTrue(vm.isCreatingSession)
 
-        // Once create2 finishes, busy flag clears and the second pending refresh drains
         coordinator.releaseCreate()
         await create2.value
         XCTAssertFalse(vm.isCreatingSession)
         XCTAssertEqual(coordinator.listCalls, 2)
     }
 
-    func testGuidedStudyPresetSurvivesBootAndQueuedRefreshDrain() async {
+    func testChatDoesNotSelectLearnSessionDuringQueuedRefresh() async {
         let importId = UUID().uuidString
         let coordinator = GatedStudyCoordinator()
         coordinator.sessions = [
+            StudySessionSummary(
+                id: 2, bookKey: "pdf:book-1", importId: importId, title: "Learn",
+                createdAt: 2, lastActiveAt: 2, spoilerGuardEnabled: true, presetId: "qa_tutor",
+                modelProvider: "openai", modelId: "gpt-test", interruptedTurn: nil, kind: .learn
+            ),
             StudySessionSummary(
                 id: 1, bookKey: "pdf:book-1", importId: importId, title: "Q&A",
                 createdAt: 1, lastActiveAt: 1, spoilerGuardEnabled: true,
@@ -440,7 +443,6 @@ extension AIStudyAndSettingsTests {
             coordinator: coordinator, settingsStore: settingsStore, keyStore: keyStore,
             notificationCenter: center
         )
-        vm.selectPresetForNextOpen(.guidedStudy)
         coordinator.gateList = true
         let boot = Task { await vm.onPanelOpened() }
         await coordinator.waitForListStart()
@@ -449,9 +451,8 @@ extension AIStudyAndSettingsTests {
         coordinator.releaseList()
         await boot.value
         XCTAssertEqual(coordinator.listCalls, 2)
-        XCTAssertEqual(vm.selectedPreset, .guidedStudy)
-        await vm.selectSession(1)
-        XCTAssertEqual(vm.selectedPreset, .qaTutor)
+        XCTAssertEqual(vm.sessions.map(\.id), [1])
+        XCTAssertEqual(vm.selectedSessionId, 1)
     }
 
     func testSourceJumpResolverRequiresExactLiveRevisionAndAllowsDetachedLiveBook() throws {

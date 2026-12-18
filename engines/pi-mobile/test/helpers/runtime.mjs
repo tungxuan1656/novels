@@ -71,7 +71,7 @@ export function sseText(text) {
 	]);
 }
 
-export function sseToolCalls(calls) {
+export function sseToolCalls(calls, text) {
 	const chunks = calls.map((call, index) =>
 		`data: ${JSON.stringify({
 			id: "chatcmpl-tool",
@@ -83,6 +83,7 @@ export function sseToolCalls(calls) {
 					index: 0,
 					delta: {
 						role: index === 0 ? "assistant" : undefined,
+						content: index === 0 ? text : undefined,
 						tool_calls: [{ index, id: call.id, type: "function", function: { name: call.name, arguments: call.argumentsJSON } }],
 					},
 					finish_reason: null,

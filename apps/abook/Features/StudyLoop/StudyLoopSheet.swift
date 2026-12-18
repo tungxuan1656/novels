@@ -62,6 +62,16 @@ struct StudyLoopSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
             #endif
                 .toolbar {
+                    if !model.snapshot.lessons.isEmpty {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(action: onStartGuidedAI) {
+                                Label(
+                                    String(localized: "studyLoop.empty.openAI", defaultValue: "Mở Học cùng sách"),
+                                    systemImage: "graduationcap"
+                                )
+                            }
+                        }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(String(localized: "common.done", defaultValue: "Xong"), action: onClose)
                     }
@@ -113,12 +123,9 @@ private extension StudyLoopSheet {
                 title: String(localized: "studyLoop.empty.title", defaultValue: "Chưa có lộ trình học"),
                 subtitle: String(
                     localized: "studyLoop.empty.subtitle",
-                    defaultValue: """
-                    Mở trợ lý AI, chọn chế độ “Học chủ động” để AI đo lường hiểu biết và đề xuất lộ trình 2–4 bước, \
-                    sau đó lưu về đây để tự học và ôn luyện ngoại tuyến.
-                    """
+                    defaultValue: "Lộ trình đã lưu xuất hiện ở đây. Mở Học cùng sách để bắt đầu bài học mới."
                 ),
-                ctaTitle: String(localized: "studyLoop.empty.openAI", defaultValue: "Mở AI Học chủ động")
+                ctaTitle: String(localized: "studyLoop.empty.openAI", defaultValue: "Mở Học cùng sách")
             )
         } else {
             if model.snapshot.lessons.count > 1 {

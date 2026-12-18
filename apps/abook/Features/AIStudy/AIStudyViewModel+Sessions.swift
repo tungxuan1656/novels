@@ -8,7 +8,7 @@ extension AIStudyViewModel {
         let hadSelectedSession = selectedSessionId != nil
         let previousSelected = selectedSession
         let filterKey: String? = isStandaloneMode ? nil : bookKey
-        let loaded = try await coordinator.listSessions(bookKey: filterKey)
+        let loaded = try await coordinator.listSessions(bookKey: filterKey).filter { $0.kind == sessionKind }
         guard sessionListGeneration == listGen, !isCreatingSession else { return }
 
         if isStandaloneMode, let pinnedId = pinnedSessionId {
@@ -45,7 +45,6 @@ extension AIStudyViewModel {
             await loadTranscript(sessionId: first.id)
         } else {
             selectedSessionId = nil
-            pendingInitialPreset = nil
             invalidatePendingConsentAndPassages()
             clearLoadedSessionState(resetSpoiler: hadSelectedSession)
         }
@@ -101,7 +100,6 @@ extension AIStudyViewModel {
 
     func selectSession(_ sessionId: Int) async {
         guard !isStandaloneMode, !isStreaming, !isCreatingSession, !isUpdatingAttachment else { return }
-        pendingInitialPreset = nil
         selectedSessionId = sessionId
         loadedTranscriptSessionId = nil
         // Fail closed until the selected session's saved Spoiler Guard finishes loading.
@@ -154,9 +152,9 @@ extension AIStudyViewModel {
             refreshSavedProposalKeys()
             hasMoreOlderTranscript = snap.hasMoreOlder
             oldestTranscriptEntryId = snap.oldestEntryId
-            isSessionInterrupted = snap.interrupted || (session.interruptedTurn != nil)
+            isSessionInterrupted = snap.interrupted || (sessionKind != .learn && session.interruptedTurn != nil)
             if !isStreaming {
-                applyLoadedSessionPreferences(session)
+                spoilerGuardEnabled = session.spoilerGuardEnabled
             }
             refreshAttachmentStatus()
             loadedTranscriptSessionId = sessionId
@@ -165,18 +163,6 @@ extension AIStudyViewModel {
             loadedTranscriptSessionId = nil
             spoilerGuardEnabled = true
             errorMessage = error.localizedDescription
-        }
-    }
-
-    private func applyLoadedSessionPreferences(_ session: StudySessionSummary) {
-        spoilerGuardEnabled = session.spoilerGuardEnabled
-        if let pending = pendingInitialPreset {
-            selectedPreset = pending
-            if !isBooting, !pendingSessionRefresh {
-                pendingInitialPreset = nil
-            }
-        } else if let preset = StudyPromptPresetID(rawValue: session.presetId) {
-            selectedPreset = preset
         }
     }
 
@@ -213,7 +199,7 @@ extension AIStudyViewModel {
                 context: makeTurnContexts(forSessionCreation: true).first,
                 bookTitle: bookTitle,
                 title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
-                presetId: selectedPreset,
+                presetId: .qaTutor,
                 model: model
             )
             sessionListGeneration += 1
@@ -223,9 +209,6 @@ extension AIStudyViewModel {
             selectedSessionId = created.id
             loadedTranscriptSessionId = created.id
             spoilerGuardEnabled = created.spoilerGuardEnabled
-            if let preset = StudyPromptPresetID(rawValue: created.presetId) {
-                selectedPreset = preset
-            }
             transcriptItems = []
             quizzes = []
             pendingLiveQuizzes = []
@@ -316,7 +299,12 @@ extension AIStudyViewModel {
             self.streamingThinking = ""
             self.pendingLiveQuizzes = []
             if let snapshot, let currentId = self.selectedSessionId {
-                self.isSessionInterrupted = snapshot.interruptedIds.contains(currentId)
+                if self.sessionKind == .learn {
+                    self.loadedTranscriptSessionId = nil
+                    Task { await self.loadTranscript(sessionId: currentId) }
+                } else {
+                    self.isSessionInterrupted = snapshot.interruptedIds.contains(currentId)
+                }
             } else if snapshot == nil {
                 self.errorMessage = String(
                     localized: "ai.error.engineRestartFailed",

@@ -411,9 +411,11 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         )
     }
 
+    // swiftlint:disable:next function_parameter_count
     func createSession(
         context: TurnBookContext?, bookTitle: String, title: String,
-        presetId: StudyPromptPresetID, model: ActiveModelSelection
+        presetId: StudyPromptPresetID, model: ActiveModelSelection, kind: StudySessionKind,
+        followUp: LearnFollowUpReference?
     ) async throws -> StudySessionSummary {
         if gateCreate {
             await withCheckedContinuation { cont in
@@ -444,7 +446,8 @@ final class GatedStudyCoordinator: StudyEngineControlling {
             presetId: presetId.rawValue,
             modelProvider: model.providerId,
             modelId: model.modelId,
-            interruptedTurn: nil
+            interruptedTurn: nil,
+            kind: kind
         )
         sessions.insert(summary, at: 0)
         return summary
@@ -466,7 +469,7 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         ownerId: UUID, sessionId: Int, contexts: [TurnBookContext], userSources: [StudySourceReference],
         text: String?, continueInterrupted: Bool, presetId: StudyPromptPresetID, presetPrompt: String,
         model: ActiveModelSelection, provider: AIProviderConfig,
-        providers: [AIProviderConfig], thinkingLevel: AIThinkingLevel
+        providers: [AIProviderConfig], thinkingLevel: AIThinkingLevel, mode: StudyTurnMode?
     ) async throws -> PiTurnResult {
         sendTurnCalls += 1
         lastSentText = text

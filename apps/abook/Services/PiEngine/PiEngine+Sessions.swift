@@ -48,10 +48,13 @@ extension PiEngine {
         bookTitle: String = "",
         title: String,
         presetId: StudyPromptPresetID,
-        model: ActiveModelSelection
+        model: ActiveModelSelection,
+        kind: StudySessionKind = .chat,
+        followUp: LearnFollowUpReference? = nil
     ) async throws -> StudySessionSummary {
         var params: [String: Any] = [
             "title": title,
+            "kind": kind.rawValue,
             "spoilerGuardEnabled": context?.spoilerGuardEnabled ?? true,
             "presetId": presetId.rawValue,
             "model": ["provider": model.providerId, "modelId": model.modelId],
@@ -63,6 +66,9 @@ extension PiEngine {
         } else {
             params["bookKey"] = NSNull()
             params["importId"] = NSNull()
+        }
+        if let followUp {
+            params["followUp"] = ["sessionId": followUp.sessionId, "entryId": followUp.entryId]
         }
         let raw = try await sendCommand("session.create", params: params)
         guard let dict = raw as? [String: Any], let parsed = Self.parseSession(dict) else {
@@ -90,7 +96,8 @@ extension PiEngine {
         return parsed
     }
 
-    func deleteSession(sessionId: Int) async throws {
+    @discardableResult
+    func deleteSession(sessionId: Int) async throws -> Set<Int> {
         try studyToolService.validateStoreForDeletion()
         if activeSessionId == sessionId {
             await stopActiveTurn(sessionId: sessionId)
@@ -107,6 +114,7 @@ extension PiEngine {
         if !purgedIds.isEmpty {
             _ = try await sendCommand("session.confirmPurged", params: ["sessionIds": purgedIds])
         }
+        return idSet
     }
 
     func flushPendingPurges() async throws -> [Int] {
@@ -125,8 +133,11 @@ extension PiEngine {
         try studyToolService.validateStoreForDeletion()
         let existing = try await listSessions(bookKey: bookKey)
         let ids = Set(existing.map(\.id))
-        if let activeSessionId, ids.contains(activeSessionId) {
-            await stopActiveTurn(sessionId: activeSessionId)
+        if let activeSessionId {
+            let active = try await listSessions().first { $0.id == activeSessionId }
+            if ids.contains(activeSessionId) || active?.followUp.map({ ids.contains($0.sessionId) }) == true {
+                await stopActiveTurn(sessionId: activeSessionId)
+            }
         }
         let raw = try await sendCommand(
             "session.deleteForBook",

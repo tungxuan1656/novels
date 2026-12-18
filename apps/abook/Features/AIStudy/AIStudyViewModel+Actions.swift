@@ -13,9 +13,11 @@ extension AIStudyViewModel {
     }
 
     func requestAskAI(passage: PassageSelection) {
-        guard !isStreaming, !isStandaloneMode else { return }
+        guard !isStreaming, !isStandaloneMode || sessionKind == .learn else { return }
         errorMessage = nil
-        guard passage.bookKey == bookKey, passage.importId == currentImportId else { return }
+        if !isStandaloneMode, passage.bookKey != bookKey || passage.importId != currentImportId {
+            return
+        }
         let trimmed = passage.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let trimmedNote = passage.noteText?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,6 +91,12 @@ extension AIStudyViewModel {
         switch result {
             case .allowed:
                 attachedPassage = passage
+                if sessionKind == .learn, draftText.isEmpty {
+                    draftText = String(
+                        localized: "learn.reader.selectionGoal",
+                        defaultValue: "Giúp tôi học đoạn trích này."
+                    )
+                }
             case .spoilerBlocked:
                 pendingSpoilerPassage = passage
             case .witnessMismatch:
@@ -113,6 +121,11 @@ extension AIStudyViewModel {
 
     func sendDraft() async {
         await submitAction(.draft)
+    }
+
+    func submitLearnAnswer(_ answer: LearnAnswer) async {
+        guard sessionKind == .learn, selectedSession?.learning?.pendingQuestion?.id == answer.questionId else { return }
+        await submitAction(.learnAnswer(answer))
     }
 
     func retryInterruptedTurn() async {
@@ -155,22 +168,6 @@ extension AIStudyViewModel {
             streamingText = ""
             streamingThinking = ""
         }
-    }
-
-    func isProviderReady(_ provider: AIProviderConfig) -> Bool {
-        guard !provider.models.isEmpty else { return false }
-        if !provider.requiresAPIKey {
-            return true
-        }
-        let key = try? keyStore.readKey(forProvider: provider.id)
-        return !(key ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    func fallbackModelForSessionCreation() -> ActiveModelSelection? {
-        let provider = settingsStore.allProviders().first { !$0.models.isEmpty }
-            ?? AIProviderConfig.builtInProviders.first
-        guard let provider, let firstModel = provider.models.first else { return nil }
-        return ActiveModelSelection(providerId: provider.id, modelId: firstModel.id)
     }
 }
 
@@ -279,7 +276,7 @@ private extension AIStudyViewModel {
             model: model,
             provider: provider
         )
-        guard didSend, activeSendGeneration == attemptGen else { return }
+        guard didSend || sessionKind == .learn, activeSendGeneration == attemptGen else { return }
 
         // Refresh sessions separately so a post-send refresh error never restores an already-sent draft.
         do {
@@ -324,12 +321,13 @@ private extension AIStudyViewModel {
                 userSources: userSources,
                 text: composedText,
                 continueInterrupted: action == .continueInterrupted,
-                presetId: selectedPreset,
-                presetPrompt: settingsStore.promptText(for: selectedPreset),
+                presetId: .qaTutor,
+                presetPrompt: "",
                 model: model,
                 provider: prepared.provider,
                 providers: prepared.providers,
-                thinkingLevel: settingsStore.aiThinkingLevel
+                thinkingLevel: settingsStore.aiThinkingLevel,
+                mode: turnMode(for: action)
             )
             handleCompletedSendResult(
                 result,
@@ -459,8 +457,8 @@ private extension AIStudyViewModel {
            let previousPassage,
            !isBookDeleted,
            !isBookRevisionStale,
-           previousPassage.bookKey == bookKey,
-           previousPassage.importId == currentImportId
+           makeTurnContexts()
+           .contains(where: { $0.bookKey == previousPassage.bookKey && $0.importId == previousPassage.importId })
         { // swiftlint:disable:this opening_brace
             attachedPassage = previousPassage
         }
@@ -474,7 +472,7 @@ private extension AIStudyViewModel {
             context: context,
             bookTitle: bookTitle,
             title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
-            presetId: selectedPreset,
+            presetId: .qaTutor,
             model: model
         )
         sessionListGeneration += 1

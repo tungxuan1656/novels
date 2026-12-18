@@ -4,6 +4,7 @@ import SwiftUI
 struct AIStudyTranscriptListView: View {
     @Bindable var viewModel: AIStudyViewModel
     var onOpenSource: ((StudySourcePeekRequest) -> Void)?
+    var onFollowUp: ((Int) -> Void)?
     @State private var isPinnedToBottom = true
     @State private var hasUnreadStreamingOutput = false
 
@@ -47,8 +48,31 @@ struct AIStudyTranscriptListView: View {
                     }
 
                     ForEach(viewModel.transcriptItems) { item in
-                        transcriptRow(item)
-                            .id(item.id)
+                        if let answerId = item.learnAnswerId,
+                           let question = viewModel.selectedSession?.learning?.questions
+                           .first(where: { $0.id == answerId })
+                        { // swiftlint:disable:this opening_brace
+                            LearningAnswerCard(question: question).id(item.id)
+                        } else {
+                            transcriptRow(item).id(item.id)
+                        }
+                        if viewModel.sessionKind == .learn, item.kind == .assistant,
+                           !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           item.errorMessage == nil, let onFollowUp
+                        { // swiftlint:disable:this opening_brace
+                            Button {
+                                onFollowUp(item.id)
+                            } label: {
+                                Label(
+                                    String(localized: "learn.followUp", defaultValue: "Hỏi thêm về đoạn này"),
+                                    systemImage: "bubble.left.and.text.bubble.right"
+                                )
+                                .font(.subheadline)
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(viewModel.isStreaming || viewModel.isCreatingSession || viewModel
+                                .isSelectedSessionReadOnly)
+                        }
                         if let anchoredQuiz = placement.anchoredByItemId[item.id] {
                             quizCard(anchoredQuiz)
                         }
@@ -225,7 +249,7 @@ private extension AIStudyTranscriptListView {
             Text(
                 String(
                     localized: "ai.empty.title",
-                    defaultValue: "Hỏi đáp, phân tích chương hoặc tạo câu hỏi ôn tập"
+                    defaultValue: "Hỏi, trao đổi hoặc tìm hiểu sâu hơn cùng AI"
                 )
             )
             .font(.system(.title3, design: .serif).weight(.semibold))

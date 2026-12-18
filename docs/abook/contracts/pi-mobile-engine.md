@@ -57,6 +57,13 @@ All book tools execute in Swift via `PiEngine` bridge and pin all 1–5 attached
 
 *(Notes tools `study_notes_read` / `study_notes_write` and short-answer grading cards are deferred beyond Phase 4b.)*
 
+### Adaptive Learn session contract
+
+- `session.create` fixes `kind` to `chat`, `learn`, or an internal `followUp`. Records predating `kind` read as `chat`. The follow-up identifies a committed assistant entry by parent session and entry ID. It is excluded from both top-level lists and purged with its parent. It uses the excerpt, not inherited book access, so it cannot retain a stale Spoiler Guard scope.
+- `session.send` checks the existing kind. For Learn, `learn_ask_question` commits one open MCQ and ends the generation turn, releasing the provider lock. `learn_set_plan` updates bounded topic progress after an answer. Neither is registered for Chat or follow-up turns.
+- A typed `learnAnswer` validates the current question ID, option or unknown, confidence, and optional reasoning. Admit the model request and record the answer atomically in SQLite. Public snapshots omit the pending key and the original question tool arguments. If generation stops after admission, explicit Retry continues that turn without resubmitting the answer.
+- `study_present_quiz` and `study_propose_lesson` remain legacy bridge and replay contracts. App-originated Chat, Learn, and follow-up turns do not expose them to the model.
+
 ## 4. Provider, Streaming `NetProxy` & Storage Details
 
 - **Custom providers:** Define an app-local `CustomProvider` TypeScript type (not a `pi-ai` export) and register user-configured OpenAI-compatible servers via `pi-ai`'s `createProvider(...)`.

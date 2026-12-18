@@ -6,22 +6,26 @@ struct ConversationsListView: View {
     let pdfRepository: any PDFBookRepository
     let progressStore: EPUBProgressStore
     let settingsStore: SettingsStore
+    let kind: StudySessionKind
 
     @State private var viewModel: ConversationsListViewModel
 
     init(
         navigationPath: Binding<[Int]>,
+        kind: StudySessionKind = .chat,
         epubRepository: any EPUBBookRepository,
         pdfRepository: any PDFBookRepository,
         progressStore: EPUBProgressStore,
         settingsStore: SettingsStore
     ) {
         _navigationPath = navigationPath
+        self.kind = kind
         self.epubRepository = epubRepository
         self.pdfRepository = pdfRepository
         self.progressStore = progressStore
         self.settingsStore = settingsStore
         _viewModel = State(wrappedValue: ConversationsListViewModel(
+            sessionKind: kind,
             settingsStore: settingsStore,
             epubRepository: epubRepository,
             pdfRepository: pdfRepository,
@@ -32,7 +36,7 @@ struct ConversationsListView: View {
     var body: some View {
         contentArea
             .background(DesignTokens.backgroundWhite)
-            .navigationTitle(String(localized: "conversations.title", defaultValue: "Hội thoại"))
+            .navigationTitle(listTitle)
         #if os(iOS)
             .toolbarTitleDisplayMode(.large)
         #endif
@@ -60,7 +64,7 @@ struct ConversationsListView: View {
                             }
                         } label: {
                             Label(
-                                String(localized: "conversations.newStandalone", defaultValue: "Hội thoại độc lập"),
+                                standaloneTitle,
                                 systemImage: "bubble.left"
                             )
                         }
@@ -68,13 +72,16 @@ struct ConversationsListView: View {
                             viewModel.showAttachPickerForNewChat = true
                         } label: {
                             Label(
-                                String(localized: "conversations.newWithBook", defaultValue: "Hội thoại với sách..."),
+                                withBookTitle,
                                 systemImage: "book"
                             )
                         }
                     } label: {
                         Label(
-                            String(localized: "conversations.newAction", defaultValue: "Hội thoại mới"),
+                            kind == .learn ? standaloneTitle : String(
+                                localized: "conversations.newAction",
+                                defaultValue: "Hội thoại mới"
+                            ),
                             systemImage: "plus"
                         )
                         .labelStyle(.iconOnly)
@@ -131,6 +138,24 @@ struct ConversationsListView: View {
 }
 
 private extension ConversationsListView {
+    var listTitle: String {
+        kind == .learn
+            ? String(localized: "learn.title", defaultValue: "Học cùng sách")
+            : String(localized: "conversations.title", defaultValue: "Hội thoại")
+    }
+
+    var standaloneTitle: String {
+        kind == .learn
+            ? String(localized: "learn.newTopic", defaultValue: "Học theo chủ đề")
+            : String(localized: "conversations.newStandalone", defaultValue: "Hội thoại độc lập")
+    }
+
+    var withBookTitle: String {
+        kind == .learn
+            ? String(localized: "learn.newWithBook", defaultValue: "Học từ sách...")
+            : String(localized: "conversations.newWithBook", defaultValue: "Hội thoại với sách...")
+    }
+
     @ViewBuilder
     var contentArea: some View {
         if viewModel.isLoading && viewModel.rows.isEmpty {
@@ -139,18 +164,25 @@ private extension ConversationsListView {
         } else if viewModel.rows.isEmpty {
             ContentUnavailableView {
                 Label(
-                    String(localized: "conversations.empty.title", defaultValue: "Chưa có hội thoại"),
+                    kind == .learn
+                        ? String(localized: "learn.empty.title", defaultValue: "Chưa có bài học")
+                        : String(localized: "conversations.empty.title", defaultValue: "Chưa có hội thoại"),
                     systemImage: "bubble.left.and.bubble.right"
                 )
             } description: {
                 Text(
-                    String(
-                        localized: "conversations.empty.description",
-                        defaultValue: "Tạo hội thoại học tập độc lập hoặc đính kèm một cuốn sách để hỏi đáp cùng AI."
-                    )
+                    kind == .learn
+                        ? String(
+                            localized: "learn.empty.description",
+                            defaultValue: "Chọn mục tiêu. AI sẽ hỏi từng câu và điều chỉnh theo câu trả lời."
+                        )
+                        : String(
+                            localized: "chat.empty.description",
+                            defaultValue: "Trao đổi, nghiên cứu hoặc hỏi về sách cùng AI."
+                        )
                 )
             } actions: {
-                Button(String(localized: "conversations.newStandalone", defaultValue: "Hội thoại độc lập")) {
+                Button(standaloneTitle) {
                     Task {
                         if let created = await viewModel.createStandaloneConversation() {
                             navigationPath.append(created.id)
@@ -160,7 +192,7 @@ private extension ConversationsListView {
                 .buttonStyle(.borderedProminent)
                 .tint(DesignTokens.accent)
 
-                Button(String(localized: "conversations.newWithBook", defaultValue: "Hội thoại với sách...")) {
+                Button(withBookTitle) {
                     viewModel.showAttachPickerForNewChat = true
                 }
                 .buttonStyle(.bordered)
@@ -200,7 +232,7 @@ private extension ConversationsListView {
                         .font(DesignTokens.Typography.subheadline.weight(.semibold))
                         .foregroundStyle(DesignTokens.text)
                         .lineLimit(2)
-                    if row.session.interruptedTurn != nil {
+                    if row.session.interruptedTurn != nil, row.session.learning?.pendingQuestion == nil {
                         Image(systemName: "exclamationmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.orange)

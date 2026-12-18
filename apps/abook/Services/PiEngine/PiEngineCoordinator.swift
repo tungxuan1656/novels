@@ -5,9 +5,6 @@ import Foundation
 /// Guarantees:
 /// - Never boots `WKWebView` during Library startup; boots lazily on first AI open or when deleting existing study
 /// data.
-/// - Serializes per-book mutations (book delete, overwrite commit) against AI turn admission.
-/// - Routes stream events and Stop strictly to the owning `AIStudyViewModel` (`ownerId`).
-/// - Defers `providers.sync` while a turn is active so Settings edits in another window never perturb an active stream.
 @MainActor
 final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     static let shared = PiEngineCoordinator()
@@ -17,7 +14,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     private let epubRepository: any EPUBBookRepository
     private let pdfRepository: any PDFBookRepository
     private let keyStore: any APIKeyStore
-    private let notificationCenter: NotificationCenter
+    let notificationCenter: NotificationCenter
 
     private var engine: PiEngine?
     private var activeTurnOwnerId: UUID?
@@ -151,7 +148,9 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         bookTitle: String = "",
         title: String,
         presetId: StudyPromptPresetID,
-        model: ActiveModelSelection
+        model: ActiveModelSelection,
+        kind: StudySessionKind = .chat,
+        followUp: LearnFollowUpReference? = nil
     ) async throws -> StudySessionSummary {
         guard !isDeletingStudyData, !isUpdatingAttachment else {
             throw StudyCoordinatorError.bookMutationInProgress
@@ -183,7 +182,9 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
             bookTitle: bookTitle,
             title: title,
             presetId: presetId,
-            model: model
+            model: model,
+            kind: kind,
+            followUp: followUp
         )
         postSessionsDidChange(sessionId: created.id)
         return created
@@ -249,33 +250,30 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         else {
             throw StudyCoordinatorError.bookMutationInProgress
         }
-        if isTurnActive, activeTurnSessionId != sessionId {
-            throw StudyCoordinatorError.anotherTurnActive
-        }
         isDeletingStudyData = true
         defer { isDeletingStudyData = false }
-        if activeTurnSessionId == sessionId {
+        let activeEngine = try resolveOrCreateEngine()
+        if let activeId = activeTurnSessionId {
+            if activeId != sessionId {
+                let sessions = try await activeEngine.listSessions()
+                guard sessions.contains(where: { $0.id == activeId && $0.followUp?.sessionId == sessionId }) else {
+                    throw StudyCoordinatorError.anotherTurnActive
+                }
+            }
             if let attemptId = activeAttemptId {
                 cancelledAttemptIds.insert(attemptId)
             }
-            await engine?.stopActiveTurn(sessionId: sessionId)
+            await activeEngine.stopActiveTurn(sessionId: activeId)
         }
-        let activeEngine = try resolveOrCreateEngine()
         do {
-            try await activeEngine.deleteSession(sessionId: sessionId)
+            let deletedIds = try await activeEngine.deleteSession(sessionId: sessionId)
+            for id in deletedIds {
+                postSessionsDidChange(sessionId: id)
+            }
         } catch {
             hasPendingPurgesToFlush = true
             throw error
         }
-        postSessionsDidChange(sessionId: sessionId)
-    }
-
-    private func postSessionsDidChange(sessionId: Int) {
-        notificationCenter.post(
-            name: .abookStudySessionsDidChange,
-            object: self,
-            userInfo: ["sessionId": sessionId]
-        )
     }
 
     private func resolveOrCreateEngine() throws -> PiEngine {
@@ -366,7 +364,8 @@ extension PiEngineCoordinator {
         model: ActiveModelSelection,
         provider: AIProviderConfig,
         providers: [AIProviderConfig],
-        thinkingLevel: AIThinkingLevel = .off
+        thinkingLevel: AIThinkingLevel = .off,
+        mode: StudyTurnMode? = nil
     ) async throws -> PiTurnResult {
         guard !isDeletingStudyData, !isUpdatingAttachment else {
             throw StudyCoordinatorError.bookMutationInProgress
@@ -414,6 +413,7 @@ extension PiEngineCoordinator {
             provider: provider,
             thinkingLevel: thinkingLevel,
             expectedAPIKey: .some(expectedAPIKey),
+            mode: mode,
             shouldAbortBeforeAdmission: { [weak self] in
                 guard let self else { return true }
                 return self.cancelledAttemptIds.contains(attemptId)

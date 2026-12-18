@@ -299,7 +299,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hỏi đáp, phân tích chương hoặc tạo câu hỏi ôn tập"
+            "value" : "Hỏi, trao đổi hoặc tìm hiểu sâu hơn cùng AI"
           }
         }
       }
@@ -1383,6 +1383,16 @@
         }
       }
     },
+    "chat.empty.description" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trao đổi, nghiên cứu hoặc hỏi về sách cùng AI."
+          }
+        }
+      }
+    },
     "common.add" : {
       "localizations" : {
         "vi" : {
@@ -1825,6 +1835,266 @@
     },
     "https://api.openai.com" : {
 
+    },
+    "learn.check" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiểm tra hiểu bài"
+          }
+        }
+      }
+    },
+    "learn.confidence" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Độ tự tin: %lld%%"
+          }
+        }
+      }
+    },
+    "learn.confidence.label" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Độ tự tin"
+          }
+        }
+      }
+    },
+    "learn.continue.placeholder" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn muốn học tiếp phần nào?"
+          }
+        }
+      }
+    },
+    "learn.correct" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đúng"
+          }
+        }
+      }
+    },
+    "learn.correctOption" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đáp án: %@"
+          }
+        }
+      }
+    },
+    "learn.defaultTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bài học %lld"
+          }
+        }
+      }
+    },
+    "learn.empty.description" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn mục tiêu. AI sẽ hỏi từng câu và điều chỉnh theo câu trả lời."
+          }
+        }
+      }
+    },
+    "learn.empty.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có bài học"
+          }
+        }
+      }
+    },
+    "learn.followUp" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỏi thêm về đoạn này"
+          }
+        }
+      }
+    },
+    "learn.goal.placeholder" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn muốn học gì? Nêu chương, trang hoặc chủ đề…"
+          }
+        }
+      }
+    },
+    "learn.newTopic" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Học theo chủ đề"
+          }
+        }
+      }
+    },
+    "learn.newWithBook" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Học từ sách..."
+          }
+        }
+      }
+    },
+    "learn.plan" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kế hoạch học"
+          }
+        }
+      }
+    },
+    "learn.plan.position" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kế hoạch học · %lld/%lld"
+          }
+        }
+      }
+    },
+    "learn.prediction" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử dự đoán"
+          }
+        }
+      }
+    },
+    "learn.probe" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khảo sát kiến thức"
+          }
+        }
+      }
+    },
+    "learn.reader.selectionGoal" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giúp tôi học đoạn trích này."
+          }
+        }
+      }
+    },
+    "learn.reader.unitGoal" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giúp tôi học nội dung của %@."
+          }
+        }
+      }
+    },
+    "learn.reasoning" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vì sao bạn chọn đáp án này? (không bắt buộc)"
+          }
+        }
+      }
+    },
+    "learn.revisit" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cần xem lại"
+          }
+        }
+      }
+    },
+    "learn.selection" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Học đoạn này"
+          }
+        }
+      }
+    },
+    "learn.startError" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tạo bài học. Kiểm tra cấu hình AI."
+          }
+        }
+      }
+    },
+    "learn.submit" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nộp câu trả lời"
+          }
+        }
+      }
+    },
+    "learn.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Học cùng sách"
+          }
+        }
+      }
+    },
+    "learn.unknown" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tôi chưa biết"
+          }
+        }
+      }
     },
     "library.delete.failed" : {
       "localizations" : {
@@ -3811,7 +4081,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Mở AI Học chủ động"
+            "value" : "Mở Học cùng sách"
           }
         }
       }
@@ -3822,7 +4092,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Mở trợ lý AI, chọn chế độ “Học chủ động” để AI đo lường hiểu biết và đề xuất lộ trình 2–4 bước, sau đó lưu về đây để tự học và ôn luyện ngoại tuyến."
+            "value" : "Lộ trình đã lưu xuất hiện ở đây. Mở Học cùng sách để bắt đầu bài học mới."
           }
         }
       }

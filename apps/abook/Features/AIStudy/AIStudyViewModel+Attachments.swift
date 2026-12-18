@@ -312,7 +312,7 @@ extension AIStudyViewModel {
         pendingConsentAttachmentSignature = nil
         outboundConsentProvider = nil
         showOutboundConsentAlert = false
-        isSessionInterrupted = updated.interruptedTurn != nil
+        isSessionInterrupted = updated.learning?.pendingQuestion == nil && updated.interruptedTurn != nil
         spoilerGuardEnabled = updated.spoilerGuardEnabled
         if let idx = sessions.firstIndex(where: { $0.id == updated.id }) {
             sessions[idx] = updated
@@ -425,7 +425,7 @@ extension AIStudyViewModel {
 
     func composeUserPrompt(draft: String, passage: PassageSelection?) -> String {
         guard let passage else { return draft }
-        let unitLabel = format == .epub
+        let unitLabel = passage.bookKey.hasPrefix("epub:")
             ? String(localized: "ai.passage.chapterUnit", defaultValue: "Chương \(passage.unitIndex + 1)")
             : String(localized: "ai.passage.pageUnit", defaultValue: "Trang \(passage.unitIndex + 1)")
         var headerBlock = "> [\(unitLabel)] \(passage.text)"

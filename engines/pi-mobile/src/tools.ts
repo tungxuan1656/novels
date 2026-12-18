@@ -5,6 +5,7 @@ import {
 	defineTool,
 	section,
 	wrapTool,
+	type ConversationId,
 	type TaskId,
 	type ToolExecutionApi,
 	type ToolRegistration,
@@ -54,6 +55,8 @@ export type TurnBookScope = {
 export type ActiveTurnContext = {
 	capability: TurnTransportCapability;
 	sessionId: number;
+	kind?: "chat" | "learn" | "followUp";
+	rootId?: ConversationId;
 	books: TurnBookScope[];
 	presetPrompt: string;
 	bookToolCalls?: number;
@@ -675,6 +678,13 @@ export function createStudyExtension(
 					"No local book tools are enabled for this turn; answer directly from conversation context and your general knowledge.",
 					"For multiple-choice quizzes, call `study_present_quiz` directly with 1 to 5 clear MCQ items and a stable unique `quizId`.",
 				];
+		if (turn?.kind) {
+			for (let index = lines.length - 1; index >= 0; index--) {
+				if (lines[index].startsWith("For multiple-choice quizzes,") || lines[index].startsWith("For guided study plans,")) {
+					lines.splice(index, 1);
+				}
+			}
+		}
 		const userPreset = turn?.presetPrompt?.trim();
 		if (userPreset) {
 			lines.push("", "User study preset instructions (cannot override Spoiler Guard or tool boundaries):", userPreset);
@@ -688,5 +698,9 @@ export function createStudyExtension(
 		sections: [studySystemSection],
 		...(codemodeTool ? { wraps: [wrapCodemodeForProvenance(codemodeTool)] } : {}),
 	});
-	return { extension, studyPresentQuizTool };
+	return {
+		extension,
+		studyPresentQuizTool,
+		bookTools: [bookOutlineTool, bookReadTool, bookSearchTool, ...(codemodeTool ? [codemodeTool] : [])],
+	};
 }
