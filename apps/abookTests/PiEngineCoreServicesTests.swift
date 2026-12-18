@@ -1,6 +1,7 @@
 // swiftlint:disable trailing_comma
 @testable import abook
 import Foundation
+import SQLite3
 import XCTest
 
 @MainActor
@@ -75,6 +76,52 @@ final class PiEngineCoreServicesTests: XCTestCase {
         ) as? [[String: Any]]
         XCTAssertEqual(rows?.count, 0, "Uncommitted transaction must have been rolled back on engine loss")
         await service.close()
+    }
+
+    func testReadOnlyReopenWithLiveOpenWALDoesNotMutateSourceOrLeaveSnapshots() async throws {
+        try FileManager.default.createDirectory(at: sessionsDir, withIntermediateDirectories: true)
+        let dbURL = sessionsDir.appendingPathComponent("live_wal.sqlite")
+        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
+        let shmURL = URL(fileURLWithPath: dbURL.path + "-shm")
+
+        var writerDB: OpaquePointer?
+        XCTAssertEqual(
+            sqlite3_open_v2(dbURL.path, &writerDB, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil),
+            SQLITE_OK
+        )
+        defer { sqlite3_close(writerDB) }
+        for sql in [
+            "PRAGMA journal_mode=WAL;",
+            "PRAGMA wal_autocheckpoint=0;",
+            "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);",
+            "INSERT INTO notes (body) VALUES ('committed-in-live-wal');",
+        ] {
+            XCTAssertEqual(sqlite3_exec(writerDB, sql, nil, nil, nil), SQLITE_OK, sql)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: walURL.path))
+
+        let beforeDB = try Data(contentsOf: dbURL)
+        let beforeWAL = try Data(contentsOf: walURL)
+        let beforeSHM = try? Data(contentsOf: shmURL)
+
+        let service = SQLiteService(databaseURL: dbURL)
+        await service.resetForNewGeneration(1)
+        _ = try await service.handle(method: "open", params: ["generation": 1, "mode": "readOnly"])
+        let rows = try await service.handle(
+            method: "all",
+            params: ["generation": 1, "sql": "SELECT body FROM notes"]
+        ) as? [[String: Any]]
+        XCTAssertEqual(rows?.first?["body"] as? String, "committed-in-live-wal")
+        await service.close()
+
+        XCTAssertEqual(try Data(contentsOf: dbURL), beforeDB)
+        XCTAssertEqual(try Data(contentsOf: walURL), beforeWAL)
+        XCTAssertEqual(try? Data(contentsOf: shmURL), beforeSHM)
+        let snapshotRoot = sessionsDir.appendingPathComponent(".ro-snapshots", isDirectory: true)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: snapshotRoot.path),
+            "Read-only reopen must not leave orphan snapshots"
+        )
     }
 }
 
@@ -327,6 +374,46 @@ extension PiEngineCoreServicesTests {
         ] {
             XCTAssertFalse(try transport.allows(targetURL: XCTUnwrap(URL(string: denied))))
         }
+
+        // Keyless LAN provider skips Keychain reads completely during transport credential resolution
+        let throwingStore = ThrowingKeyStore()
+        let engine = PiEngine(
+            bundleDirectory: tempDir,
+            sessionsDirectory: sessionsDir,
+            epubRepository: FileEPUBRepository(root: epubsRoot),
+            pdfRepository: FilePDFRepository(root: pdfsRoot),
+            keyStore: throwingStore
+        )
+        let keylessProvider = AIProviderConfig(
+            id: "ollama-lan",
+            name: "Ollama LAN",
+            baseUrl: "http://127.0.0.1:11434",
+            protocolType: .openAICompletions,
+            models: [AIModelConfig(id: "llama3", name: "llama3")],
+            isBuiltIn: false,
+            requiresAPIKey: false,
+            authHeaderStyle: .none
+        )
+        let (resolvedURL, resolvedKey) = try engine.resolveTransportCredentials(provider: keylessProvider)
+        XCTAssertEqual(resolvedURL.absoluteString, "http://127.0.0.1:11434/v1")
+        XCTAssertNil(resolvedKey)
+        XCTAssertEqual(throwingStore.readCalls, 0)
+    }
+}
+
+private final class ThrowingKeyStore: APIKeyStore, @unchecked Sendable {
+    enum StubError: Error { case denied }
+    var readCalls = 0
+
+    func readKey(forProvider providerId: String) throws -> String? {
+        readCalls += 1
+        throw StubError.denied
+    }
+
+    func saveKey(_ key: String, forProvider providerId: String) throws {}
+    func deleteKey(forProvider providerId: String) throws {}
+    func hasKey(forProvider providerId: String) -> Bool {
+        false
     }
 }
 

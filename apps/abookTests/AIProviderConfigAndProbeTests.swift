@@ -211,3 +211,244 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
         }
     }
 }
+
+actor GatedProbeService: AIProviderProbing {
+    var modelsToReturn: [String] = []
+    var fetchCalls = 0
+    private var continuation: CheckedContinuation<[String], any Error>?
+    private var waitingReady: CheckedContinuation<Void, Never>?
+    private var didStart = false
+    private var didReleaseEarly = false
+
+    func configure(models: [String], resetGate: Bool = false) {
+        modelsToReturn = models
+        if resetGate {
+            continuation = nil
+            waitingReady = nil
+            didStart = false
+            didReleaseEarly = false
+        }
+    }
+
+    func waitUntilStarted() async {
+        if didStart {
+            return
+        }
+        await withCheckedContinuation { waitingReady = $0 }
+    }
+
+    func releaseFetch() {
+        if let cont = continuation {
+            continuation = nil
+            cont.resume(returning: modelsToReturn)
+        } else {
+            didReleaseEarly = true
+        }
+    }
+
+    func fetchModels(baseUrl: String, useExactRequestURL: Bool, apiKey: String?) async throws -> [String] {
+        fetchCalls += 1
+        if didReleaseEarly {
+            didReleaseEarly = false
+            didStart = true
+            waitingReady?.resume()
+            waitingReady = nil
+            return modelsToReturn
+        }
+        return try await withCheckedThrowingContinuation { cont in
+            continuation = cont
+            didStart = true
+            waitingReady?.resume()
+            waitingReady = nil
+        }
+    }
+
+    func testConnection(
+        baseUrl: String,
+        useExactRequestURL: Bool,
+        apiKey: String?,
+        modelId: String?
+    ) async throws -> AIProviderTestResult {
+        AIProviderTestResult(modelId: modelId ?? "stub", latencyMs: 10, statusCode: 200)
+    }
+}
+
+final class FaultingAPIKeyStore: APIKeyStore, @unchecked Sendable {
+    enum Fault: Error { case denied }
+    private var storage: [String: String] = [:]
+    var failRead = false
+    var failSave = false
+    var failDelete = false
+    var readCalls = 0
+    var deleteCalls = 0
+
+    func rawValue(forProvider id: String) -> String? {
+        storage[id]
+    }
+
+    func seed(_ key: String, forProvider id: String) {
+        storage[id] = key
+    }
+
+    func readKey(forProvider providerId: String) throws -> String? {
+        readCalls += 1
+        if failRead {
+            throw Fault.denied
+        }
+        return storage[providerId]
+    }
+
+    func saveKey(_ key: String, forProvider providerId: String) throws {
+        if failSave {
+            throw Fault.denied
+        }
+        storage[providerId] = key
+    }
+
+    func deleteKey(forProvider providerId: String) throws {
+        deleteCalls += 1
+        if failDelete {
+            throw Fault.denied
+        }
+        storage.removeValue(forKey: providerId)
+    }
+
+    func hasKey(forProvider providerId: String) -> Bool {
+        (try? readKey(forProvider: providerId)) != nil
+    }
+}
+
+@MainActor
+final class GatedStudyCoordinator: StudyEngineControlling {
+    var isTurnActive = false
+    var sessions: [StudySessionSummary] = []
+    var sendTurnCalls = 0
+    var listCalls = 0
+    private var nextSessionId = 1
+    var gateCreate = false
+    var gateList = false
+    private var createCont: CheckedContinuation<Void, Never>?
+    private var createReady: CheckedContinuation<Void, Never>?
+    private var createStarted = false
+    private var listCont: CheckedContinuation<Void, Never>?
+    private var listReady: CheckedContinuation<Void, Never>?
+    private var listStarted = false
+
+    func waitForCreateStart() async {
+        if createStarted {
+            return
+        }
+        await withCheckedContinuation { createReady = $0 }
+    }
+
+    func releaseCreate() {
+        createStarted = false
+        let cont = createCont
+        createCont = nil
+        cont?.resume()
+    }
+
+    func waitForListStart() async {
+        if listStarted {
+            return
+        }
+        await withCheckedContinuation { listReady = $0 }
+    }
+
+    func releaseList() {
+        listStarted = false
+        let cont = listCont
+        listCont = nil
+        cont?.resume()
+    }
+
+    func registerEventHandler(ownerId: UUID, handler: @escaping (PiEngineStreamEvent) -> Void) {}
+    func unregisterEventHandler(ownerId: UUID) {}
+    func registerTerminationHandler(ownerId: UUID, handler: @escaping (PiOpenSnapshot?) -> Void) {}
+    func unregisterTerminationHandler(ownerId: UUID) {}
+    func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {}
+    func stopTurn(ownerId: UUID, sessionId: Int?) async {}
+    func deleteSession(sessionId: Int) async throws {}
+
+    func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
+        PiOpenSnapshot(sessions: sessions, interruptedIds: [], pendingPurgeIds: [])
+    }
+
+    func listSessions(bookKey: String?) async throws -> [StudySessionSummary] {
+        listCalls += 1
+        if gateList {
+            await withCheckedContinuation { cont in
+                listCont = cont
+                listStarted = true
+                listReady?.resume()
+                listReady = nil
+            }
+        }
+        return sessions
+    }
+
+    func transcript(sessionId: Int, limit: Int?, beforeEntryId: Int?) async throws -> PiTranscriptSnapshot {
+        PiTranscriptSnapshot(
+            session: sessions.first { $0.id == sessionId }, items: [], quizzes: [], interrupted: false
+        )
+    }
+
+    func createSession(
+        context: TurnBookContext?, bookTitle: String, title: String,
+        presetId: StudyPromptPresetID, model: ActiveModelSelection
+    ) async throws -> StudySessionSummary {
+        if gateCreate {
+            await withCheckedContinuation { cont in
+                createCont = cont
+                createStarted = true
+                createReady?.resume()
+                createReady = nil
+            }
+        }
+        let id = nextSessionId
+        nextSessionId += 1
+        let attachments = context.map {
+            [BookAttachment(
+                alias: "b1", bookKey: $0.bookKey, importId: $0.importId,
+                title: bookTitle, spoilerGuardEnabled: $0.spoilerGuardEnabled
+            )]
+        } ?? []
+        let summary = StudySessionSummary(
+            id: id,
+            bookKey: context?.bookKey ?? "",
+            importId: context?.importId ?? "",
+            attachments: attachments,
+            nextAttachmentAliasIndex: attachments.isEmpty ? 1 : 2,
+            title: title,
+            createdAt: Date().timeIntervalSince1970,
+            lastActiveAt: nil,
+            spoilerGuardEnabled: context?.spoilerGuardEnabled ?? true,
+            presetId: presetId.rawValue,
+            modelProvider: model.providerId,
+            modelId: model.modelId,
+            interruptedTurn: nil
+        )
+        sessions.insert(summary, at: 0)
+        return summary
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func updateAttachment(
+        sessionId: Int, expectedAlias: String?, expectedNextAliasIndex: Int,
+        oldBookKey: String?, newContext: TurnBookContext?, newBookTitle: String
+    ) async throws -> StudySessionSummary {
+        guard let existing = sessions.first(where: { $0.id == sessionId }) else { throw BookToolError.bookNotFound }
+        return existing
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func sendTurn(
+        ownerId: UUID, sessionId: Int, context: TurnBookContext?, text: String?,
+        continueInterrupted: Bool, presetId: StudyPromptPresetID, presetPrompt: String,
+        model: ActiveModelSelection, provider: AIProviderConfig,
+        providers: [AIProviderConfig], thinkingLevel: AIThinkingLevel
+    ) async throws -> PiTurnResult {
+        sendTurnCalls += 1
+        return PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)
+    }
+}

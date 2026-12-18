@@ -2,6 +2,7 @@
 
 // swiftlint:disable trailing_comma
 import Foundation
+import WebKit
 import XCTest
 
 @MainActor
@@ -17,6 +18,51 @@ final class EPUBSecurityValidationTests: XCTestCase {
         if let tempDir {
             try? FileManager.default.removeItem(at: tempDir)
         }
+    }
+
+    func testEncodedTraversalRejectedAndOfflineEPUBPolicyCompiles() async throws {
+        // Post-decode parent traversal beyond archive root must be rejected
+        XCTAssertNil(EPUBPathResolver.resolveReference("%2e%2e/%2e%2e/etc/passwd", relativeToBaseDir: "OEBPS"))
+        XCTAssertNil(EPUBPathResolver.resolveReference("%2e%2e/secret.txt", relativeToBaseDir: ""))
+        XCTAssertNil(EPUBPathResolver.resolveReference("https://evil.example/a.xhtml", relativeToBaseDir: "OEBPS"))
+        XCTAssertEqual(
+            EPUBPathResolver.resolveReference("../Styles/main.css#h1", relativeToBaseDir: "OEBPS/Text"),
+            ResolvedEPUBReference(path: "OEBPS/Styles/main.css", fragment: "h1")
+        )
+
+        // Prepared chapter HTML strips network/base/refresh tags, and CSP + WebKit offline rules lock down network
+        let rawHTML = """
+        <html><head>
+        <base href="https://evil.example/">
+        <meta http-equiv="refresh" content="0;url=https://evil.example/">
+        <link rel="preconnect" href="https://evil.example/">
+        </head><body><p>Hello</p></body></html>
+        """
+        let preparedData = EPUBHTMLPreparer.prepareChapterHTML(Data(rawHTML.utf8), css: "body { color: #111; }")
+        let prepared = try XCTUnwrap(String(bytes: preparedData, encoding: .utf8))
+        XCTAssertFalse(prepared.contains("<base"))
+        XCTAssertFalse(prepared.contains("http-equiv=\"refresh\""))
+        XCTAssertFalse(prepared.contains("preconnect"))
+        XCTAssertFalse(prepared.contains("<script"))
+
+        let csp = EPUBThemeCSS.contentSecurityPolicy
+        for directive in [
+            "default-src 'none'",
+            "script-src 'none'",
+            "connect-src 'none'",
+            "frame-src 'none'",
+            "base-uri 'none'",
+        ] {
+            XCTAssertTrue(csp.contains(directive), "Missing CSP directive: \(directive)")
+        }
+
+        let ruleId = "test-\(UUID().uuidString)"
+        let ruleList = try await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: ruleId,
+            encodedContentRuleList: EPUBOfflineContentRules.rulesJSON
+        )
+        XCTAssertNotNil(ruleList)
+        try? await WKContentRuleListStore.default().removeContentRuleList(forIdentifier: ruleId)
     }
 
     func testArchiveRejectsHygieneTraversalDeflateOversizeAndSpoofedHeaderSize() throws {

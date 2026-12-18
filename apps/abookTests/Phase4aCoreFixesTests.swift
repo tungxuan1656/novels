@@ -3,46 +3,6 @@
 import Foundation
 import XCTest
 
-private final class GatedProbeService: AIProviderProbing, @unchecked Sendable {
-    var modelsToReturn: [String] = []
-    private var continuation: CheckedContinuation<[String], any Error>?
-    private var waitingReady: CheckedContinuation<Void, Never>?
-    private var didStart = false
-
-    func waitUntilStarted() async {
-        if didStart {
-            return
-        }
-        await withCheckedContinuation { continuation in
-            waitingReady = continuation
-        }
-    }
-
-    func releaseFetch() {
-        let cont = continuation
-        continuation = nil
-        cont?.resume(returning: modelsToReturn)
-    }
-
-    func fetchModels(baseUrl: String, useExactRequestURL: Bool, apiKey: String?) async throws -> [String] {
-        didStart = true
-        waitingReady?.resume()
-        waitingReady = nil
-        return try await withCheckedThrowingContinuation { cont in
-            continuation = cont
-        }
-    }
-
-    func testConnection(
-        baseUrl: String,
-        useExactRequestURL: Bool,
-        apiKey: String?,
-        modelId: String?
-    ) async throws -> AIProviderTestResult {
-        AIProviderTestResult(modelId: modelId ?? "stub", latencyMs: 10, statusCode: 200)
-    }
-}
-
 @MainActor
 final class Phase4aCoreFixesTests: XCTestCase {
     private var suiteName: String!
@@ -233,7 +193,7 @@ final class Phase4aCoreFixesTests: XCTestCase {
 
     func testMultiWindowStaleFetchModelsDoesNotMergeAfterEndpointOrKeyChange() async {
         let probe = GatedProbeService()
-        probe.modelsToReturn = ["stale-openai-model"]
+        await probe.configure(models: ["stale-openai-model"])
         let winA = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
         let winB = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
 
@@ -248,11 +208,23 @@ final class Phase4aCoreFixesTests: XCTestCase {
         await probe.waitUntilStarted()
         winB.saveAPIKey("sk-key-B", forProviderId: "openai")
 
-        probe.releaseFetch()
+        await probe.releaseFetch()
         await fetchTask.value
 
         XCTAssertEqual(settingsStore.provider(withId: "openai")?.models, [])
         XCTAssertNil(winA.probeStatusMessage)
+
+        // While Window A's fetch is in flight, Window B removes a model: stale fetch must NOT resurrect it
+        _ = settingsStore.addManualModel("gpt-removed", toProviderId: "openai")
+        settingsStore.setActiveModel(ActiveModelSelection(providerId: "openai", modelId: "gpt-removed"))
+        await probe.configure(models: ["gpt-removed", "gpt-fresh"], resetGate: true)
+        let fetchTask2 = Task { await winA.fetchModelsForSelectedProvider() }
+        await probe.waitUntilStarted()
+        winB.removeModel(modelId: "gpt-removed", fromProviderId: "openai")
+        await probe.releaseFetch()
+        await fetchTask2.value
+        XCTAssertEqual(settingsStore.provider(withId: "openai")?.models, [])
+        XCTAssertNil(settingsStore.aiActiveModel)
     }
 
     func testLibrarySearchMatcherHandlesVietnameseDiacriticsAndDStroke() {
@@ -278,6 +250,158 @@ final class Phase4aCoreFixesTests: XCTestCase {
             item: book,
             normalizedQuery: LibrarySearchMatcher.normalize("khong co")
         ))
+    }
+}
+
+extension Phase4aCoreFixesTests {
+    func testSettingsOriginBindingFailsClosedOnKeyFaultsRejectedURLAndKeylessProbe() async {
+        let faultStore = FaultingAPIKeyStore()
+        faultStore.seed("sk-origin-A", forProvider: "openai")
+        let probe = GatedProbeService()
+        await probe.configure(models: ["m1"])
+        let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: faultStore, probeService: probe)
+        vm.selectProvider(id: "openai")
+
+        // 1) Even when readKey fails, origin change must still attempt deleteKey and abort if deleteKey fails
+        faultStore.failRead = true
+        faultStore.failDelete = true
+        vm.draftBaseURL = "https://other.example.com"
+        XCTAssertFalse(vm.commitSelectedProviderEdits())
+        XCTAssertEqual(settingsStore.provider(withId: "openai")?.baseUrl, "https://api.openai.com")
+        XCTAssertEqual(faultStore.rawValue(forProvider: "openai"), "sk-origin-A")
+        // Same via applyPreset
+        vm.applyPreset(.custom)
+        XCTAssertEqual(settingsStore.provider(withId: "openai")?.baseUrl, "https://api.openai.com")
+        XCTAssertEqual(faultStore.rawValue(forProvider: "openai"), "sk-origin-A")
+
+        // When deleteKey succeeds (while readKey still fails), A's key is deleted before B commits
+        faultStore.failDelete = false
+        XCTAssertTrue(vm.commitSelectedProviderEdits())
+        XCTAssertEqual(settingsStore.provider(withId: "openai")?.baseUrl, "https://other.example.com")
+        XCTAssertNil(faultStore.rawValue(forProvider: "openai"))
+
+        // 2) Dirty invalid URL + key intended for B must NOT save against still-live other.example.com
+        faultStore.failRead = false
+        vm.draftBaseURL = "not-a-valid-url"
+        vm.draftAPIKey = "sk-intended-for-B"
+        XCTAssertFalse(vm.commitDraftAPIKey(forProviderId: "openai"))
+        vm.flushCurrentDrafts()
+        XCTAssertNil(faultStore.rawValue(forProvider: "openai"))
+
+        // 3) Key-write failure propagates to probe caller (zero probe calls)
+        vm.draftBaseURL = "https://other.example.com"
+        faultStore.failSave = true
+        await vm.fetchModelsForSelectedProvider()
+        let callsAfterSaveFault = await probe.fetchCalls
+        XCTAssertEqual(callsAfterSaveFault, 0)
+
+        // 4) Keyless provider skips Keychain reads during probes
+        faultStore.failSave = false
+        faultStore.failRead = true
+        let local = vm.addProvider(from: .custom)
+        vm.selectProvider(id: local.id)
+        let readsBefore = faultStore.readCalls
+        await probe.releaseFetch()
+        await vm.fetchModelsForSelectedProvider()
+        await vm.testConnectionForSelectedProvider()
+        XCTAssertEqual(faultStore.readCalls, readsBefore)
+    }
+
+    func testViewModelAdmissionRejectsLoweredSpoilerCeilingAndChangedDestination() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vm-admit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let pdfURL = tempDir.appendingPathComponent("guide.pdf")
+        try PDFTestBuilder.writePDF(
+            to: pdfURL, title: "Guide", pages: ["Trang 1 mở đầu.", "Trang 2 bí mật Spoiler."], outlineTitles: []
+        )
+        let pdfRepo = FilePDFRepository(root: tempDir.appendingPathComponent("pdfs", isDirectory: true))
+        let staged = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(staged)
+
+        _ = settingsStore.addManualModel("gpt-test", toProviderId: "openai")
+        settingsStore.setActiveModel(ActiveModelSelection(providerId: "openai", modelId: "gpt-test"))
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        if let provider = settingsStore.provider(withId: "openai") {
+            settingsStore.recordConsent(forProvider: provider)
+        }
+
+        let coordinator = GatedStudyCoordinator()
+        var committedUnit = 1
+        let vm = AIStudyViewModel(
+            format: .pdf, slug: staged.book.id, importId: staged.book.importId.uuidString, bookTitle: "Guide",
+            committedSpoilerUnitProvider: { committedUnit },
+            coordinator: coordinator, settingsStore: settingsStore, keyStore: keyStore,
+            pdfRepository: pdfRepo, notificationCenter: center
+        )
+        let passage = PassageSelection(
+            bookKey: staged.book.bookKey, importId: staged.book.importId.uuidString,
+            unitIndex: 1, text: "Trang 2 bí mật Spoiler."
+        )
+        vm.attachedPassage = passage
+        vm.draftText = "Giải thích trang 2"
+        coordinator.gateCreate = true
+        let send1 = Task { await vm.sendDraft() }
+        await coordinator.waitForCreateStart()
+        committedUnit = 0
+        coordinator.releaseCreate()
+        await send1.value
+        XCTAssertEqual(coordinator.sendTurnCalls, 0)
+        XCTAssertEqual(vm.pendingSpoilerPassage, passage)
+        XCTAssertEqual(vm.draftText, "Giải thích trang 2")
+
+        // Second case: changing provider destination while suspended blocks send and requests consent
+        vm.pendingSpoilerPassage = nil
+        vm.attachedPassage = nil
+        vm.selectedSessionId = nil
+        committedUnit = 1
+        let send2 = Task { await vm.sendDraft() }
+        await coordinator.waitForCreateStart()
+        _ = settingsStore.patchProvider(id: "openai", patch: AIProviderFieldPatch(baseUrl: "https://new.example.com"))
+        coordinator.releaseCreate()
+        await send2.value
+        XCTAssertEqual(coordinator.sendTurnCalls, 0)
+        XCTAssertTrue(vm.showOutboundConsentAlert)
+    }
+
+    func testIdleRefreshDrainDoesNotUnlockConcurrentSecondCreate() async {
+        _ = settingsStore.addManualModel("gpt-test", toProviderId: "openai")
+        settingsStore.setActiveModel(ActiveModelSelection(providerId: "openai", modelId: "gpt-test"))
+        let coordinator = GatedStudyCoordinator()
+        let vm = AIStudyViewModel(
+            format: .pdf, slug: "book-1", importId: UUID().uuidString, bookTitle: "Book 1",
+            committedSpoilerUnitProvider: { 0 },
+            coordinator: coordinator, settingsStore: settingsStore, keyStore: keyStore,
+            notificationCenter: center
+        )
+        vm.hasOpenedPanel = true
+
+        coordinator.gateCreate = true
+        coordinator.gateList = true
+        let create1 = Task { await vm.createNewSession() }
+        await coordinator.waitForCreateStart()
+        // Post notification while create1 is busy -> marks pendingSessionRefresh
+        center.post(name: .abookStudySessionsDidChange, object: nil, userInfo: ["sessionId": 99])
+        coordinator.releaseCreate()
+        // Wait for create1's idle drain to suspend in listSessions
+        await coordinator.waitForListStart()
+
+        // Start create2 while drain1 is suspended; post a second notification while create2 is busy
+        let create2 = Task { await vm.createNewSession() }
+        await coordinator.waitForCreateStart()
+        center.post(name: .abookStudySessionsDidChange, object: nil, userInfo: ["sessionId": 100])
+
+        // Releasing drain1 must NOT clear create2's busy flag
+        coordinator.gateList = false
+        coordinator.releaseList()
+        await create1.value
+        XCTAssertTrue(vm.isCreatingSession)
+
+        // Once create2 finishes, busy flag clears and the second pending refresh drains
+        coordinator.releaseCreate()
+        await create2.value
+        XCTAssertFalse(vm.isCreatingSession)
+        XCTAssertEqual(coordinator.listCalls, 2)
     }
 }
 

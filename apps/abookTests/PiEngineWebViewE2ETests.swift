@@ -41,6 +41,8 @@ final class PiEngineWebViewE2ETests: XCTestCase {
         let model: ActiveModelSelection
         let context: TurnBookContext
         let keyStore: InMemoryAPIKeyStore
+        let pdfRepo: FilePDFRepository
+        let book: PDFBook
     }
 
     private func makeTestFixture() async throws -> E2EFixture {
@@ -91,7 +93,15 @@ final class PiEngineWebViewE2ETests: XCTestCase {
         )
         engine = created
         _ = try await created.startIfNeeded(providers: [provider])
-        return E2EFixture(engine: created, provider: provider, model: model, context: context, keyStore: keyStore)
+        return E2EFixture(
+            engine: created,
+            provider: provider,
+            model: model,
+            context: context,
+            keyStore: keyStore,
+            pdfRepo: pdfRepo,
+            book: staged.book
+        )
     }
 
     func testRealWebViewToolCallingStreamingAndSecretIsolation() async throws {
@@ -150,7 +160,57 @@ final class PiEngineWebViewE2ETests: XCTestCase {
         for fileURL in files where !fileURL.hasDirectoryPath {
             XCTAssertNil(try Data(contentsOf: fileURL).range(of: secretBytes))
         }
+
+        try await assertCorruptQuizPreflightAndLibraryDeletePreserveConversation(
+            fixture: fixture,
+            sessionId: session.id
+        )
     }
+
+    private func assertCorruptQuizPreflightAndLibraryDeletePreserveConversation(
+        fixture: E2EFixture,
+        sessionId: Int
+    ) async throws {
+        // 1) Corrupt quiz sidecar preflight must fail deletion before touching SQLite or corrupt bytes
+        let quizStoreURL = sessionsDir.appendingPathComponent("presented_quizzes.json")
+        let corruptBytes = Data("{corrupt-quiz-sidecar".utf8)
+        try corruptBytes.write(to: quizStoreURL)
+        do {
+            try await fixture.engine.deleteSession(sessionId: sessionId)
+            XCTFail("Expected deleteSession to fail when quiz sidecar is unreadable")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: quizStoreURL), corruptBytes)
+        let transcriptAfterFailedDelete = try await fixture.engine.transcript(sessionId: sessionId)
+        XCTAssertFalse(transcriptAfterFailedDelete.items.isEmpty)
+
+        // 2) Deleting the attached book through LibraryViewModel removes the book but keeps the conversation
+        let suiteName = "e2e-lib-delete-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let libraryVM = LibraryViewModel(
+            epubRepository: FileEPUBRepository(root: epubsRoot),
+            pdfRepository: fixture.pdfRepo,
+            epubProgressStore: EPUBProgressStore(defaults: defaults),
+            sessionCleanup: NoOpSessionCleanup(),
+            notificationCenter: NotificationCenter()
+        )
+        await libraryVM.deletePDFConfirmed(fixture.book)
+        XCTAssertNil(try fixture.pdfRepo.book(slug: fixture.book.id))
+        let survivingSessions = try await fixture.engine.listSessions(bookKey: nil)
+        XCTAssertTrue(survivingSessions.contains { $0.id == sessionId })
+        let survivingTranscript = try await fixture.engine.transcript(sessionId: sessionId)
+        XCTAssertFalse(survivingTranscript.items.isEmpty)
+    }
+}
+
+@MainActor
+private final class NoOpSessionCleanup: StudySessionCleanup {
+    func reserveBookMutation(bookKey: String) -> Bool {
+        true
+    }
+
+    func releaseBookMutation(bookKey: String) {}
+    func invalidateActiveTurn(forBookKey bookKey: String) async {}
 }
 
 extension PiEngineWebViewE2ETests {

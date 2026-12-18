@@ -319,8 +319,12 @@ final class AIStudyViewModel {
         guard !isBooting, !isCreatingSession else { return }
         isBooting = true
         errorMessage = nil
-        defer { isBooting = false }
+        await performPanelBoot()
+        isBooting = false
+        await drainPendingSessionRefreshIfIdle()
+    }
 
+    private func performPanelBoot() async {
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
             guard !isCreatingSession else { return }
@@ -328,7 +332,5 @@ final class AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
-        isBooting = false
-        await drainPendingSessionRefreshIfIdle()
     }
 }

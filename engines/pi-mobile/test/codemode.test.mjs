@@ -153,8 +153,8 @@ test("codemode executes parallel book_search/book_read, enforces Spoiler Guard, 
 			`Filtered book_search/book_read output must reach second LLM turn; got: ${toolOutputText}`,
 		);
 		assert.ok(
-			toolOutputText.includes("spoiler_blocked") || toolOutputText.includes("blocked"),
-			"Spoiler-blocked unit must fail",
+			toolOutputText.includes("spoiler_blocked"),
+			`Spoiler-blocked unit must report spoiler_blocked; got: ${toolOutputText}`,
 		);
 		assert.ok(
 			toolOutputText.includes('"quizExposed":false') || toolOutputText.includes('"quizExposed": false'),
@@ -263,6 +263,7 @@ test("abrupt crash mid-codemode (committed journal + pending child tool) replays
 	});
 
 	let sessionId;
+	let crashingTurn;
 	try {
 		await runtime1.openReadOnly();
 		const session = await runtime1.createSession({
@@ -275,32 +276,39 @@ test("abrupt crash mid-codemode (committed journal + pending child tool) replays
 		});
 		sessionId = session.id;
 
-		const crashingTurn = runtime1
-			.sendTurn({
-				sessionId,
-				turnId: "turn-crash-cm",
-				requestId: "req-crash-cm",
-				capabilityToken: "cap-crash-cm",
-				text: "Run two-step codemode",
-				bookKey: "pdf:crash-cm",
-				importId: "imp-1",
-				attachmentAlias: "b1",
-				spoilerGuardEnabled: true,
-				maxAllowedUnit: 0,
-				presetId: "qa_tutor",
-				presetPrompt: "",
-				model: { provider: "mock-local", modelId: "mock-model" },
-			})
-			.catch(() => {});
+		crashingTurn = runtime1.sendTurn({
+			sessionId,
+			turnId: "turn-crash-cm",
+			requestId: "req-crash-cm",
+			capabilityToken: "cap-crash-cm",
+			text: "Run two-step codemode",
+			bookKey: "pdf:crash-cm",
+			importId: "imp-1",
+			attachmentAlias: "b1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 0,
+			presetId: "qa_tutor",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
 
-		await secondCallPending;
+		const outcome = await Promise.race([
+			secondCallPending.then(() => "ready"),
+			crashingTurn.then(
+				() => "settled_early",
+				(err) => {
+					throw err;
+				},
+			),
+		]);
+		assert.equal(outcome, "ready", "Expected codemode turn to pause on second nested book_read");
 		// Snapshot while step 1 is committed in pi.codemode.journal and step 2 child tool is live!
 		copySqliteSnapshot(liveDbPath, crashSnapshotPath);
 		copySqliteSnapshot(liveDbPath, crashSnapshotRetryPath);
-		releaseSecondCall?.();
-		await runtime1.closeHarness();
-		await crashingTurn;
 	} finally {
+		releaseSecondCall?.();
+		await runtime1.closeHarness().catch(() => {});
+		await crashingTurn?.catch(() => {});
 		restoreBridge1();
 	}
 
@@ -504,4 +512,3 @@ test("useExactRequestURL sends exact URL, thinkingLevel forwards reasoning_effor
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 });
-

@@ -81,7 +81,8 @@ extension SettingsStore {
         forProviderId id: String,
         modelIds: [String],
         expectedBaseUrl: String,
-        expectedUseExactRequestURL: Bool
+        expectedUseExactRequestURL: Bool,
+        expectedModelIds: [String]? = nil
     ) -> AIProviderConfig? {
         var current = allProviders()
         guard let idx = current.firstIndex(where: { $0.id == id }) else {
@@ -90,6 +91,9 @@ extension SettingsStore {
         guard current[idx].baseUrl == expectedBaseUrl,
               current[idx].useExactRequestURL == expectedUseExactRequestURL
         else {
+            return nil
+        }
+        if let expectedModelIds, current[idx].models.map(\.id) != expectedModelIds {
             return nil
         }
         var didChange = false
