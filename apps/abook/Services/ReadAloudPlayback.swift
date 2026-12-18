@@ -117,6 +117,9 @@ final class ReadAloudPlayback {
             Self.owner?.stop(deactivateSession: false)
             Self.owner = self
         }
+        if isCurrent?() == false {
+            discardClips()
+        }
         synthesize = synthesis
         isCurrent = whileValid
         if phase == .finished {

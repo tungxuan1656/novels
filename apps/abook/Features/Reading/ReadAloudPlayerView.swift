@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 struct ReadAloudPlayerView: View {
@@ -71,13 +72,13 @@ struct ReadAloudPlayerView: View {
             }
         }
         #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+        .onReceive(audioNotifications(AVAudioSession.interruptionNotification)) { note in
             let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             if kind == AVAudioSession.InterruptionType.began.rawValue {
                 playback?.pause(deactivateSession: false)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { note in
+        .onReceive(audioNotifications(AVAudioSession.routeChangeNotification)) { note in
             let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
                 playback?.pause()
@@ -267,6 +268,12 @@ struct ReadAloudPlayerView: View {
 }
 
 private extension ReadAloudPlayerView {
+    #if os(iOS)
+    func audioNotifications(_ name: Notification.Name) -> some Publisher<Notification, Never> {
+        NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main)
+    }
+    #endif
+
     func prepare() async {
         guard playback == nil, preparationError == nil else { return }
         do {

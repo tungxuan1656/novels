@@ -75,6 +75,27 @@ struct ReadAloudPlaybackTests {
         #expect(await fixture.speech.calls == ["First"])
     }
 
+    @Test func resumeDiscardsPausedAudioFromAnOldConfiguration() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["Sentence"])
+        defer { player.stop() }
+        var revision = 1
+        player.play(whileValid: { revision == 1 }, using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await wait { player.phase == .playing }
+        player.pause()
+        revision = 2
+        player.play(whileValid: { revision == 2 }, using: fixture.synthesis)
+        #expect(fixture.clips[0].starts == 1)
+        #expect(fixture.clips[0].stopped)
+        #expect(player.phase == .loading)
+        try await fixture.speech.waitForCalls(2)
+        await fixture.speech.complete(1)
+        try await wait { fixture.clips.count == 2 }
+        #expect(player.phase == .playing)
+    }
+
     @Test func pauseCancelsLookaheadButResumesTheSameAudio() async throws {
         let fixture = PlaybackFixture()
         let player = fixture.player(rows: ["One", "Two"])

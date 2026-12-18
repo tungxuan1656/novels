@@ -1,6 +1,6 @@
 # Task: ABook EPUB Read Aloud
 
-- **Status:** active; implementation approved.
+- **Status:** blocked on signed-device and deployed-service verification; implementation and code review are complete.
 - **Owner:** agent (Antigravity design and implementation review; independent PR review before handoff).
 - **Acceptance:** [EPUB Read Aloud](../docs/abook/product/epub-read-aloud.md#6-acceptance-and-verification) owns product behavior and verification criteria. Keep EPUB-only, VieNeu-only, foreground-only scope.
 - **Start:** Owner approved implementation, PR, and review. The owner selected the existing HTTP endpoint on the private tailnet. Local implementation and tests do not require access to that server.
@@ -12,12 +12,12 @@
 - [x] **VieNeu client and Settings.** Independently of EPUB input, add a native client and replace the placeholder in `apps/abook/Features/Settings/SettingsView.swift`. Persist URL, voice, and destination consent locally, and the optional destination-bound key in Keychain. Localize controls and HTTP confirmations in `Localizable.xcstrings`. Use an injected `URLSession` with `URLProtocol` fixtures to test strict IPv4 validation, no Bearer token before confirmation, response bounds, and exact request bodies; verify redirect blocking at the session boundary. Reject stale probe results against both the saved revision and draft. Preserve iOS/iPadOS ATS policy; use the documented narrow CIDR exception in `apps/abook/Info-macOS.plist`, recorded in `SECURITY.md`. Verify both policies on signed builds.
 - [x] **Playback session and reader integration.** Keep session state independent of the reader, using prepared text and a configuration snapshot. Allow one process-wide playback owner. Observe `.abookLibraryDidChange` and the dedicated TTS settings revision while the sheet is open; invalidate only the pinned source or effective configuration. Test consent, one lookahead, takeover by a second window, and late responses with controllable synthesis and audio completion. Wire the speaker into `EPUBReaderView`; put secondary actions in an overflow menu at narrow widths rather than increasing header height against the fixed `EPUBThemeCSS` insets. Verify accessibility, unchanged reader jumps/progress/peek, and no PDF controls.
 - [ ] **Check the private deployment.** With a signed iPhone, iPad, and Mac on the intended tailnet, verify the prerequisite route and voice discovery, including auth if configured. Use a synthetic phrase or EPUB for speech, verify actual WAV decoding, and record first-audio and inter-clip delays against the spec's caps. Check the disconnected case without real credentials or book text. Check native audio interruptions, two-window takeover, and compact/regular accessibility. No private credentials, endpoints, or passages belong in the PR.
-- [ ] **Verify and hand off.** Run full `./init.sh` before completion, commit, or push. Record review, verification, PR link, and any device coverage limits here.
+- [x] **Verify and hand off the code.** Run full `./init.sh` before commit or push. Record review, verification, PR link, and remaining device coverage limits here.
 
 ## Evidence and Next Action
 
 - Fast-forwarded to `origin/main` at `dc74174`; baseline `./init.sh --app abook --quick` passed.
 - Antigravity reviewed design, reader integration, and implementation. Addressed sentence focus on cached audio start, response buffering and cancellation, interruption and window ownership, narrow layout, stale alerts, and error recovery.
-- A separate reviewer audited Settings and transport. Addressed versioned Keychain records, stale playback/configuration checks, stale discovery results, and the separate HTTP disclosures.
-- Full `./init.sh` passed for both apps, including ABook's iPhone/iPad simulator and unsigned macOS builds, iOS unit suite, and pi-mobile checks. Plist lint, Markdown link checks, and `git diff --check` passed.
-- Review branch: `tungxuan1656/feat/implement-tts`. No deployed server or signed-device evidence yet; keep release gated on those checks.
+- A separate reviewer audited Settings, transport, and playback. Addressed versioned Keychain records, stale discovery results, and separate HTTP disclosures; delivered audio notifications on the main queue and added a regression test for paused clips using superseded settings. Antigravity re-reviewed the follow-up and reported no new code blockers.
+- Full `./init.sh` passed for both apps, including ABook's iPhone/iPad simulator and unsigned macOS builds, all 74 ABook iOS tests, and pi-mobile checks. Plist lint, Markdown link checks, and `git diff --check` passed.
+- [Draft PR #74](https://github.com/tungxuan1656/novels/pull/74) from `tungxuan1656/feat/implement-tts`. Next action: run the private-deployment checklist and record evidence before marking ready. No private server or signed device was used in this task.
