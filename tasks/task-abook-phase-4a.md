@@ -36,19 +36,21 @@
 
 ## Acceptance Criteria
 
-- [ ] Legacy sessions without `attachments` open read-only with zero DB writes, normalize to `b1` (next `b2`), and never reuse aliases across detach/upgrade.
-- [ ] Book deletion keeps conversations intact with `"Sách không còn trên máy"` badge; explicit conversation delete retains retryable ID-only purge across SQLite, quiz sidecar, and read-only snapshots; unreadable `presented_quizzes.json` refuses destructive overwrite on both `presentQuiz` and `deleteSession`.
-- [ ] 0-book turns arm provider + quiz tools while blocking both direct and nested `codemode` book tools; deleting an unrelated book does not abort an active 0-book turn.
-- [ ] CAS `session.updateAttachment` prevents stale-window clobbering (including empty → attached → empty ABA) and enforces attachment match at Send.
-- [ ] Two-tab root (`Thư viện` | `Hội thoại`), Reader inspector filtering, committed reading location injection, and Library `.searchable` work across iPhone, iPad, and macOS.
-- [ ] Transcript pagination returns identical ascending order on read-only & writable paths, anchors inline quizzes cleanly across page boundaries, renders settled block Markdown, and respects user scroll-up while streaming.
-- [ ] Multiwindow Settings field patches preserve sibling edits/deletes; `AIProviderProbeService` blocks redirects and rejects non-completion 2xx responses.
+- [x] Legacy sessions without `attachments` open read-only with zero DB writes, normalize to `b1` (next `b2`), and never reuse aliases across detach/upgrade.
+- [x] Book deletion keeps conversations intact with `"Sách không còn trên máy"` badge; explicit conversation delete retains retryable ID-only purge across SQLite, quiz sidecar, and read-only snapshots; unreadable `presented_quizzes.json` refuses destructive overwrite on both `presentQuiz` and `deleteSession`.
+- [x] 0-book turns arm provider + quiz tools while blocking both direct and nested `codemode` book tools; deleting an unrelated book does not abort an active 0-book turn.
+- [x] CAS `session.updateAttachment` prevents stale-window clobbering (including empty → attached → empty ABA) and enforces attachment match at Send.
+- [x] Two-tab root (`Thư viện` | `Hội thoại`), Reader inspector filtering, committed reading location injection, and Library `.searchable` work across iPhone, iPad, and macOS.
+- [x] Transcript pagination returns identical ascending order on read-only & writable paths, anchors inline quizzes cleanly across page boundaries, renders settled block Markdown, and respects user scroll-up while streaming.
+- [x] Multiwindow Settings field patches preserve sibling edits/deletes; `AIProviderProbeService` blocks redirects and rejects non-completion 2xx responses.
 - [ ] Full `./init.sh` (all apps) passes with 0 lint/format violations and independent impartial `pi` reviewer (`--effort high`) approves `main..HEAD`.
 
 ## Verification Evidence
 
-- Pending implementation.
+- `2026-12-18` (pre-review `c25f674`): `./init.sh` (all apps) passed — SwiftFormat + SwiftLint `--strict` (0 violations across 249 files), `novels` iOS 26.5 + macOS build + `novelsTests`, `pi-mobile` typecheck + bundle gate + 22/22 Node tests, `abook` iOS 26.5 + iPadOS 26.2 + macOS build + all `abookTests`.
+- Coverage limits (not exercised by simulator/unsigned checks): minimum-OS (26.0) runtime behavior, signed macOS Data Protection Keychain, signed Finder/Open With sandboxing, live-network EPUB isolation, live cloud/LAN Ollama-vLLM end-to-end smoke checks, and interactive two-window iPad drag/resize checks.
+- Pending independent impartial `pi` reviewer (`--effort high`) approval.
 
 ## Next Action
 
-Commit Phase 4a docs checkpoint, then implement Engine/Storage, Conversations Tab/UI, and Core Fixes in logical commits before running full `./init.sh` and independent `pi` review.
+Push branch, open PR #66, and run independent impartial `pi` review (`--effort high`) against `main..HEAD`.
