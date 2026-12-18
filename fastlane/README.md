@@ -21,7 +21,7 @@ For _fastlane_ installation instructions, see [Installing _fastlane_](https://do
 [bundle exec] fastlane ios prepare
 ```
 
-Prepare iOS signing with automatic signing
+Prepare iOS signing with automatic signing (app:novels|abook)
 
 ### ios build
 
@@ -29,7 +29,7 @@ Prepare iOS signing with automatic signing
 [bundle exec] fastlane ios build
 ```
 
-Build iOS IPA (development export by default)
+Build iOS IPA (development export by default; app:novels|abook)
 
 ### ios upload
 
@@ -37,7 +37,7 @@ Build iOS IPA (development export by default)
 [bundle exec] fastlane ios upload
 ```
 
-Upload iOS artifact to Diawi
+Upload iOS artifact to Diawi (app:novels|abook; validates IPA bundle ID)
 
 ### ios distribute
 
@@ -45,7 +45,7 @@ Upload iOS artifact to Diawi
 [bundle exec] fastlane ios distribute
 ```
 
-Prepare + build + upload iOS IPA to Diawi (path: bypasses fresh build output)
+Prepare + build + upload iOS IPA to Diawi (app:novels|abook; path: uploads existing IPA; validates bundle ID)
 
 ----
 
