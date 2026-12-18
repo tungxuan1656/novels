@@ -3717,6 +3717,17 @@
         }
       }
     },
+    "studyLoop.action.writeAnswer" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Viết câu trả lời"
+          }
+        }
+      }
+    },
     "studyLoop.delete.action" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {

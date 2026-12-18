@@ -42,6 +42,8 @@ struct StudyLoopSheet: View {
                         }
                     }
                     .padding(DesignTokens.spacing16)
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
                 }
             }
             .navigationTitle(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
@@ -152,7 +154,7 @@ private extension StudyLoopSheet {
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(lesson.goal)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
@@ -198,58 +200,29 @@ private extension StudyLoopSheet {
 
     func activeStepCard(lesson: StudyLesson, step: StudyLessonStep) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing12) {
-            Text(step.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(DesignTokens.accent)
-
-            Text(step.checkQuestion)
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !model.stepRevealed {
-                stepInputGate
-            } else {
-                stepRevealedSection(lesson: lesson, step: step)
+            StudyQuestionPanel(question: step.checkQuestion) {
+                Text(step.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
-        }
-        .padding(DesignTokens.spacing16)
-        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-    }
 
-    var stepInputGate: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
-            TextField(
-                String(
-                    localized: "studyLoop.step.answerPlaceholder",
-                    defaultValue: "Dự đoán và giải thích vì sao bạn nghĩ vậy..."
-                ),
-                text: $model.stepDraftText,
-                axis: .vertical
-            )
-            .lineLimit(3 ... 6)
-            .textFieldStyle(.roundedBorder)
-
-            HStack(spacing: 8) {
-                Button {
-                    _ = model.submitStepReasoning()
-                } label: {
-                    Text(String(localized: "studyLoop.action.checkAnswer", defaultValue: "Kiểm tra & Xem giải thích"))
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accent)
-                .disabled(model.stepDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button {
-                    model.revealStepWithoutAttempt()
-                } label: {
-                    Text(String(
-                        localized: "studyLoop.action.notSureReveal",
-                        defaultValue: "Chưa chắc · Xem giải thích"
-                    ))
-                    .font(.caption)
-                }
-                .buttonStyle(.bordered)
+            if model.stepRevealed {
+                stepRevealedSection(lesson: lesson, step: step)
+            } else {
+                StudyRecallActions(
+                    question: step.checkQuestion,
+                    placeholder: String(
+                        localized: "studyLoop.step.answerPlaceholder",
+                        defaultValue: "Dự đoán và giải thích vì sao bạn nghĩ vậy..."
+                    ),
+                    onSubmit: { answer in
+                        guard model.activeLesson?.id == lesson.id, model.activeStep?.id == step.id,
+                              !model.stepRevealed else { return false }
+                        model.stepDraftText = answer
+                        return model.submitStepReasoning()
+                    },
+                    onReveal: { model.revealStepWithoutAttempt() }
+                )
             }
         }
     }
