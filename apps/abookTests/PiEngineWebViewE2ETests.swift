@@ -368,6 +368,67 @@ extension PiEngineWebViewE2ETests {
             }
         }
     }
+
+    func testSessionDeletionPreflightsLessonStorePurgesBothSidecarsAndPreservesBookStudyLoop() async throws {
+        let fixture = try await makeTestFixture()
+        let session = try await fixture.engine.createSession(
+            context: fixture.context, title: "Phiên Học Chủ Động", presetId: .guidedStudy, model: fixture.model
+        )
+        enqueueQuizAndLessonTurn()
+        let res = try await fixture.engine.sendTurn(
+            sessionId: session.id, context: fixture.context, text: "Tạo quiz và lộ trình",
+            presetId: .guidedStudy, presetPrompt: "", model: fixture.model, provider: fixture.provider
+        )
+        XCTAssertEqual(res.status, "done")
+        let snap = try await fixture.engine.transcript(sessionId: session.id)
+        XCTAssertEqual(snap.quizzes.count, 1)
+        let proposal = try XCTUnwrap(snap.lessonProposals.first)
+
+        let loopStore = StudyLoopStore(epubsRoot: epubsRoot, pdfsRoot: pdfsRoot)
+        _ = try loopStore.saveProposal(
+            proposal, format: .pdf, slug: fixture.book.id, expectedImportId: fixture.book.importId
+        )
+
+        let lessonsURL = sessionsDir.appendingPathComponent("presented_lessons.json")
+        let validLessonsBytes = try Data(contentsOf: lessonsURL)
+        try Data("{corrupt".utf8).write(to: lessonsURL, options: .atomic)
+        do {
+            try await fixture.engine.deleteSession(sessionId: session.id)
+            XCTFail("Expected deleteSession to fail preflight on corrupt presented_lessons.json")
+        } catch {}
+        let remainingBeforeRestore = try await fixture.engine.listSessions().map(\.id)
+        XCTAssertEqual(remainingBeforeRestore, [session.id])
+
+        try validLessonsBytes.write(to: lessonsURL, options: .atomic)
+        try await fixture.engine.deleteSession(sessionId: session.id)
+        let remainingAfterDelete = try await fixture.engine.listSessions()
+        XCTAssertTrue(remainingAfterDelete.isEmpty)
+        XCTAssertTrue(fixture.engine.studyToolService.quizzes(forSessionId: session.id).isEmpty)
+        XCTAssertTrue(fixture.engine.studyToolService.lessons(forSessionId: session.id).isEmpty)
+        let survived = try loopStore.load(format: .pdf, slug: fixture.book.id, expectedImportId: fixture.book.importId)
+        XCTAssertEqual(survived.lessons.count, 1)
+        XCTAssertEqual(survived.practiceCards.count, 1)
+    }
+
+    private func enqueueQuizAndLessonTurn() {
+        let quizJSON = """
+        {"quizId":"q-purge-1","questions":[{"id":"q1","question":"Độ phức tạp?",\
+        "options":["O(n)","O(n log n)"],"correctIndex":1,"explanation":"Merge Sort là O(n log n)."}]}
+        """
+        let lessonJSON = """
+        {"proposalId":"prop-purge-1","goal":"Nắm độ phức tạp Merge Sort","steps":[\
+        {"id":"s1","title":"Chia đôi","checkQuestion":"Chia mấy phần?","rationale":"2 phần.","unitIndex":0},\
+        {"id":"s2","title":"Trộn","checkQuestion":"Chi phí trộn?","rationale":"O(n).","unitIndex":0}],\
+        "practicePrompt":{"id":"p1","prompt":"Nếu chia 3 phần?","rationale":"Vẫn O(n log n).","unitIndex":0}}
+        """
+        server.enqueue(.toolCallsThenAnswer(
+            calls: [
+                .init(id: "call_q", name: "study_present_quiz", argumentsJSON: quizJSON),
+                .init(id: "call_l", name: "study_propose_lesson", argumentsJSON: lessonJSON),
+            ],
+            finalText: "Đã tạo quiz và lộ trình học."
+        ))
+    }
 }
 
 // swiftlint:enable trailing_comma

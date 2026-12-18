@@ -1,3 +1,4 @@
+// swiftlint:disable trailing_comma
 @testable import abook
 import Foundation
 import XCTest
@@ -116,3 +117,154 @@ final class EPUBRepositoryTests: XCTestCase {
         XCTAssertNil(store.position(for: staged2.book))
     }
 }
+
+extension EPUBRepositoryTests {
+    func testStudyLoopStoreTransactionsDedupDeleteCascadeCorruptSidecarAndRevisionLock() throws {
+        let epubURL = tempDir.appendingPathComponent("loop.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: epubURL, title: "Sách Học Tập")
+        let repo = FileEPUBRepository(root: repoRoot)
+        let stagedV1 = try repo.stageImport(from: epubURL)
+        try repo.commitImport(stagedV1)
+        let slug = stagedV1.book.id
+        let v1Id = stagedV1.book.importId
+        let storeA = StudyLoopStore(epubsRoot: repoRoot, pdfsRoot: tempDir.appendingPathComponent("pdfs"))
+        let storeB = StudyLoopStore(epubsRoot: repoRoot, pdfsRoot: tempDir.appendingPathComponent("pdfs"))
+
+        let proposal = StudyLessonProposal(
+            sessionId: 7,
+            proposalId: "p-1",
+            bookKey: BookFormat.epub.bookKey(slug: slug),
+            importId: v1Id.uuidString,
+            goal: "Hiểu cơ chế chiết khấu",
+            steps: [
+                StudyLessonProposalStep(id: "s1", title: "Bước 1", checkQuestion: "Q1?", rationale: "R1", unitIndex: 0),
+                StudyLessonProposalStep(id: "s2", title: "Bước 2", checkQuestion: "Q2?", rationale: "R2", unitIndex: 1),
+            ],
+            practicePrompt: StudyLessonProposalPractice(id: "pr1", prompt: "Vận dụng?", rationale: "R3", unitIndex: 1)
+        )
+        guard case let .created(lesson, card, snap1) = try storeA.saveProposal(
+            proposal, format: .epub, slug: slug, expectedImportId: v1Id
+        ), case let .existing(dupLesson, snap2) = try storeB.saveProposal(
+            proposal, format: .epub, slug: slug, expectedImportId: v1Id
+        ) else { return XCTFail("Expected .created then .existing") }
+        XCTAssertEqual(dupLesson.id, lesson.id)
+        XCTAssertEqual(snap1.lessons.count, 1)
+        XCTAssertEqual(snap2.practiceCards.count, 1)
+
+        _ = try storeA.recordStepAttempt(
+            format: .epub, slug: slug, expectedImportId: v1Id, lessonId: lesson.id,
+            stepId: lesson.steps[0].id, learnerAnswer: "Lý do A", revealedBeforeAttempt: false, outcome: .understood
+        )
+        let afterCard = try storeB.recordPracticeAttempt(
+            format: .epub, slug: slug, expectedImportId: v1Id, cardId: card.id,
+            learnerAnswer: "Lý do B", revealedBeforeAttempt: false, outcome: .needsReview
+        )
+        XCTAssertEqual(afterCard.attempts.count, 2)
+        XCTAssertEqual(afterCard.lessons[0].steps[0].status, .understood)
+        XCTAssertEqual(afterCard.practiceCards[0].status, .needsReview)
+
+        let afterDel = try storeA.deleteLesson(format: .epub, slug: slug, expectedImportId: v1Id, lessonId: lesson.id)
+        XCTAssertTrue(afterDel.lessons.isEmpty && afterDel.practiceCards.isEmpty && afterDel.attempts.isEmpty)
+
+        // Corrupt sidecar fails closed without overwriting bytes; overwrite/delete reject stale writes
+        let sidecarURL = repoRoot.appendingPathComponent(slug).appendingPathComponent("study_loop.json")
+        let corrupt = Data("{bad-study-loop".utf8)
+        try corrupt.write(to: sidecarURL, options: .atomic)
+        XCTAssertThrowsError(try storeA.saveProposal(proposal, format: .epub, slug: slug, expectedImportId: v1Id)) {
+            XCTAssertEqual($0 as? StudyLoopStoreError, .corruptSidecar)
+        }
+        XCTAssertEqual(try Data(contentsOf: sidecarURL), corrupt)
+
+        let stagedV2 = try repo.stageImport(from: epubURL)
+        try repo.commitImport(stagedV2)
+        XCTAssertThrowsError(try storeA.load(format: .epub, slug: slug, expectedImportId: v1Id)) {
+            XCTAssertEqual($0 as? StudyLoopStoreError, .revisionMismatch)
+        }
+        try repo.deleteBook(slug: slug, expectedImportId: stagedV2.book.importId)
+        XCTAssertThrowsError(try storeA.load(format: .epub, slug: slug, expectedImportId: stagedV2.book.importId)) {
+            XCTAssertEqual($0 as? StudyLoopStoreError, .bookNotFound)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repoRoot.appendingPathComponent(slug).path))
+    }
+
+    private func lessonParams(bookId: String?, stepUnit: Int, goal: String = "Mục tiêu") -> [String: Any] {
+        let capDict: [String: Any] = ["generation": 1, "turnId": "t1", "providerId": "openai", "capabilityToken": "tok"]
+        var dict: [String: Any] = [
+            "capability": capDict, "sessionId": 9, "proposalId": "prop-1", "goal": goal,
+            "steps": [
+                ["id": "s1", "title": "T1", "checkQuestion": "Q1?", "rationale": "R1", "unitIndex": stepUnit],
+                ["id": "s2", "title": "T2", "checkQuestion": "Q2?", "rationale": "R2"],
+            ],
+            "practicePrompt": ["id": "p1", "prompt": "P?", "rationale": "RP"],
+        ]
+        if let bookId {
+            dict["bookId"] = bookId
+        }
+        return dict
+    }
+
+    func testStudyToolServiceLessonProposalValidationSpoilerBoundsReplayAndCorruptStore() throws {
+        let sessionsDir = tempDir.appendingPathComponent("sessions", isDirectory: true)
+        let service = StudyToolService(sessionsDirectory: sessionsDir)
+        let cap = TurnCapability(generation: 1, turnId: "t1", providerId: "openai", capabilityToken: "tok")
+        let scopeB1 = StudyArmedBookScope(
+            alias: "b1", bookKey: "epub:a", importId: "imp-a", totalUnits: 3, maxAllowedUnit: 1,
+            spoilerGuardEnabled: true
+        )
+        let scopeB2 = StudyArmedBookScope(
+            alias: "b2", bookKey: "pdf:b", importId: "imp-b", totalUnits: 2, maxAllowedUnit: 0,
+            spoilerGuardEnabled: false
+        )
+        service.arm(capability: cap, sessionId: 9, bookKey: "epub:a", armedBooks: [scopeB1, scopeB2])
+
+        XCTAssertEqual(
+            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: nil, stepUnit: 0))["error"]
+                as? String,
+            "book_id_required"
+        )
+        XCTAssertEqual(
+            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 2))["error"]
+                as? String,
+            "spoiler_blocked"
+        )
+        XCTAssertEqual(
+            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b2", stepUnit: 2))["error"]
+                as? String,
+            "unit_out_of_range"
+        )
+
+        let ok = try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1))
+        XCTAssertEqual(ok["presented"] as? Bool, true)
+        XCTAssertEqual(ok["duplicate"] as? Bool, false)
+        let replay = try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1))
+        XCTAssertEqual(replay["duplicate"] as? Bool, true)
+        let conflict = try service.handle(
+            method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1, goal: "Khác")
+        )
+        XCTAssertEqual(conflict["error"] as? String, "conflicting_proposal_id")
+
+        // Same proposalId targeting a different revision MUST conflict
+        let scopeB1V2 = StudyArmedBookScope(
+            alias: "b1", bookKey: "epub:a", importId: "imp-a-v2", totalUnits: 3, maxAllowedUnit: 1,
+            spoilerGuardEnabled: true
+        )
+        service.arm(capability: cap, sessionId: 9, bookKey: "epub:a", armedBooks: [scopeB1V2])
+        let revConflict = try service.handle(
+            method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1)
+        )
+        XCTAssertEqual(revConflict["error"] as? String, "conflicting_proposal_id")
+
+        let lessonURL = sessionsDir.appendingPathComponent("presented_lessons.json")
+        let corrupt = Data("{bad-lessons".utf8)
+        try corrupt.write(to: lessonURL, options: .atomic)
+        XCTAssertTrue(service.lessons(forSessionId: 9).isEmpty)
+        XCTAssertEqual(
+            try service.handle(method: "study_propose_lesson", params: lessonParams(bookId: "b1", stepUnit: 1))["error"]
+                as? String,
+            "store_unreadable"
+        )
+        XCTAssertEqual(try Data(contentsOf: lessonURL), corrupt)
+    }
+}
+
+// swiftlint:enable trailing_comma
