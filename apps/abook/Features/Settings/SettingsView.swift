@@ -46,7 +46,7 @@ struct SettingsView: View {
 
 private extension SettingsView {
     var generalSection: some View {
-        Section(String(localized: "settings.general.section", defaultValue: "Cài đặt chung")) {
+        Section {
             NavigationLink {
                 AIConfigurationView(viewModel: viewModel)
             } label: {
