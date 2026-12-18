@@ -2538,16 +2538,6 @@
         }
       }
     },
-    "settings.general.section": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt chung"
-          }
-        }
-      }
-    },
     "settings.general.studyConfig": {
       "localizations": {
         "vi": {
