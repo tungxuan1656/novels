@@ -329,9 +329,6 @@ final class AIStudyViewModel {
             errorMessage = error.localizedDescription
         }
         isBooting = false
-        if pendingSessionRefresh {
-            pendingSessionRefresh = false
-            try? await refreshSessions(selectFirstIfNeeded: false)
-        }
+        await drainPendingSessionRefreshIfIdle()
     }
 }

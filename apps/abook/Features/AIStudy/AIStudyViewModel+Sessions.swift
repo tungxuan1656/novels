@@ -217,6 +217,8 @@ extension AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        isCreatingSession = false
+        await drainPendingSessionRefreshIfIdle()
     }
 
     func deleteSelectedSession() async {
@@ -244,6 +246,7 @@ extension AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        await drainPendingSessionRefreshIfIdle()
     }
 
     func clearLoadedSessionState(resetSpoiler: Bool) {
@@ -342,6 +345,18 @@ extension AIStudyViewModel {
         showOutboundConsentAlert = false
     }
 
+    func drainPendingSessionRefreshIfIdle() async {
+        guard pendingSessionRefresh,
+              !isStreaming,
+              !isBooting,
+              !isCreatingSession,
+              !isUpdatingAttachment
+        else { return }
+        pendingSessionRefresh = false
+        let selectFirst = !isStandaloneMode && selectedSessionId == nil
+        try? await refreshSessions(selectFirstIfNeeded: selectFirst)
+    }
+
     func observeSessionChanges() {
         sessionsObserver = notificationCenter.addObserver(
             forName: .abookStudySessionsDidChange,
@@ -350,14 +365,14 @@ extension AIStudyViewModel {
         ) { [weak self] notification in
             let changedSessionId = notification.userInfo?["sessionId"] as? Int
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self,
+                      self.hasOpenedPanel || self.loadedTranscriptSessionId != nil || !self.sessions.isEmpty
+                else { return }
                 if self.isStreaming || self.isBooting || self.isCreatingSession || self.isUpdatingAttachment {
                     // Never drop a sibling-window change while busy; drain once idle.
                     self.pendingSessionRefresh = true
                     return
                 }
-                guard self.hasOpenedPanel || self.loadedTranscriptSessionId != nil || !self.sessions.isEmpty
-                else { return }
                 if self.isStandaloneMode,
                    let changedSessionId,
                    changedSessionId != self.pinnedSessionId

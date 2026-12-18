@@ -379,7 +379,11 @@ extension PiEngineCoordinator {
         }
 
         let activeEngine = try resolveOrCreateEngine()
-        let expectedAPIKey = try keyStore.readKey(forProvider: provider.id)
+        let expectedAPIKey: String? = if !provider.requiresAPIKey, provider.authHeaderStyle == .none {
+            nil
+        } else {
+            try keyStore.readKey(forProvider: provider.id)
+        }
         let attemptId = UUID()
         activeTurnOwnerId = ownerId
         activeTurnBookKey = context?.bookKey
@@ -392,21 +396,7 @@ extension PiEngineCoordinator {
         if cancelledAttemptIds.contains(attemptId) {
             return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
         }
-        if let pending = pendingProvidersToSync {
-            let currentLive = pending.first(where: { $0.id == provider.id })
-            if currentLive == nil
-                || currentLive?.baseUrl != provider.baseUrl
-                || currentLive?.useExactRequestURL != provider.useExactRequestURL
-            { // swiftlint:disable:this opening_brace
-                throw PiEngineError.credentialChanged
-            }
-        }
-        if let context, mutatingBookKeys.contains(context.bookKey) {
-            throw StudyCoordinatorError.bookMutationInProgress
-        }
-        guard activeTurnOwnerId == ownerId else {
-            throw StudyCoordinatorError.bookMutationInProgress
-        }
+        try validatePostSyncAdmission(provider: provider, context: context, ownerId: ownerId)
 
         let result = try await activeEngine.sendTurn(
             sessionId: sessionId,
@@ -433,6 +423,28 @@ extension PiEngineCoordinator {
 }
 
 private extension PiEngineCoordinator {
+    func validatePostSyncAdmission(
+        provider: AIProviderConfig,
+        context: TurnBookContext?,
+        ownerId: UUID
+    ) throws {
+        if let pending = pendingProvidersToSync {
+            let currentLive = pending.first(where: { $0.id == provider.id })
+            if currentLive == nil
+                || currentLive?.baseUrl != provider.baseUrl
+                || currentLive?.useExactRequestURL != provider.useExactRequestURL
+            { // swiftlint:disable:this opening_brace
+                throw PiEngineError.credentialChanged
+            }
+        }
+        if let context, mutatingBookKeys.contains(context.bookKey) {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+        guard activeTurnOwnerId == ownerId else {
+            throw StudyCoordinatorError.bookMutationInProgress
+        }
+    }
+
     func resolveProvidersForTurn(
         provider: AIProviderConfig,
         providers: [AIProviderConfig]
@@ -475,22 +487,12 @@ private extension PiEngineCoordinator {
 
     func verifyLiveBookRevision(for context: TurnBookContext) throws {
         // swiftlint:disable switch_case_alignment
-        switch context.format {
-            case .epub:
-                guard let live = try epubRepository.book(slug: context.slug) else {
-                    throw BookToolError.bookNotFound
-                }
-                guard live.importId.uuidString == context.importId else {
-                    throw BookToolError.revisionMismatch
-                }
-            case .pdf:
-                guard let live = try pdfRepository.book(slug: context.slug) else {
-                    throw BookToolError.bookNotFound
-                }
-                guard live.importId.uuidString == context.importId else {
-                    throw BookToolError.revisionMismatch
-                }
+        let liveImportId: UUID? = switch context.format {
+            case .epub: try epubRepository.book(slug: context.slug)?.importId
+            case .pdf: try pdfRepository.book(slug: context.slug)?.importId
         }
         // swiftlint:enable switch_case_alignment
+        guard let liveImportId else { throw BookToolError.bookNotFound }
+        guard liveImportId.uuidString == context.importId else { throw BookToolError.revisionMismatch }
     }
 }

@@ -47,6 +47,9 @@ extension PiEngine {
         } catch {
             throw PiEngineError.invalidProviderURL(provider.baseUrl)
         }
+        if !provider.requiresAPIKey, provider.authHeaderStyle == .none {
+            return (resolved.engineBaseURL, nil)
+        }
         let stored = try keyStore.readKey(forProvider: provider.id)
         let normalizedStored = stored?.trimmingCharacters(in: .whitespacesAndNewlines)
         let effectiveKey = (normalizedStored?.isEmpty == false) ? normalizedStored : nil

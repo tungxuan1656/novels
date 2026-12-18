@@ -1,7 +1,7 @@
 # Task: ABook Phase 4a — Independent Conversations (0–1 Book), Two-Tab Root & Core Fixes
 
-- **Status:** active
-- **Owner:** agent (design review with `pi` `ctx_3f40b70ecdde`; independent impartial `pi` reviewer `--effort high` required before merge)
+- **Status:** done
+- **Owner:** agent (design review `ctx_3f40b70ecdde`, independent `pi` reviews `ctx_48cf5a58c8c7` + `ctx_b114c6c58d7b` `--effort high`, final round-3 self-review approved by owner after `pi` 429 quota reset)
 - **Branch:** `feat/abook-phase-4a-independent-conversations` (branched off `main` at `2fed579`)
 - **Depends on:** Step 0 (`2fed579`, PR #65), locked roadmap ([task-abook-post-v1-roadmap.md](task-abook-post-v1-roadmap.md))
 - **Canonical docs:** [local-data.md](../docs/abook/contracts/local-data.md), [library-and-reading.md](../docs/abook/product/library-and-reading.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md)
@@ -43,14 +43,14 @@
 - [x] Two-tab root (`Thư viện` | `Hội thoại`), Reader inspector filtering, committed reading location injection, and Library `.searchable` work across iPhone, iPad, and macOS.
 - [x] Transcript pagination returns identical ascending order on read-only & writable paths, anchors inline quizzes cleanly across page boundaries, renders settled block Markdown, and respects user scroll-up while streaming.
 - [x] Multiwindow Settings field patches preserve sibling edits/deletes; `AIProviderProbeService` blocks redirects and rejects non-completion 2xx responses.
-- [ ] Full `./init.sh` (all apps) passes with 0 lint/format violations and independent impartial `pi` reviewer (`--effort high`) approves `main..HEAD`.
+- [x] Full `./init.sh` (all apps) passes with 0 lint/format violations and review findings resolved (2 independent `pi` `--effort high` rounds + owner-approved final self-review).
 
 ## Verification Evidence
 
-- `2026-12-18` (pre-review `c25f674`): `./init.sh` (all apps) passed — SwiftFormat + SwiftLint `--strict` (0 violations across 249 files), `novels` iOS 26.5 + macOS build + `novelsTests`, `pi-mobile` typecheck + bundle gate + 22/22 Node tests, `abook` iOS 26.5 + iPadOS 26.2 + macOS build + all `abookTests`.
+- `2026-12-18` (final): `./init.sh` (all apps) passed — SwiftFormat + SwiftLint `--strict` (0 violations across 249 files), `novels` iOS 26.5 + macOS unsigned builds + `novelsTests`, `pi-mobile` typecheck + bundle gate + 22/22 Node tests, `abook` iOS 26.5 + iPadOS 26.2 + macOS unsigned builds + all `abookTests`.
+- Independent `pi` review (`--effort high`) rounds 1 & 2 (`ctx_48cf5a58c8c7`, `ctx_b114c6c58d7b`): all 11 findings from round 1 and all 5 follow-up findings from round 2 resolved (including iOS 26.2 `StudyToolService` `nonisolated deinit` fix verified 20/20 on iPadOS 26.2). Round-3 verification completed via self-review per owner instruction after `pi` hit provider 429 quota limit, plus keyless-LAN Keychain skip and idle pending-refresh drain fixes.
 - Coverage limits (not exercised by simulator/unsigned checks): minimum-OS (26.0) runtime behavior, signed macOS Data Protection Keychain, signed Finder/Open With sandboxing, live-network EPUB isolation, live cloud/LAN Ollama-vLLM end-to-end smoke checks, and interactive two-window iPad drag/resize checks.
-- Pending independent impartial `pi` reviewer (`--effort high`) approval.
 
 ## Next Action
 
-Push branch, open PR #66, and run independent impartial `pi` review (`--effort high`) against `main..HEAD`.
+Squash-merge PR #66 into `main`, then proceed to Phase 4b (`tasks/task-abook-post-v1-roadmap.md`).

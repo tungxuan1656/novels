@@ -16,6 +16,20 @@ extension AIStudyViewModel {
         return "\(sessionPart)|\(aliasPart)|\(nextPart)"
     }
 
+    func selectQuizOption(quizId: String, questionId: String, optionIndex: Int) {
+        quizSelections["\(quizId)::\(questionId)"] = optionIndex
+    }
+
+    func selectedOption(quizId: String, questionId: String) -> Int? {
+        quizSelections["\(quizId)::\(questionId)"]
+    }
+
+    func resetQuiz(_ quiz: StudyQuizPresentation) {
+        for question in quiz.questions {
+            quizSelections.removeValue(forKey: "\(quiz.id)::\(question.id)")
+        }
+    }
+
     func loadOlderTranscriptPage() async {
         guard let sessionId = selectedSessionId,
               hasMoreOlderTranscript,
@@ -127,6 +141,8 @@ extension AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        isUpdatingAttachment = false
+        await drainPendingSessionRefreshIfIdle()
     }
 
     func attachBook(_ item: LibraryItem) async {
@@ -177,6 +193,8 @@ extension AIStudyViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        isUpdatingAttachment = false
+        await drainPendingSessionRefreshIfIdle()
     }
 
     func applyUpdatedSessionAfterAttachmentEdit(_ updated: StudySessionSummary) {

@@ -131,20 +131,6 @@ extension AIStudyViewModel {
         }
     }
 
-    func selectQuizOption(quizId: String, questionId: String, optionIndex: Int) {
-        quizSelections["\(quizId)::\(questionId)"] = optionIndex
-    }
-
-    func selectedOption(quizId: String, questionId: String) -> Int? {
-        quizSelections["\(quizId)::\(questionId)"]
-    }
-
-    func resetQuiz(_ quiz: StudyQuizPresentation) {
-        for question in quiz.questions {
-            quizSelections.removeValue(forKey: "\(quiz.id)::\(question.id)")
-        }
-    }
-
     func isProviderReady(_ provider: AIProviderConfig) -> Bool {
         guard !provider.models.isEmpty else { return false }
         if !provider.requiresAPIKey {
@@ -299,6 +285,11 @@ private extension AIStudyViewModel {
                 isStreaming = false
                 streamingText = ""
                 streamingThinking = ""
+                if pendingSessionRefresh {
+                    Task { @MainActor [weak self] in
+                        await self?.drainPendingSessionRefreshIfIdle()
+                    }
+                }
             }
         }
 
