@@ -95,8 +95,9 @@ test("codemode executes parallel book_search/book_read, enforces Spoiler Guard, 
 		'  tools.book_read({ unitIndex: 1 }).catch((err) => ({ blocked: String(err.message || err) })),',
 		"]);",
 		'let quizExposed = "study_present_quiz" in tools;',
+		'let lessonExposed = "study_propose_lesson" in tools;',
 		'store("last_topic", "merge-sort-secret-state");',
-		'return { search, p0, p1, quizExposed, loaded: load("last_topic") };',
+		'return { search, p0, p1, quizExposed, lessonExposed, loaded: load("last_topic") };',
 	].join("\n");
 
 	const runtime = new StudyEngineRuntime({
@@ -159,6 +160,10 @@ test("codemode executes parallel book_search/book_read, enforces Spoiler Guard, 
 		assert.ok(
 			toolOutputText.includes('"quizExposed":false') || toolOutputText.includes('"quizExposed": false'),
 			`study_present_quiz must NOT be exposed inside codemode; got: ${toolOutputText}`,
+		);
+		assert.ok(
+			toolOutputText.includes('"lessonExposed":false') || toolOutputText.includes('"lessonExposed": false'),
+			`study_propose_lesson must NOT be exposed inside codemode; got: ${toolOutputText}`,
 		);
 		assert.ok(toolOutputText.includes("merge-sort-secret-state"), "codemode store/load must work within script");
 
@@ -669,6 +674,135 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 	} finally {
 		await rt.closeHarness();
 		restoreBridge();
+	}
+});
+
+test("study_propose_lesson crash between native write and SQLite tool-result replays ZERO tool/provider calls on reopen (Fresh Send AND Retry)", async () => {
+	const liveDbPath = join(workDir, "lesson_crash_live.sqlite");
+	const snapFreshPath = join(workDir, "lesson_crash_fresh.sqlite");
+	const snapRetryPath = join(workDir, "lesson_crash_retry.sqlite");
+
+	let signalNativeWrote;
+	const nativeWrote = new Promise((resolve) => {
+		signalNativeWrote = resolve;
+	});
+	let releaseNative;
+	const restore1 = installNativeBridgeMock(async ({ service, method }) => {
+		if (service === "studyTools" && method === "study_propose_lesson") {
+			signalNativeWrote();
+			return new Promise((resolve) => {
+				releaseNative = () => resolve({ presented: true, duplicate: false, proposalId: "prop-crash", stepCount: 2 });
+			});
+		}
+		return {};
+	});
+
+	const proposalArgs = {
+		proposalId: "prop-crash",
+		goal: "Crash window goal",
+		steps: [
+			{ id: "s1", title: "Step 1", checkQuestion: "Q1?", rationale: "R1" },
+			{ id: "s2", title: "Step 2", checkQuestion: "Q2?", rationale: "R2" },
+		],
+		practicePrompt: { id: "p1", prompt: "Transfer?", rationale: "R3" },
+	};
+
+	const rt1 = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_g, m) => openSqliteWithMode(liveDbPath, m),
+		providers: providerConfig,
+		customFetch: async () =>
+			sseToolCalls([{ id: "call_prop_crash", name: "study_propose_lesson", argumentsJSON: JSON.stringify(proposalArgs) }]),
+	});
+
+	let sessionId;
+	let crashingTurn;
+	try {
+		await rt1.openReadOnly();
+		const s = await rt1.createSession({
+			bookKey: "pdf:crash-lesson",
+			importId: "imp-1",
+			title: "Crash Lesson",
+			spoilerGuardEnabled: true,
+			presetId: "guided_study",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		sessionId = s.id;
+		crashingTurn = rt1.sendTurn({
+			sessionId,
+			turnId: "t-crash-lesson",
+			requestId: "r-crash-lesson",
+			capabilityToken: "c-crash-lesson",
+			text: "Propose a lesson",
+			bookKey: "pdf:crash-lesson",
+			importId: "imp-1",
+			attachmentAlias: "b1",
+			spoilerGuardEnabled: true,
+			maxAllowedUnit: 0,
+			presetId: "guided_study",
+			presetPrompt: "",
+			model: { provider: "mock-local", modelId: "mock-model" },
+		});
+		await nativeWrote;
+		copySqliteSnapshot(liveDbPath, snapFreshPath);
+		copySqliteSnapshot(liveDbPath, snapRetryPath);
+	} finally {
+		releaseNative?.();
+		await rt1.closeHarness().catch(() => {});
+		await crashingTurn?.catch(() => {});
+		restore1();
+	}
+
+	for (const [label, snapPath, continueInterrupted] of [
+		["Fresh Send", snapFreshPath, false],
+		["Retry", snapRetryPath, true],
+	]) {
+		let replayedNativeCalls = 0;
+		let providerCalls = 0;
+		const restore2 = installNativeBridgeMock(async () => {
+			replayedNativeCalls += 1;
+			throw new Error("Interrupted study_propose_lesson must NEVER replay");
+		});
+		const rt2 = new StudyEngineRuntime({
+			generation: 2,
+			openDatabase: async (_g, m) => openSqliteWithMode(snapPath, m),
+			providers: providerConfig,
+			customFetch: async () => {
+				providerCalls += 1;
+				return sseText(`Recovered ${label}`);
+			},
+		});
+		try {
+			const openSnap = await rt2.openReadOnly();
+			assert.ok(openSnap.interruptedSessionIds.includes(sessionId), `${label}: must detect interrupted session`);
+			const roTx = await rt2.getTranscript(sessionId);
+			assert.equal(
+				roTx.items.filter((it) => it.kind === "tool" && it.toolName === "study_propose_lesson").length,
+				0,
+				`${label}: no committed tool-result row before crash`,
+			);
+			const res = await rt2.sendTurn({
+				sessionId,
+				turnId: `t-recover-${label}`,
+				requestId: `r-recover-${label}`,
+				capabilityToken: `c-recover-${label}`,
+				...(continueInterrupted ? { continueInterrupted: true } : { text: "Continue cleanly" }),
+				bookKey: "pdf:crash-lesson",
+				importId: "imp-1",
+				attachmentAlias: "b1",
+				spoilerGuardEnabled: true,
+				maxAllowedUnit: 0,
+				presetId: "guided_study",
+				presetPrompt: "",
+				model: { provider: "mock-local", modelId: "mock-model" },
+			});
+			assert.equal(res.status, "done");
+			assert.equal(replayedNativeCalls, 0, `${label}: zero old tool calls may replay`);
+			assert.equal(providerCalls, 1, `${label}: only the new explicit turn may hit provider`);
+		} finally {
+			await rt2.closeHarness();
+			restore2();
+		}
 	}
 });
 
