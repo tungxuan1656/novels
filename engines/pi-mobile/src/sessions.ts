@@ -105,7 +105,7 @@ export class StudyEngineRuntime {
 	private isReadOnly = true;
 	private recoveryVerified = false;
 	private reservedTurnId: string | null = null;
-	private activeDeleteCount = 0;
+	private isDeleting = false;
 	private cancelledTurnIds = new Set<string>();
 	private activeTurn: ActiveTurnContext | null = null;
 	private interruptedSessionIds = new Set<number>();
@@ -307,6 +307,9 @@ export class StudyEngineRuntime {
 		presetId: string;
 		model: { provider: string; modelId: string };
 	}): Promise<StudySessionMeta> {
+		if (this.isDeleting) {
+			throw new Error("Cannot create a study session while study history deletion is in progress");
+		}
 		await this.ensureWritableAndRecovered();
 		const harness = this.requireHarness();
 		const root = await harness.root(BG_CONTEXT);
@@ -331,10 +334,13 @@ export class StudyEngineRuntime {
 	}
 
 	async deleteSession(sessionId: number): Promise<void> {
+		if (this.isDeleting) {
+			throw new Error("Another study history deletion is already in progress");
+		}
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Cannot delete study session while another study turn is active");
 		}
-		this.activeDeleteCount += 1;
+		this.isDeleting = true;
 		try {
 			await this.ensureWritableAndRecovered();
 			if (this.onBeforeDeleteCommit) {
@@ -366,15 +372,18 @@ export class StudyEngineRuntime {
 			await this.purgeDurableConversations([sessionId]);
 			await this.clearPendingPurges([sessionId]);
 		} finally {
-			this.activeDeleteCount -= 1;
+			this.isDeleting = false;
 		}
 	}
 
 	async deleteSessionsForBook(bookKey: string): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
+		if (this.isDeleting) {
+			throw new Error("Another study history deletion is already in progress");
+		}
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Cannot delete book study history while another study turn is active");
 		}
-		this.activeDeleteCount += 1;
+		this.isDeleting = true;
 		try {
 			await this.ensureWritableAndRecovered();
 			if (this.onBeforeDeleteCommit) {
@@ -411,7 +420,7 @@ export class StudyEngineRuntime {
 			}
 			return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
 		} finally {
-			this.activeDeleteCount -= 1;
+			this.isDeleting = false;
 		}
 	}
 
@@ -441,7 +450,7 @@ export class StudyEngineRuntime {
 		model: { provider: string; modelId: string };
 	}): Promise<{ status: string; text: string; error: string | null; reason: string | null }> {
 		// Synchronously reserve turn ownership BEFORE any await so concurrent Send, Delete, or early Stop cannot race.
-		if (this.activeDeleteCount > 0) {
+		if (this.isDeleting) {
 			throw new Error("Cannot send a turn while study history deletion is in progress");
 		}
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {

@@ -25,6 +25,7 @@ final class AIStudyViewModel {
     @ObservationIgnored var activeSendGeneration = 0
     @ObservationIgnored var cancelledSendGeneration = 0
     @ObservationIgnored var transcriptLoadGeneration = 0
+    @ObservationIgnored var sessionListGeneration = 0
 
     var sessions: [StudySessionSummary] = []
     var selectedSessionId: Int?
@@ -201,9 +202,11 @@ final class AIStudyViewModel {
 
     func refreshSessions(selectFirstIfNeeded: Bool) async throws {
         guard !isCreatingSession else { return }
+        sessionListGeneration += 1
+        let listGen = sessionListGeneration
         let hadSelectedSession = selectedSessionId != nil
         let loaded = try await coordinator.listSessions(bookKey: bookKey)
-        guard !isCreatingSession else { return }
+        guard sessionListGeneration == listGen, !isCreatingSession else { return }
         sessions = loaded.sorted { ($0.lastActiveAt ?? $0.createdAt) > ($1.lastActiveAt ?? $1.createdAt) }
         if let currentId = selectedSessionId, sessions.contains(where: { $0.id == currentId }) {
             await loadTranscript(sessionId: currentId)
@@ -265,7 +268,13 @@ final class AIStudyViewModel {
     }
 
     func createNewSession() async {
-        guard !isStreaming, !isLoadingTranscript, !isCreatingSession, !isBookDeleted, !isBookRevisionStale else {
+        guard !isStreaming,
+              !isBooting,
+              !isLoadingTranscript,
+              !isCreatingSession,
+              !isBookDeleted,
+              !isBookRevisionStale
+        else {
             return
         }
         guard let model = activeModelSelection ?? fallbackModelForSessionCreation() else {
@@ -289,7 +298,8 @@ final class AIStudyViewModel {
                 presetId: selectedPreset,
                 model: model
             )
-            // Invalidate any older transcript load and publish the new session's guard & readiness atomically.
+            // Invalidate any older refresh/transcript load and publish the new session atomically.
+            sessionListGeneration += 1
             transcriptLoadGeneration += 1
             isLoadingTranscript = false
             sessions.insert(created, at: 0)
@@ -312,6 +322,7 @@ final class AIStudyViewModel {
         errorMessage = nil
         do {
             try await coordinator.deleteSession(sessionId: sessionId)
+            sessionListGeneration += 1
             sessions.removeAll { $0.id == sessionId }
             selectedSessionId = sessions.first?.id
             loadedTranscriptSessionId = nil

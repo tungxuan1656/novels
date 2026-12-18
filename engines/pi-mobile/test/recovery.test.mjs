@@ -689,6 +689,71 @@ test("delete starting first reserves scheduler and rejects concurrent unrelated 
 	rmSync(testDir, { recursive: true, force: true });
 });
 
+test("overlapping session and book deletions serialize exclusively without closing each other's harness", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-overlap-delete-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let reachedGate;
+	const gateReached = new Promise((resolve) => {
+		reachedGate = resolve;
+	});
+	let releaseDeleteA;
+	const waitDeleteA = new Promise((resolve) => {
+		releaseDeleteA = resolve;
+	});
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		onBeforeDeleteCommit: async (target) => {
+			if (target.startsWith("session:")) {
+				reachedGate();
+				await waitDeleteA;
+			}
+		},
+	});
+
+	const sessionA = await runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Session A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Session B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const deleteAPromise = runtime.deleteSession(sessionA.id);
+	await gateReached;
+
+	// Concurrent book B deletion MUST reject immediately instead of closing A's shared harness
+	await assert.rejects(
+		() => runtime.deleteSessionsForBook("epub:book-b"),
+		/deletion is already in progress/i,
+	);
+
+	releaseDeleteA();
+	await deleteAPromise;
+
+	assert.equal((await runtime.listSessions("epub:book-a")).length, 0);
+	assert.equal((await runtime.listSessions("epub:book-b")).length, 1);
+
+	// Retrying book B deletion once A finishes succeeds cleanly
+	const delB = await runtime.deleteSessionsForBook("epub:book-b");
+	assert.equal(delB.deletedCount, 1);
+	assert.equal((await runtime.listSessions("epub:book-b")).length, 0);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 	rmSync(sessionsModulePath, { force: true });

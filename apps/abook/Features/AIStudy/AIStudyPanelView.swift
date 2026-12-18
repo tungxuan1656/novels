@@ -122,6 +122,7 @@ private extension AIStudyPanelView {
                     viewModel.isBookDeleted
                         || viewModel.isBookRevisionStale
                         || viewModel.isStreaming
+                        || viewModel.isBooting
                         || viewModel.isCreatingSession
                 )
                 if viewModel.selectedSessionId != nil {

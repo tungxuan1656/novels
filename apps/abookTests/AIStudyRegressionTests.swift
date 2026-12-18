@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 
 @MainActor
-private final class ControllableStudyController: StudyEngineControlling {
+final class ControllableStudyController: StudyEngineControlling {
     var isTurnActive = false
     var sessions: [StudySessionSummary] = []
     var transcriptsBySessionId: [Int: PiTranscriptSnapshot] = [:]
@@ -16,6 +16,10 @@ private final class ControllableStudyController: StudyEngineControlling {
 
     var ensureStartedGate: CheckedContinuation<Void, Never>?
     var shouldSuspendEnsureStarted = false
+    var listSessionsGate: CheckedContinuation<Void, Never>?
+    var shouldSuspendListSessions = false
+    var sendTurnGate: CheckedContinuation<Void, Never>?
+    var shouldSuspendSendTurn = false
     var transcriptGate: CheckedContinuation<Void, Never>?
     var shouldSuspendTranscript = false
 
@@ -37,10 +41,17 @@ private final class ControllableStudyController: StudyEngineControlling {
     func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {}
 
     func listSessions(bookKey: String) async throws -> [StudySessionSummary] {
+        let snapshot = sessions.filter { $0.bookKey == bookKey }
+        if shouldSuspendListSessions {
+            shouldSuspendListSessions = false
+            await withCheckedContinuation { continuation in
+                listSessionsGate = continuation
+            }
+        }
         if let listSessionsError {
             throw listSessionsError
         }
-        return sessions.filter { $0.bookKey == bookKey }
+        return snapshot
     }
 
     func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
@@ -104,6 +115,12 @@ private final class ControllableStudyController: StudyEngineControlling {
         providers: [AIProviderConfig]
     ) async throws -> PiTurnResult {
         sendCallCount += 1
+        if shouldSuspendSendTurn {
+            shouldSuspendSendTurn = false
+            await withCheckedContinuation { continuation in
+                sendTurnGate = continuation
+            }
+        }
         return nextSendResult
     }
 
@@ -118,9 +135,9 @@ final class AIStudyRegressionTests: XCTestCase {
     private var pdfsRoot: URL!
     private var suiteName: String!
     private var defaults: UserDefaults!
-    private var settingsStore: SettingsStore!
-    private var keyStore: InMemoryAPIKeyStore!
-    private var controller: ControllableStudyController!
+    var settingsStore: SettingsStore!
+    var keyStore: InMemoryAPIKeyStore!
+    var controller: ControllableStudyController!
 
     override func setUpWithError() throws {
         tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ai-regress-\(UUID().uuidString)")
@@ -140,7 +157,7 @@ final class AIStudyRegressionTests: XCTestCase {
         }
     }
 
-    private func makeBookAndViewModel(
+    func makeBookAndViewModel(
         center: NotificationCenter = NotificationCenter(),
         committedUnit: @escaping () -> Int = { 0 }
     ) throws -> (PDFBook, AIStudyViewModel) {

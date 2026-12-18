@@ -2,6 +2,7 @@ import Foundation
 
 extension AIStudyViewModel {
     func requestAskAI(passage: PassageSelection) {
+        guard !isStreaming else { return }
         errorMessage = nil
         guard passage.bookKey == bookKey, passage.importId == currentImportId else { return }
         let trimmed = passage.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,7 +38,7 @@ extension AIStudyViewModel {
     }
 
     func confirmUnlockSpoilerForPassage() {
-        guard let passage = pendingSpoilerPassage else { return }
+        guard !isStreaming, let passage = pendingSpoilerPassage else { return }
         spoilerGuardEnabled = false
         pendingSpoilerPassage = nil
         let result = bookToolService.validatePassageSelection(
@@ -67,6 +68,7 @@ extension AIStudyViewModel {
     }
 
     func removeAttachedPassage() {
+        guard !isStreaming else { return }
         attachedPassage = nil
     }
 
@@ -430,9 +432,13 @@ private extension AIStudyViewModel {
         previousDraft: String,
         previousPassage: PassageSelection?
     ) {
-        guard action == .draft, draftText.isEmpty, attachedPassage == nil else { return }
-        draftText = previousDraft
-        attachedPassage = previousPassage
+        guard action == .draft else { return }
+        if draftText.isEmpty {
+            draftText = previousDraft
+        }
+        if attachedPassage == nil {
+            attachedPassage = previousPassage
+        }
     }
 
     func resolveSessionIdForSend(context: TurnBookContext, model: ActiveModelSelection) async throws -> Int {
