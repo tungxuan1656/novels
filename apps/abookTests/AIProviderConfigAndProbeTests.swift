@@ -85,7 +85,10 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
         // Test Connection (auto-select first model + max_completion_tokens fallback)
         server.enqueue(.jsonResponse(status: 200, body: "{\"data\":[{\"id\":\"o4-mini\"}]}"))
         server.enqueue(.jsonResponse(status: 400, body: "{\"error\":{\"message\":\"Use max_completion_tokens\"}}"))
-        server.enqueue(.jsonResponse(status: 200, body: "{\"id\":\"c1\",\"choices\":[]}"))
+        server.enqueue(.jsonResponse(
+            status: 200,
+            body: "{\"id\":\"c1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}"
+        ))
         let result = try await probe.testConnection(
             baseUrl: rootURL,
             useExactRequestURL: false,
@@ -96,7 +99,10 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
         XCTAssertTrue(server.requests().last?.body.contains("max_completion_tokens") == true)
 
         // Exact URL mode
-        server.enqueue(.jsonResponse(status: 200, body: "{\"id\":\"c2\",\"choices\":[]}"))
+        server.enqueue(.jsonResponse(
+            status: 200,
+            body: "{\"id\":\"c2\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}"
+        ))
         let exactResult = try await probe.testConnection(
             baseUrl: "\(rootURL)/custom/gateway",
             useExactRequestURL: true,
@@ -150,5 +156,121 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
 
         vm.deleteProvider(id: added.id)
         XCTAssertNil(settingsStore.provider(withId: added.id))
+    }
+
+    func testProbeBlocksRedirectsOnModelsPingAndRetry() async throws {
+        server = MockOpenAILoopbackServer()
+        try await server.start()
+        let probe = AIProviderProbeService()
+        let rootURL = "http://127.0.0.1:\(server.port)"
+        let redirectTarget = "\(rootURL)/leaked-target"
+
+        // Redirect on GET /models is blocked without a second request
+        server.enqueue(.redirect(location: redirectTarget))
+        do {
+            _ = try await probe.fetchModels(baseUrl: rootURL, useExactRequestURL: false, apiKey: "sk-secret-redir")
+            XCTFail("Expected redirectBlocked on GET /models")
+        } catch let error as AIProviderProbeError {
+            XCTAssertEqual(error, .redirectBlocked(statusCode: 302))
+        }
+        XCTAssertEqual(server.requests().count, 1)
+
+        // Redirect on POST /chat/completions is blocked without following
+        server.enqueue(.redirect(location: redirectTarget))
+        do {
+            _ = try await probe.testConnection(
+                baseUrl: rootURL,
+                useExactRequestURL: false,
+                apiKey: "sk-secret-redir",
+                modelId: "gpt-4.1"
+            )
+            XCTFail("Expected redirectBlocked on POST /chat/completions")
+        } catch let error as AIProviderProbeError {
+            XCTAssertEqual(error, .redirectBlocked(statusCode: 302))
+        }
+        XCTAssertEqual(server.requests().count, 2)
+
+        // Redirect on max_completion_tokens retry is also blocked without following
+        server.enqueue(.jsonResponse(status: 400, body: "{\"error\":{\"message\":\"Use max_completion_tokens\"}}"))
+        server.enqueue(.redirect(location: redirectTarget))
+        do {
+            _ = try await probe.testConnection(
+                baseUrl: rootURL,
+                useExactRequestURL: false,
+                apiKey: "sk-secret-redir",
+                modelId: "o4-mini"
+            )
+            XCTFail("Expected redirectBlocked on retry")
+        } catch let error as AIProviderProbeError {
+            XCTAssertEqual(error, .redirectBlocked(statusCode: 302))
+        }
+        XCTAssertEqual(server.requests().count, 4)
+        XCTAssertFalse(server.requests().contains(where: { $0.path == "/leaked-target" }))
+    }
+
+    func testProbeRejectsNonCompletion2xxAndAcceptsEmptyReasoningContent() async throws {
+        server = MockOpenAILoopbackServer()
+        try await server.start()
+        let probe = AIProviderProbeService()
+        let rootURL = "http://127.0.0.1:\(server.port)"
+
+        // 200 HTML portal page rejected
+        server.enqueue(.rawResponse(status: 200, contentType: "text/html", body: "<html><body>Login</body></html>"))
+        do {
+            _ = try await probe.testConnection(baseUrl: rootURL, useExactRequestURL: false, apiKey: nil, modelId: "m1")
+            XCTFail("Expected invalidCompletionResponse for 200 HTML")
+        } catch let error as AIProviderProbeError {
+            XCTAssertEqual(error, .invalidCompletionResponse)
+        }
+
+        // 204 No Content rejected
+        server.enqueue(.rawResponse(status: 204, contentType: "text/plain", body: ""))
+        do {
+            _ = try await probe.testConnection(baseUrl: rootURL, useExactRequestURL: false, apiKey: nil, modelId: "m1")
+            XCTFail("Expected invalidCompletionResponse for 204")
+        } catch let error as AIProviderProbeError {
+            XCTAssertEqual(error, .invalidCompletionResponse)
+        }
+
+        // 200 error JSON rejected with secret redaction
+        let secret = "sk-redact-200-err"
+        server.enqueue(.jsonResponse(
+            status: 200,
+            body: "{\"error\":{\"message\":\"Rejected key \(secret)\"}}"
+        ))
+        do {
+            _ = try await probe.testConnection(
+                baseUrl: rootURL,
+                useExactRequestURL: false,
+                apiKey: secret,
+                modelId: "m1"
+            )
+            XCTFail("Expected httpError for 200 error envelope")
+        } catch let error as AIProviderProbeError {
+            XCTAssertFalse(error.localizedDescription.contains(secret))
+            XCTAssertTrue(error.localizedDescription.contains("[REDACTED]"))
+        }
+
+        // 200 empty choices rejected
+        server.enqueue(.jsonResponse(status: 200, body: "{\"id\":\"c-empty\",\"choices\":[]}"))
+        do {
+            _ = try await probe.testConnection(baseUrl: rootURL, useExactRequestURL: false, apiKey: nil, modelId: "m1")
+            XCTFail("Expected invalidCompletionResponse for empty choices")
+        } catch let error as AIProviderProbeError {
+            XCTAssertEqual(error, .invalidCompletionResponse)
+        }
+
+        // 200 reasoning/tool-only response with null or empty content ACCEPTED
+        server.enqueue(.jsonResponse(
+            status: 200,
+            body: "{\"id\":\"c-r\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null}}]}"
+        ))
+        let reasoningResult = try await probe.testConnection(
+            baseUrl: rootURL,
+            useExactRequestURL: false,
+            apiKey: nil,
+            modelId: "o4-mini"
+        )
+        XCTAssertEqual(reasoningResult.statusCode, 200)
     }
 }

@@ -1,54 +1,201 @@
+// swiftlint:disable switch_case_alignment
 import SwiftUI
 
 struct AIStudyTranscriptListView: View {
     @Bindable var viewModel: AIStudyViewModel
+    @State private var isPinnedToBottom = true
+    @State private var hasUnreadStreamingOutput = false
+
+    private var quizPlacement: StudyTranscriptQuizPlacement {
+        StudyTranscriptQuizPlacement.build(
+            items: viewModel.transcriptItems,
+            durableQuizzes: viewModel.quizzes,
+            liveQuizzes: viewModel.pendingLiveQuizzes,
+            hasMoreOlderTranscript: viewModel.hasMoreOlderTranscript
+        )
+    }
+
+    private var isEmptyTranscript: Bool {
+        viewModel.transcriptItems.isEmpty
+            && !viewModel.isStreaming
+            && quizPlacement.fallbackQuizzes.isEmpty
+            && quizPlacement.liveQuizzes.isEmpty
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
+            let placement = quizPlacement
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DesignTokens.spacing12) {
+                    if viewModel.hasMoreOlderTranscript {
+                        loadOlderButton(proxy: proxy)
+                    }
+
                     if viewModel.isBooting || viewModel.isLoadingTranscript {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                            Spacer()
-                        }
-                        .padding(.vertical, 24)
-                    } else if viewModel.transcriptItems.isEmpty && !viewModel.isStreaming && viewModel.quizzes.isEmpty {
+                        loadingIndicator
+                    } else if isEmptyTranscript {
                         emptyPromptView
                     }
 
                     ForEach(viewModel.transcriptItems) { item in
                         transcriptRow(item)
+                            .id(item.id)
+                        if let anchoredQuiz = placement.anchoredByItemId[item.id] {
+                            quizCard(anchoredQuiz)
+                        }
                     }
 
-                    ForEach(viewModel.quizzes) { quiz in
-                        QuizCardView(
-                            quiz: quiz,
-                            selectedOptionProvider: { qId in
-                                viewModel.selectedOption(quizId: quiz.id, questionId: qId)
-                            },
-                            onSelectOption: { qId, idx in
-                                viewModel.selectQuizOption(quizId: quiz.id, questionId: qId, optionIndex: idx)
-                            },
-                            onReset: { viewModel.resetQuiz(quiz) }
-                        )
+                    ForEach(placement.fallbackQuizzes) { quiz in
+                        quizCard(quiz)
+                    }
+
+                    ForEach(placement.liveQuizzes) { quiz in
+                        quizCard(quiz)
                     }
 
                     if viewModel.isStreaming {
                         streamingBubble
                             .id("streaming-anchor")
                     }
+
+                    Color.clear
+                        .frame(height: 1)
+                        .id("bottom-anchor")
                 }
                 .padding(DesignTokens.spacing12)
             }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                let maxOffsetY = max(0, geometry.contentSize.height - geometry.containerSize.height)
+                let currentOffsetY = geometry.contentOffset.y + geometry.contentInsets.top
+                return (maxOffsetY - currentOffsetY) <= 44
+            } action: { _, nearBottom in
+                isPinnedToBottom = nearBottom
+                if nearBottom {
+                    hasUnreadStreamingOutput = false
+                }
+            }
+            .onChange(of: viewModel.isStreaming) { wasStreaming, nowStreaming in
+                if !wasStreaming && nowStreaming {
+                    isPinnedToBottom = true
+                    hasUnreadStreamingOutput = false
+                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                }
+            }
             .onChange(of: viewModel.streamingText) { _, _ in
-                proxy.scrollTo("streaming-anchor", anchor: .bottom)
+                handleStreamingUpdate(proxy: proxy)
+            }
+            .onChange(of: viewModel.streamingThinking) { _, _ in
+                handleStreamingUpdate(proxy: proxy)
+            }
+            .onChange(of: viewModel.pendingLiveQuizzes.count) { _, _ in
+                handleStreamingUpdate(proxy: proxy)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if showJumpToBottomButton {
+                    jumpToBottomButton(proxy: proxy)
+                        .padding(DesignTokens.spacing12)
+                }
             }
         }
     }
 
-    private var emptyPromptView: some View {
+    private var showJumpToBottomButton: Bool {
+        !isPinnedToBottom
+            && (viewModel.isStreaming || hasUnreadStreamingOutput || !viewModel.transcriptItems.isEmpty)
+    }
+
+    private func handleStreamingUpdate(proxy: ScrollViewProxy) {
+        guard viewModel.isStreaming else { return }
+        if isPinnedToBottom {
+            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+        } else {
+            hasUnreadStreamingOutput = true
+        }
+    }
+
+    private var loadingIndicator: some View {
+        HStack {
+            Spacer()
+            ProgressView()
+            Spacer()
+        }
+        .padding(.vertical, 24)
+    }
+
+    private func loadOlderButton(proxy: ScrollViewProxy) -> some View {
+        HStack {
+            Spacer()
+            Button {
+                let anchorId = viewModel.transcriptItems.first?.id
+                Task {
+                    await viewModel.loadOlderTranscriptPage()
+                    if let anchorId {
+                        proxy.scrollTo(anchorId, anchor: .top)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if viewModel.isLoadingOlderTranscript {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text(
+                        String(
+                            localized: "ai.transcript.loadOlder",
+                            defaultValue: "Tải tin nhắn cũ hơn"
+                        )
+                    )
+                    .font(.caption.weight(.medium))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(viewModel.isLoadingOlderTranscript)
+            Spacer()
+        }
+    }
+
+    private func jumpToBottomButton(proxy: ScrollViewProxy) -> some View {
+        Button {
+            isPinnedToBottom = true
+            hasUnreadStreamingOutput = false
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo("bottom-anchor", anchor: .bottom)
+            }
+        } label: {
+            Label(
+                hasUnreadStreamingOutput
+                    ? String(localized: "ai.transcript.newReply", defaultValue: "Nội dung mới")
+                    : String(localized: "ai.transcript.scrollBottom", defaultValue: "Cuộn xuống cuối"),
+                systemImage: "arrow.down"
+            )
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func quizCard(_ quiz: StudyQuizPresentation) -> some View {
+        QuizCardView(
+            quiz: quiz,
+            selectedOptionProvider: { qId in
+                viewModel.selectedOption(quizId: quiz.id, questionId: qId)
+            },
+            onSelectOption: { qId, idx in
+                viewModel.selectQuizOption(quizId: quiz.id, questionId: qId, optionIndex: idx)
+            },
+            onReset: { viewModel.resetQuiz(quiz) }
+        )
+    }
+}
+
+private extension AIStudyTranscriptListView {
+    var emptyPromptView: some View {
         VStack(spacing: DesignTokens.spacing8) {
             Image(systemName: "sparkles")
                 .font(.title2)
@@ -76,8 +223,7 @@ struct AIStudyTranscriptListView: View {
     }
 
     @ViewBuilder
-    private func transcriptRow(_ item: StudyTranscriptItem) -> some View {
-        // swiftlint:disable switch_case_alignment
+    func transcriptRow(_ item: StudyTranscriptItem) -> some View {
         switch item.kind {
             case .user:
                 HStack {
@@ -102,8 +248,7 @@ struct AIStudyTranscriptListView: View {
                         .font(.caption.weight(.medium))
                     }
                     if !item.text.isEmpty {
-                        markdownText(item.text)
-                            .font(.subheadline)
+                        StudyMarkdownBlockView(source: item.text)
                             .textSelection(.enabled)
                     }
                     if let err = item.errorMessage, !err.isEmpty {
@@ -131,10 +276,9 @@ struct AIStudyTranscriptListView: View {
                     .foregroundStyle(.secondary)
                     .italic()
         }
-        // swiftlint:enable switch_case_alignment
     }
 
-    private var streamingBubble: some View {
+    var streamingBubble: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !viewModel.streamingThinking.isEmpty {
                 Text(viewModel.streamingThinking)
@@ -158,7 +302,7 @@ struct AIStudyTranscriptListView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func markdownText(_ source: String) -> Text {
+    func markdownText(_ source: String) -> Text {
         if let attributed = try? AttributedString(
             markdown: source,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -168,8 +312,7 @@ struct AIStudyTranscriptListView: View {
         return Text(source)
     }
 
-    private func toolLabel(name: String?, isError: Bool) -> String {
-        // swiftlint:disable switch_case_alignment
+    func toolLabel(name: String?, isError: Bool) -> String {
         let base: String = switch name {
             case "book_outline": String(localized: "ai.tool.outline", defaultValue: "Đã xem mục lục")
             case "book_read": String(localized: "ai.tool.read", defaultValue: "Đã đọc nội dung sách")
@@ -178,10 +321,11 @@ struct AIStudyTranscriptListView: View {
             case "study_present_quiz": String(localized: "ai.tool.quiz", defaultValue: "Đã tạo câu hỏi ôn tập")
             default: name ?? "tool"
         }
-        // swiftlint:enable switch_case_alignment
         if isError {
             return "\(base) (\(String(localized: "ai.tool.blocked", defaultValue: "bị giới hạn")))"
         }
         return base
     }
 }
+
+// swiftlint:enable switch_case_alignment
