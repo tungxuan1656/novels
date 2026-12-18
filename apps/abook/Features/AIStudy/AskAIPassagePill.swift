@@ -2,11 +2,45 @@ import SwiftUI
 
 struct AskAIPassagePill: View {
     let theme: ReadingTheme
+    var onHighlight: (() -> Void)?
+    var onAddNote: (() -> Void)?
     let onAskAI: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
+            if let onHighlight {
+                Button(action: onHighlight) {
+                    Label(
+                        String(localized: "annotations.action.highlight", defaultValue: "Đánh dấu"),
+                        systemImage: "highlighter"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(theme.chipBackground, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("highlightSelectionButton")
+            }
+
+            if let onAddNote {
+                Button(action: onAddNote) {
+                    Label(
+                        String(localized: "annotations.action.note", defaultValue: "Ghi chú"),
+                        systemImage: "square.and.pencil"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(theme.chipBackground, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("noteSelectionButton")
+            }
+
             Button(action: onAskAI) {
                 Label(
                     String(localized: "ai.askSelection.button", defaultValue: "Hỏi AI"),
@@ -31,6 +65,34 @@ struct AskAIPassagePill: View {
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "common.close", defaultValue: "Đóng"))
         }
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    }
+}
+
+struct SelectionHintPill: View {
+    let message: String
+    let theme: ReadingTheme
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "info.circle")
+                .font(.caption)
+                .foregroundStyle(theme.textMuted)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(2)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(theme.iconTint)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(theme.chipBackground, in: Capsule())
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 }

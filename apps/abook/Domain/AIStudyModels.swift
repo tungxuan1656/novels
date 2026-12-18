@@ -323,6 +323,7 @@ nonisolated struct PassageSelection: Equatable, Sendable {
     let importId: String
     let unitIndex: Int
     let text: String
+    var noteText: String?
 }
 
 nonisolated struct TurnCapability: Equatable, Sendable {

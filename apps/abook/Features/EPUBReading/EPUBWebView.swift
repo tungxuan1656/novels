@@ -49,6 +49,9 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
     private weak var attachedWebView: WKWebView?
     private var ruleLoadTask: Task<Void, Never>?
     var readyGeneration = -1
+    var lastPaintedHighlightsGeneration = -1
+    var lastPaintedHighlights: [EPUBHighlightPaintItem] = []
+    var lastClearSelectionTrigger = 0
     var pendingScrollToBottomGeneration: Int?
     var pendingFragmentRequest: (generation: Int, fragment: String)?
     var pendingLandingRequest: (generation: Int, request: EPUBLandingRequest)?
@@ -154,6 +157,7 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             state: state,
             webView: webView
         )
+        syncHighlightState(state: state, webView: webView)
     }
 
     func dismantle(webView: WKWebView) {
@@ -315,13 +319,20 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             }
             if generation == currentGeneration, let webView = attachedWebView {
                 flushDeferredRequestsOnReady(generation: generation, webView: webView)
+                if let highlights = latestState?.highlights {
+                    dispatchHighlights(highlights, generation: generation, in: webView)
+                }
             }
         } else if type == "scroll", let progress = body["progress"] as? Double {
             callbacks.onScroll(generation, progress)
         } else if type == "touch", let blockSwipe = body["blockSwipe"] as? Bool {
             callbacks.onSwipeBlockedChange(generation, blockSwipe)
-        } else if type == "selection", let text = body["text"] as? String {
-            callbacks.onSelectionChange?(generation, text)
+        } else if type == "selection" {
+            handleSelectionMessage(body, generation: generation)
+        } else if type == "highlightTap", generation == readyGeneration,
+                  let rawId = body["id"] as? String, let uuid = UUID(uuidString: rawId)
+        { // swiftlint:disable:this opening_brace
+            callbacks.onHighlightTap?(generation, uuid)
         }
     }
 
@@ -415,6 +426,8 @@ struct EPUBWebView {
     let scrollToBottomTrigger: Int
     let fragmentRequest: (id: UUID, fragment: String)?
     var liveLandingRequest: EPUBLandingRequest?
+    var highlights: [EPUBHighlightPaintItem] = []
+    var clearSelectionTrigger = 0
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
     let onSwipeBlockedChange: (Int, Bool) -> Void
@@ -422,23 +435,18 @@ struct EPUBWebView {
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
     var onSearchLocatorFailed: ((Int) -> Void)?
-    var onSelectionChange: ((Int, String) -> Void)?
+    var onSelectionChange: ((EPUBTextSelection) -> Void)?
+    var onHighlightTap: ((Int, UUID) -> Void)?
     let pagerDriver: VerticalPagerGestureDriver?
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
         EPUBWebViewCoordinator(
-            book: book,
-            archive: archive,
-            initialCSS: css,
+            book: book, archive: archive, initialCSS: css,
             callbacks: EPUBWebCallbacks(
-                onReady: onReady,
-                onScroll: onScroll,
-                onSwipeBlockedChange: onSwipeBlockedChange,
-                onNavigateInternal: onNavigateInternal,
-                onLoadFailed: onLoadFailed,
-                onSamplerChange: onSamplerChange,
-                onSearchLocatorFailed: onSearchLocatorFailed,
-                onSelectionChange: onSelectionChange
+                onReady: onReady, onScroll: onScroll, onSwipeBlockedChange: onSwipeBlockedChange,
+                onNavigateInternal: onNavigateInternal, onLoadFailed: onLoadFailed,
+                onSamplerChange: onSamplerChange, onSearchLocatorFailed: onSearchLocatorFailed,
+                onSelectionChange: onSelectionChange, onHighlightTap: onHighlightTap
             ),
             pagerDriver: pagerDriver
         )
@@ -446,16 +454,11 @@ struct EPUBWebView {
 
     private var renderState: EPUBWebRenderState {
         EPUBWebRenderState(
-            chapterURL: chapterURL,
-            spineIndex: spineIndex,
-            generation: generation,
-            css: css,
-            restoreProgress: restoreProgress,
-            restoreFragment: restoreFragment,
-            restoreSearchLocator: restoreSearchLocator,
-            scrollToBottomTrigger: scrollToBottomTrigger,
-            fragmentRequest: fragmentRequest,
-            liveLandingRequest: liveLandingRequest
+            chapterURL: chapterURL, spineIndex: spineIndex, generation: generation, css: css,
+            restoreProgress: restoreProgress, restoreFragment: restoreFragment,
+            restoreSearchLocator: restoreSearchLocator, scrollToBottomTrigger: scrollToBottomTrigger,
+            fragmentRequest: fragmentRequest, liveLandingRequest: liveLandingRequest,
+            highlights: highlights, clearSelectionTrigger: clearSelectionTrigger
         )
     }
 }

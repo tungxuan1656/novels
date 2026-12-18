@@ -25,6 +25,24 @@ nonisolated enum EPUBStagingRegistry {
     }
 }
 
+/// Serializes EPUB repository commits, deletes, and revision-bound sidecar writes per storage root.
+nonisolated enum EPUBRootLockTable {
+    private static let tableLock = NSLock()
+    private static var locks: [String: NSLock] = [:]
+
+    static func lock(for root: URL) -> NSLock {
+        let key = root.standardizedFileURL.path
+        tableLock.lock()
+        defer { tableLock.unlock() }
+        if let existing = locks[key] {
+            return existing
+        }
+        let created = NSLock()
+        locks[key] = created
+        return created
+    }
+}
+
 nonisolated enum ExistingEPUBDestination: Equatable, Sendable {
     case none
     case valid(EPUBBook)
@@ -188,6 +206,9 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
         guard fileManager.fileExists(atPath: staged.stagingDirectory.path) else {
             throw EPUBError.saveFailed
         }
+        let rootLock = EPUBRootLockTable.lock(for: root)
+        rootLock.lock()
+        defer { rootLock.unlock() }
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         let destination = root.appendingPathComponent(staged.book.id, isDirectory: true)
         // swiftlint:disable switch_case_alignment
@@ -263,6 +284,9 @@ nonisolated struct FileEPUBRepository: EPUBBookRepository, @unchecked Sendable {
 
     func deleteBook(slug: String, expectedImportId: UUID? = nil) throws {
         guard SlugValidator.isValid(slug) else { throw EPUBError.invalidSlug }
+        let rootLock = EPUBRootLockTable.lock(for: root)
+        rootLock.lock()
+        defer { rootLock.unlock() }
         let destination = root.appendingPathComponent(slug, isDirectory: true)
         guard fileManager.fileExists(atPath: destination.path) else {
             throw EPUBError.bookNotFound(slug: slug)

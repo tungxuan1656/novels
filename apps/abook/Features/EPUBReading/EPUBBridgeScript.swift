@@ -12,6 +12,8 @@ struct EPUBWebRenderState {
     let scrollToBottomTrigger: Int
     let fragmentRequest: (id: UUID, fragment: String)?
     var liveLandingRequest: EPUBLandingRequest?
+    var highlights: [EPUBHighlightPaintItem] = []
+    var clearSelectionTrigger: Int = 0
 }
 
 typealias EPUBProgressSampler = @MainActor () async -> (generation: Int, progress: Double)?
@@ -24,7 +26,8 @@ struct EPUBWebCallbacks {
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
     var onSearchLocatorFailed: ((Int) -> Void)?
-    var onSelectionChange: ((Int, String) -> Void)?
+    var onSelectionChange: ((EPUBTextSelection) -> Void)?
+    var onHighlightTap: ((Int, UUID) -> Void)?
 }
 
 let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.abook.epubBridge")
@@ -287,6 +290,13 @@ let epubBridgeUserScript = """
 
 \(epubSearchBridgeScript)
 
+\(epubHighlightBridgeScript)
+
+  function hasLiveSelection() {
+    const sel = window.getSelection();
+    return Boolean(sel && sel.rangeCount > 0 && !sel.isCollapsed && String(sel.toString() || '').trim().length > 0);
+  }
+
   window.__abookBridge = {
     isHorizontallyScrollable: isHorizontallyScrollable,
     sampleProgress: function() {
@@ -326,13 +336,43 @@ let epubBridgeUserScript = """
         document.addEventListener('selectionchange', function() {
           if (!reportingEnabled) { return; }
           if (selTimer) { clearTimeout(selTimer); }
+          const scheduledGen = activeGen;
           selTimer = setTimeout(function() {
+            if (!reportingEnabled || activeGen !== scheduledGen) { return; }
             const sel = window.getSelection();
-            const raw = sel ? String(sel.toString() || '').trim() : '';
+            if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+              post({ type: 'selection', generation: activeGen, text: '' });
+              if (window.__abookDeferredHighlights) {
+                const deferred = window.__abookDeferredHighlights;
+                window.__abookDeferredHighlights = null;
+                applyHighlightsInternal(deferred);
+              }
+              return;
+            }
+            const raw = String(sel.toString() || '').trim();
             const capped = raw.length > 2000 ? raw.slice(0, 2000) : raw;
-            post({ type: 'selection', generation: activeGen, text: capped });
+            const projected = projectSelectionRange(sel.getRangeAt(0));
+            const payload = { type: 'selection', generation: activeGen, text: projected ? projected.quote : capped };
+            if (projected) {
+              payload.utf16Start = projected.utf16Start;
+              payload.utf16Length = projected.utf16Length;
+              payload.witness = projected.witness;
+            }
+            post(payload);
           }, 120);
         }, { passive: true });
+        document.addEventListener('click', function(event) {
+          if (!reportingEnabled || hasLiveSelection()) { return; }
+          const rawTarget = event.target;
+          const target = rawTarget && rawTarget.nodeType === 1 ? rawTarget : rawTarget && rawTarget.parentElement;
+          const mark = target && target.closest ? target.closest('mark.abook-hl[data-hl-id]') : null;
+          if (!mark) { return; }
+          const id = mark.getAttribute('data-hl-id');
+          if (!id) { return; }
+          event.preventDefault();
+          event.stopPropagation();
+          post({ type: 'highlightTap', generation: activeGen, id: id });
+        });
       }
       requestAnimationFrame(function() {
         if (activeGen !== initGen) { return; }
@@ -378,6 +418,18 @@ let epubBridgeUserScript = """
     scrollToProgress: function(progress) {
       scrollToProgressInternal(progress, 'instant');
       setTimeout(function() { sendScroll(true); }, 100);
+    },
+    applyHighlights: function(items) {
+      if (hasLiveSelection()) {
+        window.__abookDeferredHighlights = items;
+        return;
+      }
+      window.__abookDeferredHighlights = null;
+      applyHighlightsInternal(items);
+    },
+    clearSelection: function() {
+      const sel = window.getSelection();
+      if (sel) { sel.removeAllRanges(); }
     },
     scrollToBottom: function() {
       const doc = document.documentElement;

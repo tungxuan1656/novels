@@ -270,6 +270,12 @@ nonisolated enum EPUBThemeCSS {
     table:not([border="0"]) > :is(thead, tbody, tfoot) > tr > th {
       background-color: var(--abook-chip) !important;
     }
+    mark.abook-hl {
+      background-color: rgba(255, 212, 59, 0.42) !important;
+      color: inherit !important;
+      border-radius: 2px;
+      padding: 0 1px;
+    }
     """
 
     private static func fontDeclaration(for fontName: String) -> (fontFace: String, family: String) {

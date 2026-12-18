@@ -426,14 +426,18 @@ extension AIStudyViewModel {
         let unitLabel = format == .epub
             ? String(localized: "ai.passage.chapterUnit", defaultValue: "Chương \(passage.unitIndex + 1)")
             : String(localized: "ai.passage.pageUnit", defaultValue: "Trang \(passage.unitIndex + 1)")
-        let quoteBlock = "> [\(unitLabel)] \(passage.text)"
+        var headerBlock = "> [\(unitLabel)] \(passage.text)"
+        if let note = passage.noteText?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+            let notePrefix = String(localized: "ai.passage.notePrefix", defaultValue: "Ghi chú của tôi:")
+            headerBlock += "\n\n\(notePrefix) \(note)"
+        }
         if draft.isEmpty {
             let defaultQuestion = String(
                 localized: "ai.passage.defaultPrompt",
                 defaultValue: "Hãy giải thích đoạn trích này."
             )
-            return "\(quoteBlock)\n\n\(defaultQuestion)"
+            return "\(headerBlock)\n\n\(defaultQuestion)"
         }
-        return "\(quoteBlock)\n\n\(draft)"
+        return "\(headerBlock)\n\n\(draft)"
     }
 }
