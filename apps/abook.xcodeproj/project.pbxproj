@@ -22,8 +22,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		A20000000000000000000002 /* abookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = abookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000000000000000000000F /* abook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = abook.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000002 /* abookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = abookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -38,13 +38,6 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A20000000000000000000003 /* abookTests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
-			path = abookTests;
-			sourceTree = "<group>";
-		};
 		A10000000000000000000011 /* abook */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -53,22 +46,27 @@
 			path = abook;
 			sourceTree = "<group>";
 		};
+		A20000000000000000000003 /* abookTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = abookTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		A20000000000000000000004 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A1000000000000000000000C /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A30000000000000000000001 /* ZIPFoundation in Frameworks */,
 				A30000000000000000000002 /* SwiftSoup in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A20000000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -96,27 +94,6 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A20000000000000000000005 /* abookTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = A20000000000000000000006 /* Build configuration list for PBXNativeTarget "abookTests" */;
-			buildPhases = (
-				A20000000000000000000007 /* Sources */,
-				A20000000000000000000004 /* Frameworks */,
-				A20000000000000000000008 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				A20000000000000000000009 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				A20000000000000000000003 /* abookTests */,
-			);
-			name = abookTests;
-			productName = abookTests;
-			productReference = A20000000000000000000002 /* abookTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
-		};
 		A1000000000000000000000E /* abook */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A1000000000000000000001A /* Build configuration list for PBXNativeTarget "abook" */;
@@ -142,6 +119,27 @@
 			productReference = A1000000000000000000000F /* abook.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A20000000000000000000005 /* abookTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A20000000000000000000006 /* Build configuration list for PBXNativeTarget "abookTests" */;
+			buildPhases = (
+				A20000000000000000000007 /* Sources */,
+				A20000000000000000000004 /* Frameworks */,
+				A20000000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A20000000000000000000009 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A20000000000000000000003 /* abookTests */,
+			);
+			name = abookTests;
+			productName = abookTests;
+			productReference = A20000000000000000000002 /* abookTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -152,12 +150,12 @@
 				LastSwiftUpdateCheck = 2660;
 				LastUpgradeCheck = 2660;
 				TargetAttributes = {
+					A1000000000000000000000E = {
+						CreatedOnToolsVersion = 26.6;
+					};
 					A20000000000000000000005 = {
 						CreatedOnToolsVersion = 26.6;
 						TestTargetID = A1000000000000000000000E;
-					};
-					A1000000000000000000000E = {
-						CreatedOnToolsVersion = 26.6;
 					};
 				};
 			};
@@ -187,14 +185,14 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A20000000000000000000008 /* Resources */ = {
+		A1000000000000000000000D /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A1000000000000000000000D /* Resources */ = {
+		A20000000000000000000008 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -206,7 +204,6 @@
 /* Begin PBXShellScriptBuildPhase section */
 		A40000000000000000000001 /* Copy pi-mobile Engine Bundle */ = {
 			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 0;
 			buildActionMask = 2147483647;
 			files = (
 			);
@@ -226,14 +223,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		A20000000000000000000007 /* Sources */ = {
+		A1000000000000000000000B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A1000000000000000000000B /* Sources */ = {
+		A20000000000000000000007 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -251,48 +248,6 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		A2000000000000000000000A /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.tungxuan.abookTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/abook.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/abook";
-			};
-			name = Debug;
-		};
-		A2000000000000000000000B /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.tungxuan.abookTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/abook.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/abook";
-			};
-			name = Release;
-		};
 		A10000000000000000000018 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -502,18 +457,51 @@
 			};
 			name = Release;
 		};
+		A2000000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.tungxuan.abookTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/abook.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/abook";
+			};
+			name = Debug;
+		};
+		A2000000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.tungxuan.abookTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/abook.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/abook";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A20000000000000000000006 /* Build configuration list for PBXNativeTarget "abookTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				A2000000000000000000000A /* Debug */,
-				A2000000000000000000000B /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		A1000000000000000000000A /* Build configuration list for PBXProject "abook" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -528,6 +516,15 @@
 			buildConfigurations = (
 				A1000000000000000000001B /* Debug */,
 				A1000000000000000000001C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A20000000000000000000006 /* Build configuration list for PBXNativeTarget "abookTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A2000000000000000000000A /* Debug */,
+				A2000000000000000000000B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
