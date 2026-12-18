@@ -217,7 +217,12 @@ final class AISettingsViewModel {
         let originChanged = oldOrigin != nil && newOrigin != oldOrigin
         let hadKeyBefore = hasStoredKey(forProviderId: id)
         if originChanged, hadKeyBefore {
-            try? keyStore.deleteKey(forProvider: id)
+            do {
+                try keyStore.deleteKey(forProvider: id)
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
             builtInKeyStatus[id] = false
         }
         let hasKeyNow = !originChanged && hadKeyBefore
@@ -290,12 +295,19 @@ extension AISettingsViewModel {
 
         var clearedKeyOnOriginChange = false
         if originChanged {
-            clearedKeyOnOriginChange = clearStoredKeyForOriginChange(
-                providerId: id,
-                effectiveRequiresKey: patch.requiresAPIKey ?? live.requiresAPIKey,
-                patch: &patch,
-                baseline: &baseline
-            )
+            do {
+                clearedKeyOnOriginChange = try clearStoredKeyForOriginChange(
+                    providerId: id,
+                    effectiveRequiresKey: patch.requiresAPIKey ?? live.requiresAPIKey,
+                    patch: &patch,
+                    baseline: &baseline
+                )
+            } catch {
+                if !silently {
+                    errorMessage = error.localizedDescription
+                }
+                return false
+            }
         }
         if draftRequiresAPIKey != baseline.requiresAPIKey {
             patch.requiresAPIKey = draftRequiresAPIKey

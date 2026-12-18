@@ -34,7 +34,10 @@ extension PiEngine {
         ))
     }
 
-    func resolveTransportCredentials(provider: AIProviderConfig) throws -> (URL, String?) {
+    func resolveTransportCredentials(
+        provider: AIProviderConfig,
+        expectedAPIKey: String?? = nil
+    ) throws -> (URL, String?) {
         let resolved: ResolvedProviderEndpoints
         do {
             resolved = try AIProviderURLResolver.resolve(
@@ -44,13 +47,23 @@ extension PiEngine {
         } catch {
             throw PiEngineError.invalidProviderURL(provider.baseUrl)
         }
+        let stored = try keyStore.readKey(forProvider: provider.id)
+        let normalizedStored = stored?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveKey = (normalizedStored?.isEmpty == false) ? normalizedStored : nil
+        if let expectedAPIKey {
+            let normalizedExpected = expectedAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let effectiveExpected = (normalizedExpected?.isEmpty == false) ? normalizedExpected : nil
+            guard effectiveKey == effectiveExpected else {
+                throw PiEngineError.credentialChanged
+            }
+        }
         if provider.requiresAPIKey {
-            guard let stored = try keyStore.readKey(forProvider: provider.id), !stored.isEmpty else {
+            guard let effectiveKey else {
                 throw PiEngineError.missingAPIKey(provider.id)
             }
-            return (resolved.engineBaseURL, stored)
+            return (resolved.engineBaseURL, effectiveKey)
         }
-        return (resolved.engineBaseURL, try? keyStore.readKey(forProvider: provider.id))
+        return (resolved.engineBaseURL, effectiveKey)
     }
 
     // swiftlint:disable:next function_parameter_count

@@ -9,6 +9,7 @@ nonisolated enum PiEngineError: LocalizedError, Equatable {
     case bootTimedOut
     case notStarted
     case missingAPIKey(String)
+    case credentialChanged
     case invalidProviderURL(String)
     case commandFailed(String, String)
     case turnAlreadyActive
@@ -20,6 +21,11 @@ nonisolated enum PiEngineError: LocalizedError, Equatable {
             case .bootTimedOut: "AI engine failed to report ready before timeout"
             case .notStarted: "AI engine is not started"
             case let .missingAPIKey(provider): "Missing API key in Keychain for provider '\(provider)'"
+            case .credentialChanged:
+                String(
+                    localized: "ai.error.credentialChanged",
+                    defaultValue: "Cấu hình hoặc API key của nhà cung cấp vừa thay đổi. Vui lòng gửi lại."
+                )
             case let .invalidProviderURL(url): "Invalid provider URL: \(url)"
             case let .commandFailed(method, msg): "Engine command '\(method)' failed: \(msg)"
             case .turnAlreadyActive: "Another AI turn is already running"
@@ -196,6 +202,7 @@ final class PiEngine: NSObject {
         model: ActiveModelSelection,
         provider: AIProviderConfig,
         thinkingLevel: AIThinkingLevel = .off,
+        expectedAPIKey: String?? = nil,
         shouldAbortBeforeAdmission: (@MainActor () -> Bool)? = nil
     ) async throws -> PiTurnResult {
         if let stoppingTurnTask {
@@ -205,7 +212,7 @@ final class PiEngine: NSObject {
             return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
         }
         guard activeTurnId == nil else { throw PiEngineError.turnAlreadyActive }
-        let (baseURL, apiKey) = try resolveTransportCredentials(provider: provider)
+        let (baseURL, apiKey) = try resolveTransportCredentials(provider: provider, expectedAPIKey: expectedAPIKey)
         let turnId = UUID().uuidString
         let capability = TurnCapability(
             generation: generation,

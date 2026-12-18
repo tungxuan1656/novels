@@ -290,6 +290,7 @@ private extension AIStudyViewModel {
 
         activeSendGeneration += 1
         let attemptGen = activeSendGeneration
+        let admissionSignature = selectedSessionId == nil ? nil : currentAttachmentSignature
         isStreaming = true
         streamingText = ""
         streamingThinking = ""
@@ -304,6 +305,7 @@ private extension AIStudyViewModel {
         let didSend = await performSendAttempt(
             action: action,
             attemptGen: attemptGen,
+            admissionSignature: admissionSignature,
             trimmedDraft: trimmedDraft,
             previousDraft: previousDraft,
             previousPassage: previousPassage,
@@ -326,6 +328,7 @@ private extension AIStudyViewModel {
     func performSendAttempt(
         action: PendingAISendAction,
         attemptGen: Int,
+        admissionSignature: String?,
         trimmedDraft: String,
         previousDraft: String,
         previousPassage: PassageSelection?,
@@ -335,6 +338,11 @@ private extension AIStudyViewModel {
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
             guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
+            // The session/attachment the user approved must be unchanged through admission.
+            if let admissionSignature, admissionSignature != currentAttachmentSignature {
+                errorMessage = BookToolError.revisionMismatch.localizedDescription
+                return false
+            }
             guard !isSelectedSessionReadOnly, !isBookDeleted, !isBookRevisionStale else {
                 errorMessage = BookToolError.revisionMismatch.localizedDescription
                 return false
@@ -346,6 +354,10 @@ private extension AIStudyViewModel {
             let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let sessionId = try await resolveSessionIdForSend(context: context, model: model)
             let finalContext = makeTurnContext()
+            if let admissionSignature, admissionSignature != currentAttachmentSignature {
+                errorMessage = BookToolError.revisionMismatch.localizedDescription
+                return false
+            }
             guard cancelledSendGeneration < attemptGen, activeSendGeneration == attemptGen else { return false }
             guard let immutableSnapshot = verifyConsentedProviderSnapshot(for: provider, action: action) else {
                 return false

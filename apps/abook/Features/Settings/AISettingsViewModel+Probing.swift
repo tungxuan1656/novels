@@ -284,10 +284,11 @@ extension AISettingsViewModel {
         effectiveRequiresKey: Bool,
         patch: inout AIProviderFieldPatch,
         baseline: inout ProviderDraftBaseline
-    ) -> Bool {
+    ) throws -> Bool {
         let hadKey = hasStoredKey(forProviderId: id)
         if hadKey {
-            try? keyStore.deleteKey(forProvider: id)
+            // Fail closed: if the old credential cannot be removed, the origin change MUST NOT commit.
+            try keyStore.deleteKey(forProvider: id)
             builtInKeyStatus[id] = false
         }
         if draftAPIKey == baseline.apiKey {

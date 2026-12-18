@@ -115,6 +115,8 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         }
         if !snapshot.pendingPurgeIds.isEmpty {
             hasPendingPurgesToFlush = true
+        }
+        if hasPendingPurgesToFlush {
             try? await flushPendingPurgesIfIdle()
         }
         return snapshot
@@ -258,7 +260,12 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
             await engine?.stopActiveTurn(sessionId: sessionId)
         }
         let activeEngine = try resolveOrCreateEngine()
-        try await activeEngine.deleteSession(sessionId: sessionId)
+        do {
+            try await activeEngine.deleteSession(sessionId: sessionId)
+        } catch {
+            hasPendingPurgesToFlush = true
+            throw error
+        }
         postSessionsDidChange(sessionId: sessionId)
     }
 
@@ -372,6 +379,7 @@ extension PiEngineCoordinator {
         }
 
         let activeEngine = try resolveOrCreateEngine()
+        let expectedAPIKey = try keyStore.readKey(forProvider: provider.id)
         let attemptId = UUID()
         activeTurnOwnerId = ownerId
         activeTurnBookKey = context?.bookKey
@@ -383,6 +391,15 @@ extension PiEngineCoordinator {
 
         if cancelledAttemptIds.contains(attemptId) {
             return PiTurnResult(status: "done", text: "", error: nil, reason: "pre_admission_aborted")
+        }
+        if let pending = pendingProvidersToSync {
+            let currentLive = pending.first(where: { $0.id == provider.id })
+            if currentLive == nil
+                || currentLive?.baseUrl != provider.baseUrl
+                || currentLive?.useExactRequestURL != provider.useExactRequestURL
+            { // swiftlint:disable:this opening_brace
+                throw PiEngineError.credentialChanged
+            }
         }
         if let context, mutatingBookKeys.contains(context.bookKey) {
             throw StudyCoordinatorError.bookMutationInProgress
@@ -401,6 +418,7 @@ extension PiEngineCoordinator {
             model: model,
             provider: provider,
             thinkingLevel: thinkingLevel,
+            expectedAPIKey: .some(expectedAPIKey),
             shouldAbortBeforeAdmission: { [weak self] in
                 guard let self else { return true }
                 let bookMutating = context.map { self.mutatingBookKeys.contains($0.bookKey) } ?? false

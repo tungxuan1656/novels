@@ -242,6 +242,7 @@ final class AIProviderConfigAndProbeTests: XCTestCase {
             "{\"id\":\"c-empty\",\"choices\":[]}",
             "{\"id\":\"c-msg\",\"choices\":[{\"index\":0,\"message\":{}}]}",
             "{\"id\":\"c-obj\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":{}}}]}",
+            "{\"id\":\"c-tc\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"tool_calls\":[17]}}]}",
         ]
         // swiftlint:enable trailing_comma
         for invalidBody in invalidPayloads {

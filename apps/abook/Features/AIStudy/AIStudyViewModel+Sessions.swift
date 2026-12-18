@@ -350,12 +350,13 @@ extension AIStudyViewModel {
         ) { [weak self] notification in
             let changedSessionId = notification.userInfo?["sessionId"] as? Int
             MainActor.assumeIsolated {
-                guard let self,
-                      !self.isStreaming,
-                      !self.isBooting,
-                      !self.isCreatingSession,
-                      !self.isUpdatingAttachment,
-                      self.hasOpenedPanel || self.loadedTranscriptSessionId != nil || !self.sessions.isEmpty
+                guard let self else { return }
+                if self.isStreaming || self.isBooting || self.isCreatingSession || self.isUpdatingAttachment {
+                    // Never drop a sibling-window change while busy; drain once idle.
+                    self.pendingSessionRefresh = true
+                    return
+                }
+                guard self.hasOpenedPanel || self.loadedTranscriptSessionId != nil || !self.sessions.isEmpty
                 else { return }
                 if self.isStandaloneMode,
                    let changedSessionId,

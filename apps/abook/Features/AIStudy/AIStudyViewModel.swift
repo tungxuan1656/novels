@@ -34,6 +34,7 @@ final class AIStudyViewModel {
     @ObservationIgnored var cancelledSendGeneration = 0
     @ObservationIgnored var transcriptLoadGeneration = 0
     @ObservationIgnored var sessionListGeneration = 0
+    @ObservationIgnored var pendingSessionRefresh = false
 
     var sessions: [StudySessionSummary] = []
     var selectedSessionId: Int?
@@ -326,6 +327,11 @@ final class AIStudyViewModel {
             try await refreshSessions(selectFirstIfNeeded: !isStandaloneMode)
         } catch {
             errorMessage = error.localizedDescription
+        }
+        isBooting = false
+        if pendingSessionRefresh {
+            pendingSessionRefresh = false
+            try? await refreshSessions(selectFirstIfNeeded: false)
         }
     }
 }

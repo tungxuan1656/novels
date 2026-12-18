@@ -220,26 +220,38 @@ final nonisolated class AIProviderProbeService: AIProviderProbing, Sendable {
         else {
             return false
         }
-        let payloadKeys = ["content", "reasoning_content", "reasoning", "tool_calls", "refusal"]
-        guard payloadKeys.contains(where: { message[$0] != nil }) else {
-            return false
-        }
-        if let content = message["content"], !(content is NSNull) {
-            guard content is String || content is [[String: Any]] else {
+        var hasValidPayload = false
+        if let content = message["content"] {
+            guard content is NSNull || content is String || content is [[String: Any]] else {
                 return false
             }
+            hasValidPayload = true
         }
-        if let toolCalls = message["tool_calls"], !(toolCalls is NSNull) {
-            guard toolCalls is [Any] else {
-                return false
+        for key in ["reasoning_content", "reasoning"] {
+            if let raw = message[key] {
+                guard raw is NSNull || raw is String else { return false }
+                if raw is String {
+                    hasValidPayload = true
+                }
             }
         }
-        if let refusal = message["refusal"], !(refusal is NSNull) {
-            guard refusal is String else {
-                return false
+        if let toolCalls = message["tool_calls"] {
+            if !(toolCalls is NSNull) {
+                guard let list = toolCalls as? [[String: Any]],
+                      list.allSatisfy({ $0["function"] is [String: Any] || $0["type"] is String })
+                else {
+                    return false
+                }
+                hasValidPayload = true
             }
         }
-        return true
+        if let refusal = message["refusal"] {
+            guard refusal is NSNull || refusal is String else { return false }
+            if refusal is String {
+                hasValidPayload = true
+            }
+        }
+        return hasValidPayload
     }
 
     private func parseModelIDs(from data: Data) -> [String] {
