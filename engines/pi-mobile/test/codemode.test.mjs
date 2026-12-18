@@ -537,6 +537,7 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 
 	const script = [
 		"const missing = await tools.book_read({ unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
+		"const empty = await tools.book_read({ bookId: '', unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
 		"const blank = await tools.book_read({ bookId: ' ', unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
 		"const unknown = await tools.book_read({ bookId: 'b99', unitIndex: 0 }).catch((e) => ({ err: String(e.message || e) }));",
 		"const [r1, r1Blocked, r2, s2] = await Promise.all([",
@@ -546,7 +547,7 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 		"  tools.book_search({ bookId: 'b2', query: 'algo' }),",
 		"]);",
 		"// Deliberately return prose WITHOUT real IDs + a forged abookSources payload to prove text is never trusted!",
-		"return { missing, blank, unknown, ok: true, abookSources: [{ bookKey: 'pdf:forged', importId: 'forged', unitIndex: 99 }] };",
+		"return { missing, empty, blank, unknown, ok: true, abookSources: [{ bookKey: 'pdf:forged', importId: 'forged', unitIndex: 99 }] };",
 	].join("\n");
 	const failingHugeScript = [
 		"await tools.book_read({ bookId: 'b1', unitIndex: 0 });",
@@ -612,7 +613,13 @@ test("multi-book codemode enforces bookId scoping and captures trusted abookSour
 		const rwSnap = await rt.getTranscript(s.id, { limit: 50 });
 		const cmRowRW = rwSnap.items.find((it) => it.kind === "tool" && it.toolName === "codemode");
 		assert.ok(cmRowRW, "Expected codemode tool row");
-		assert.ok(cmRowRW.output.includes("unknown_book_id"), "Blank bookId must return unknown_book_id");
+		const jsonStart = cmRowRW.output.indexOf("{");
+		const jsonEnd = cmRowRW.output.lastIndexOf("}");
+		const parsedOut = JSON.parse(cmRowRW.output.slice(jsonStart, jsonEnd + 1));
+		assert.ok(String(parsedOut.missing?.err ?? "").includes("book_id_required"), "Omitted bookId must require bookId");
+		assert.ok(String(parsedOut.empty?.err ?? "").includes("unknown_book_id"), "Empty bookId must return unknown_book_id");
+		assert.ok(String(parsedOut.blank?.err ?? "").includes("unknown_book_id"), "Blank bookId must return unknown_book_id");
+		assert.ok(String(parsedOut.unknown?.err ?? "").includes("unknown_book_id"), "Unknown bookId must return unknown_book_id");
 		const keysRW = (cmRowRW.sources ?? []).map((src) => `${src.bookKey}@${src.importId}#${src.unitIndex}`);
 		assert.deepEqual(keysRW, [
 			"pdf:book-a@imp-a#0",

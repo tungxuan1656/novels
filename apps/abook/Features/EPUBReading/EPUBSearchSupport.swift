@@ -278,6 +278,7 @@ extension EPUBReaderViewModel {
                 label: originReturnLabel(for: book, spineIndex: spineIndex)
             )
         }
+        pendingSourceReturnLandingId = nil
 
         let locator = EPUBSearchLocator(utf16Start: utf16Start, utf16Length: utf16Length, witness: witness)
         if targetSpineIndex == spineIndex {
@@ -348,6 +349,7 @@ extension EPUBReaderViewModel {
     func confirmStayAtCurrentLocation() async {
         guard searchOrigin != nil, !isSourcePeek, !isPreviewOnly else { return }
         searchOrigin = nil
+        pendingSourceReturnLandingId = nil
         lastSavedProgress = nil
         hasUnsavedScrollProgress = true
         await flushLiveProgress()
@@ -377,6 +379,7 @@ extension EPUBReaderViewModel {
             let wasPeeking = isSearchPeeking
             searchOrigin = nil
             isSourcePeek = false
+            pendingSourceReturnLandingId = nil
             pendingRestoreSearchLocator = nil
             liveLandingRequest = nil
             if wasPeeking {

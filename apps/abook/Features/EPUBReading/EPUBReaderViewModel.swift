@@ -186,6 +186,7 @@ final class EPUBReaderViewModel {
         guard let book, book.spine.indices.contains(target) else { return }
         if target == spineIndex {
             if let fragment, !fragment.isEmpty {
+                pendingSourceReturnLandingId = nil
                 scrollToFragmentRequest = (UUID(), fragment)
             }
             return

@@ -211,10 +211,21 @@ final class PDFReaderAndSearchTests: XCTestCase {
         epubVM.handleBridgeScroll(generation: epubVM.loadGeneration, progress: 0.9)
         await epubVM.flushLiveProgress()
         XCTAssertEqual(epubStore.position(for: stagedEPUB.book)?.scrollProgress ?? -1, 0.4, accuracy: 0.001)
-        if let landingId = epubVM.pendingSourceReturnLandingId {
-            epubVM.markSourceReturnLandingCompleted(landingId)
-        }
+        XCTAssertNotNil(epubVM.pendingSourceReturnLandingId)
+
+        // Superseding a pending same-spine Return with an ordinary same-spine search must retire the fence
+        // so Stay + subsequent scroll resumes normal saving instead of stranding pendingSourceReturnLandingId.
+        let searchMatch = BookSearchMatch(
+            id: "epub-0-0", sectionTitle: "Chương 1", snippet: "Chương 1",
+            matchUTF16Location: 0, matchUTF16Length: 8,
+            target: .epub(spineIndex: 0, utf16Start: 0, utf16Length: 8, witness: "Chương 1")
+        )
+        await epubVM.jumpToSearchMatch(searchMatch)
         XCTAssertNil(epubVM.pendingSourceReturnLandingId)
+        XCTAssertEqual(epubVM.searchOrigin?.scrollProgress ?? -1, 0.4, accuracy: 0.001)
+        epubVM.liveProgressSampler = { (epubVM.loadGeneration, 0.75) }
+        await epubVM.confirmStayAtCurrentLocation()
+        XCTAssertEqual(epubStore.position(for: stagedEPUB.book)?.scrollProgress ?? -1, 0.75, accuracy: 0.001)
     }
 
     private func collectPDFMatches(

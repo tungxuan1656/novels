@@ -400,7 +400,7 @@ export function createStudyExtension(
 		description:
 			"List one attached book's table of contents / PDF outline entries allowed by its Spoiler Guard bound. Pass `bookId` (e.g. 'b1') when multiple books are attached.",
 		parameters: Type.Object({
-			bookId: Type.Optional(Type.String({ minLength: 1 })),
+			bookId: Type.Optional(Type.String()),
 		}),
 		callers: ["model", "tools"],
 		replay: "safe",
@@ -427,7 +427,7 @@ export function createStudyExtension(
 		description:
 			"Read plain text from one chapter (EPUB spine unit) or page (PDF) of an attached book within its Spoiler Guard bound. Pass `bookId` (e.g. 'b1') when multiple books are attached.",
 		parameters: Type.Object({
-			bookId: Type.Optional(Type.String({ minLength: 1 })),
+			bookId: Type.Optional(Type.String()),
 			unitIndex: Type.Integer({ minimum: 0 }),
 			offsetChars: Type.Optional(Type.Integer({ minimum: 0 })),
 			maxChars: Type.Optional(Type.Integer({ minimum: 1, maximum: 12_000 })),
@@ -478,7 +478,7 @@ export function createStudyExtension(
 		description:
 			"Search an attached book offline for matching excerpts within its Spoiler Guard bound. Pass `bookId` (e.g. 'b1') when multiple books are attached.",
 		parameters: Type.Object({
-			bookId: Type.Optional(Type.String({ minLength: 1 })),
+			bookId: Type.Optional(Type.String()),
 			query: Type.String({ minLength: 1 }),
 			ignoreDiacritics: Type.Optional(Type.Boolean()),
 			maxResults: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
