@@ -1,6 +1,6 @@
 # Task: ABook Phase 6 — `LearnHarness` Guided Study Loop (`Measure → Plan → Teach → Practice`)
 
-- **Status:** active
+- **Status:** done
 - **Owner:** agent (lean design reviewed with `pi` at `--effort medium` via `ctx_5a06aa4fcfc2`)
 - **Depends on:** Phase 5 (`PR #70`)
 - **Canonical docs:** [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md), [local-data.md](../docs/abook/contracts/local-data.md), [domain-model.md](../docs/abook/product/domain-model.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [task-abook-post-v1-roadmap.md](task-abook-post-v1-roadmap.md)
@@ -35,12 +35,12 @@
 
 ## Acceptance Criteria
 
-- [ ] `study_propose_lesson` is model-only, excluded from `codemode` and 0-book turns, enforces exact session/capability, alias resolution, `unit_out_of_range` unconditionally, `spoiler_blocked` when Guard ON, payload/revision replay checks, and fail-closed corrupt `presented_lessons.json`.
-- [ ] Transcript anchoring binds `GuidedLessonProposalCard` strictly to committed `study_propose_lesson` tool-result rows across pagination and read-only/writable paths without live unanchored cards or legacy fallbacks, and crash-recovery replays zero tool/provider calls.
-- [ ] Session deletion & startup pending-purge flush preflight and purge both `presented_quizzes.json` and `presented_lessons.json` cleanly while leaving per-book `study_loop.json` intact.
-- [ ] `StudyLoopStore` serializes all mutations under `EPUBRootLockTable` / `PDFRootLockTable`, deduplicates double-save into 1 lesson + 1 transfer card, cascades lesson deletion, caps attempts at 200, fails closed on corrupt sidecars, and never recreates deleted book dirs.
-- [ ] `StudyLoopSheet` enforces the offline recall/reveal gate (`revealedBeforeAttempt`), repair retry on `.needsReview`, `.skipped != .understood`, explicit step advance, and post-reveal revision-verified source peek with zero network traffic.
-- [ ] Full `./init.sh` passes with 2 Node + 4 Swift focused tests folded into existing files, and independent `pi` (`--effort medium`) review approves before merge.
+- [x] `study_propose_lesson` is model-only, excluded from `codemode` and 0-book turns, enforces exact session/capability, alias resolution, `unit_out_of_range` unconditionally, `spoiler_blocked` when Guard ON, payload/revision replay checks, and fail-closed corrupt `presented_lessons.json`.
+- [x] Transcript anchoring binds `GuidedLessonProposalCard` strictly to committed `study_propose_lesson` tool-result rows across pagination and read-only/writable paths without live unanchored cards or legacy fallbacks, and crash-recovery replays zero tool/provider calls.
+- [x] Session deletion & startup pending-purge flush preflight and purge both `presented_quizzes.json` and `presented_lessons.json` cleanly while leaving per-book `study_loop.json` intact.
+- [x] `StudyLoopStore` serializes all mutations under `EPUBRootLockTable` / `PDFRootLockTable`, deduplicates double-save into 1 lesson + 1 transfer card, cascades lesson deletion, caps attempts at 200, fails closed on corrupt sidecars, and never recreates deleted book dirs.
+- [x] `StudyLoopSheet` enforces the offline recall/reveal gate (`revealedBeforeAttempt`), repair retry on `.needsReview`, `.skipped != .understood`, explicit step advance, and post-reveal revision-verified source peek with zero network traffic.
+- [x] Full `./init.sh` passes with 2 Node + 5 lean Swift focused tests folded into existing files, and independent `pi` (`--effort medium`) review approves before merge.
 
 ## Non-Goals (Explicitly Deferred)
 
@@ -48,4 +48,10 @@
 
 ## Evidence
 
-*(To be filled upon verification and independent `pi` review.)*
+- **Independent `pi` design & code reviews (`--effort medium`):**
+  - Design review: `ctx_5a06aa4fcfc2` (`/tmp/abook-phase6-design-review.md`).
+  - Code review round 1: `ctx_94b42bb0e62c` (`/tmp/abook-phase6-review-report.md` — 1 P1 + 2 P2 + 2 P3 found and fixed in `de94936`: `CFNumberIsFloatType` + `Int(exactly:)` preventing `Double(Int.max)` `2^63` trap/clamp, guided preset preservation on reader CTA open, `deferClearPending` + returned `deletedSessionIds` for `deleteSessionsForBook`, required exact `sessionId` match, and `unit_out_of_range` precedence over `spoiler_blocked`).
+  - Re-review round 2: `ctx_8e11dc7bd84f` (`/tmp/abook-phase6-rereview-report.md` — 4/5 resolved; remaining P2 queued boot-refresh drain resetting `.guidedStudy` fixed in `20c37c7` with `testGuidedStudyPresetSurvivesBootAndQueuedRefreshDrain`).
+  - Re-review round 3: `ctx_5de4d1f0cd7f` (`/tmp/abook-phase6-rereview2-report.md` — **APPROVE**, 0 remaining blockers).
+- **Full verification (`./init.sh` at `20c37c7`):** Passed all checks — SwiftFormat, strict SwiftLint across `apps/` (0 violations in 247 files), `pi-mobile` typecheck + `dist/engine.js` rebuild + 12/12 Node tests, iPhone 17 Pro (`iOS 26.5`) + iPad (`iPadOS 26.2`) + unsigned macOS builds for both `novels` and `abook`, `novelsTests`, and `abookTests` (including all focused Phase 6 tests folded into `EPUBRepositoryTests.swift`, `PDFReaderAndSearchTests.swift`, `PiEngineWebViewE2ETests.swift`, and `AIStudyAndSettingsTests.swift`).
+- **Coverage limits:** Simulator and unsigned macOS checks do not prove `iOS/macOS 26.0` minimum-OS runtime, signed Finder/"Open With" sandboxing, live-network EPUB isolation, signed macOS Data Protection Keychain, live cloud/LAN providers, overlapping notifications arriving mid-drain, or manual interactive reader UI verification.

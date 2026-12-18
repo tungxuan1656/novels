@@ -15,7 +15,7 @@ Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split 
 - Phase 4a (`done`, PR #66/#68): [Independent conversations (0–1 book), two-tab root & core fixes](task-abook-phase-4a.md).
 - Phase 4b (`done`, PR #69): [Multi-book conversations (cap 5), scoped tools, cross-book `codemode` & `Drew on` source jumps](task-abook-phase-4b.md).
 - Phase 5 (`done`, PR #70): [Offline highlights & notes (`annotations.json`, EPUB/PDF locators, Markdown export & Spoiler-safe Ask AI)](task-abook-phase-5.md).
-- Phase 6 (`active`): [`LearnHarness` Guided Study Loop (`guided_study`, `study_propose_lesson`, per-book `study_loop.json`, offline practice & repair)](task-abook-phase-6.md).
+- Phase 6 (`done`): [`LearnHarness` Guided Study Loop (`guided_study`, `study_propose_lesson`, per-book `study_loop.json`, offline practice & repair)](task-abook-phase-6.md).
 - Post-v1 Roadmap (`active`): [Locked Phases 4a → 7 (independent multi-book conversations, `Drew on`, annotations, `LearnHarness` loop, reading aids)](task-abook-post-v1-roadmap.md).
 
 ## Novels — Platforms and Sync
