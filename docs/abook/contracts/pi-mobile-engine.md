@@ -12,17 +12,18 @@ SwiftUI (iPhone / iPad / Mac)
   ▼
 PiEngineKit (Swift @MainActor)
   ├── Hidden 1×1 WKWebView (inactiveSchedulingPolicy = .none, scheme abook-pi://)
-  ├── EngineSchemeHandler ──► serves static dist/engine.js from app bundle (never exposed to EPUB WebView)
+  ├── EngineSchemeHandler ──► serves static dist/{index.html,engine.js,quickjs.wasm} from app bundle (never exposed to EPUB WebView)
   ├── SQLiteService       ──► fixed path Application Support/abook/sessions/pi_sessions.sqlite (rollback on lost engine)
   ├── NetProxy            ──► streaming URLSession fetch + native cancellation, scoped to active provider endpoint
   ├── BookToolService     ──► read-only EPUB/PDF outline, read, search (enforces Spoiler Guard + importId bound)
   └── StudyToolService    ──► replay-idempotent MCQ quiz presentation
   ▲ WKScriptMessageHandler ("pi") + custom scheme RPC
   │
-engines/pi-mobile/dist/engine.js (static esbuild bundle, platform: browser, target: safari17)
+engines/pi-mobile/dist/{engine.js,quickjs.wasm} (static esbuild bundle + pinned quickjs-wasi Wasm, platform: browser, target: safari17)
   ├── @earendil-works/pi-ai       (pinned lockfile; multi-provider streaming/tool-calling + app-local CustomProvider via createProvider)
-  ├── @earendil-works/pi-durable  (pinned lockfile; durable SQLite sessions, auto-compaction, event stream)
-  └── 4 Book/Study tool definitions + native-enforced system wrapper around editable prompt preset
+  ├── @earendil-works/pi-durable  (pinned lockfile; durable SQLite sessions, auto-compaction with backgroundTokens: 0, event stream, codemode)
+  ├── @earendil-works/pi-codemode (portable InlineCodemodeSandbox + quickjs.wasm; models: false, no ExecutionEnv, bounded host caps)
+  └── Book/Study tool definitions + native-enforced system wrapper around editable prompt preset
 ```
 
 ## 2. Explicit Build & Packaging Contract (`engines/pi-mobile/`)
@@ -30,13 +31,14 @@ engines/pi-mobile/dist/engine.js (static esbuild bundle, platform: browser, targ
 - Source lives outside `apps/` at `engines/pi-mobile/` (TypeScript + `esbuild`, pinned `package-lock.json`).
 - **Explicit build outside Xcode (gitignored `dist/`):**
   1. Run `cd engines/pi-mobile && npm ci && npm run build` explicitly before opening or archiving `apps/abook.xcodeproj`.
-  2. `engines/pi-mobile/dist/` (`engine.js`, `index.html`) is gitignored.
-  3. Xcode copies `dist/` as read-only bundle resources and **fails the build with a clear error message** if `dist/engine.js` is missing (Xcode never invokes `npm`/`node` implicitly).
+  2. `engines/pi-mobile/dist/` (`engine.js`, `index.html`, `quickjs.wasm`) is gitignored.
+  3. Xcode copies `dist/{index.html,engine.js,quickjs.wasm}` as read-only bundle resources and **fails the build with a clear error message** if any artifact is missing (Xcode never invokes `npm`/`node` implicitly).
   4. `init.sh --app abook` checks Node/bundle prerequisites and verifies the built bundle without installing dependencies; `init.sh --app novels` never touches Node/npm.
-- **Hard exclusions (App Store Guideline 2.5.2 & minimalism):**
-  - MUST NOT bundle `esbuild-wasm` or any runtime extension transpiler/loader.
-  - MUST NOT bundle `Vendor/` binaries (a-Shell, dash, CPython, llama.cpp), Crabbox, GitHub tools, browser automation, or MCP client in v1.
-  - Any unguarded Node built-in import remaining in `dist/engine.js` fails `npm run build`.
+- **Hard exclusions (personal/sideload-first minimalism):**
+  - Static bundled `@earendil-works/pi-codemode/portable` + pinned `quickjs.wasm` is permitted under engine-only CSP `'wasm-unsafe-eval'` (`models: false`, no `ExecutionEnv`, bounded host memory/poll/wall-clock/nested-call caps; only read-only book tools callable from codemode).
+  - MUST NOT bundle `esbuild-wasm`, dynamic internet extension loaders, `pi-coding-agent`, `pi-tui`, or `pi-mcp`.
+  - MUST NOT bundle `Vendor/` binaries (a-Shell, dash, CPython, llama.cpp), Crabbox, GitHub tools, or browser automation.
+  - Any unguarded Node built-in import, external import, or computed `require()`/`import(expr)` remaining in `dist/engine.js` fails `npm run build`.
 
 ## 3. Native Book & Study Tools (`defineTool` — v1 Set of 4)
 

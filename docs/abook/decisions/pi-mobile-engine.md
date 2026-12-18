@@ -12,7 +12,7 @@
 
 Embed a slim, static JavaScript agent engine at `engines/pi-mobile/` following the core hidden-WebView pattern proven by MIT-licensed `Reindeer-AI/pi-ios` (pinned reference commit `5cc3b7f2a12d5e8daa14cc6e27f0f22e638526fe`), reusing only the minimal pieces needed for ABook:
 
-- **Core JS packages:** Bundle pinned `@earendil-works/pi-ai` (multi-provider streaming, tool-calling, thinking, plus app-local `CustomProvider` via `createProvider`) and `@earendil-works/pi-durable` (durable SQLite session history, auto-compaction, event stream) via `esbuild` (`platform: "browser"`, `target: "safari17"`).
+- **Core JS & Wasm packages:** Track published upstream `earendil-works/pi` releases directly on exact lockfile pins: `@earendil-works/pi-ai`, `@earendil-works/pi-durable` (with `backgroundTokens: 0` so compaction never spends network budget outside an explicit user turn), `@earendil-works/chord`, and portable `@earendil-works/pi-codemode` (`InlineCodemodeSandbox` + pinned `quickjs.wasm`) via `esbuild` (`platform: "browser"`, `target: "safari17"`).
 - **Explicit build outside Xcode:** Developers build gitignored `engines/pi-mobile/dist/` explicitly (`npm ci && npm run build`) before opening or archiving `abook`; Xcode only copies `dist/` and fails clearly if missing. `novels` never depends on Node/npm.
 - **Native Swift host (`PiEngineKit`):** Run `dist/engine.js` in a hidden `1×1` `WKWebView` (`inactiveSchedulingPolicy = .none`, scheme `abook-pi://`) bridged to:
   - Fixed-path `SQLiteService` (`Application Support/abook/sessions/pi_sessions.sqlite`, automatic rollback on lost engine),
@@ -21,9 +21,9 @@ Embed a slim, static JavaScript agent engine at `engines/pi-mobile/` following t
   - `StudyToolService` (replay-idempotent MCQ `study_present_quiz`).
 - **Safe recovery:** Reopen committed transcripts read-only on relaunch/WebView restart; mark interrupted turns explicitly and require user Retry (never silently reschedule paid API requests).
 - **Credentials:** Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) for API keys; `UserDefaults` for non-secret settings and 3 fixed editable prompt presets.
-- **Strict stripping for minimalism & App Store compliance (Guideline 2.5.2):**
-  - Strip all `Vendor/` native binaries (a-Shell, dash, CPython, llama.cpp), Crabbox, GitHub, browser automation, Watch, Widgets, and MCP client.
-  - Strip `esbuild-wasm` and all runtime JS extension downloading/execution.
+- **Personal/sideload-first runtime boundary:**
+  - Static bundled `pi-codemode` (`quickjs.wasm` served from `abook-pi://app/quickjs.wasm` under engine-only `'wasm-unsafe-eval'`) is **approved** to let `pi` execute parallel, locally-filtered tool scripts (`Promise.all([tools.book_search, tools.book_read])`) strictly against our Swift-enforced book tools (`models: false`, no `ExecutionEnv`, bounded host wall-clock/poll/memory/nested-call caps).
+  - Still strip all `Vendor/` native binaries (a-Shell, dash, CPython, llama.cpp), Crabbox, GitHub, browser automation, Watch, Widgets, `pi-coding-agent`, `pi-tui`, `pi-mcp`, `esbuild-wasm`, and all remote JS extension downloads.
 - **Strict WebView isolation:** Keep `abook`'s EPUB WebView (`abook-epub://`, script-disabled) completely separate from `pi-mobile`'s hidden WebView (`abook-pi://`).
 
 ## Alternatives

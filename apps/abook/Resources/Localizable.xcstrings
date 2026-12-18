@@ -588,6 +588,16 @@
         }
       }
     },
+    "ai.tool.codemode": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chạy mã tổng hợp"
+          }
+        }
+      }
+    },
     "ai.tool.outline": {
       "localizations": {
         "vi": {

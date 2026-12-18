@@ -7,11 +7,17 @@ export const NODE_BUILTINS = new Set([
 
 export const FORBIDDEN_PACKAGES = [
 	"esbuild-wasm",
-	"quickjs-wasi",
-	"pi-codemode",
 	"pi-coding-agent",
 	"pi-tui",
 	"pi-mcp",
+];
+
+// Node-only entry points inside @earendil-works/pi-codemode that must NEVER enter the browser bundle.
+export const FORBIDDEN_CODEMODE_SUBPATHS = [
+	"/@earendil-works/pi-codemode/dist/index.js",
+	"/@earendil-works/pi-codemode/dist/wasm.js",
+	"/@earendil-works/pi-codemode/dist/runtime/worker.js",
+	"/@earendil-works/pi-codemode/dist/runtime/sandbox.js",
 ];
 
 const DISALLOWED_WARNING_IDS = new Set([
@@ -24,8 +30,8 @@ const DISALLOWED_WARNING_IDS = new Set([
 /**
  * Validates an esbuild browser bundle result and its emitted JS text against:
  * 1) Node built-in import records
- * 2) Forbidden packages
- * 3) Unresolved/computed require() or dynamic import() warnings or emitted loaders (__require / require / import(expr))
+ * 2) Forbidden packages and Node-only pi-codemode entry points
+ * 3) External imports, esbuild loader warnings, or emitted dynamic/node loaders (__require / require / import(expr))
  */
 export function validateBundleOutput({ metafile, warnings = [], emittedJS }) {
 	// Gate 1: Reject ANY import record targeting Node built-ins.
@@ -44,10 +50,12 @@ export function validateBundleOutput({ metafile, warnings = [], emittedJS }) {
 		throw new Error(`Node built-in import violation: ${details}`);
 	}
 
-	// Gate 2: Reject forbidden packages in bundled inputs.
+	// Gate 2: Reject forbidden packages and Node-only codemode entry points in bundled inputs.
 	const inputPaths = Object.keys(metafile?.inputs ?? {});
-	const forbiddenHits = inputPaths.filter((p) =>
-		FORBIDDEN_PACKAGES.some((pkg) => p.includes(`/${pkg}/`) || p.includes(`@${pkg}`)),
+	const forbiddenHits = inputPaths.filter(
+		(p) =>
+			FORBIDDEN_PACKAGES.some((pkg) => p.includes(`/${pkg}/`) || p.includes(`@${pkg}`)) ||
+			FORBIDDEN_CODEMODE_SUBPATHS.some((sub) => p.endsWith(sub)),
 	);
 	if (forbiddenHits.length > 0) {
 		throw new Error(`Forbidden package violation: ${forbiddenHits.join(", ")}`);
@@ -82,7 +90,7 @@ export function validateBundleOutput({ metafile, warnings = [], emittedJS }) {
 		throw new Error(`Disallowed esbuild loader warning: ${details}`);
 	}
 
-	// Gate 3b: Inspect emitted JS text for executable node:* imports/requires, __require(...), or computed dynamic loaders.
+	// Gate 3c: Inspect emitted JS text for executable node:* imports/requires, __require(...), or computed dynamic loaders.
 	const rawNodeMatches = emittedJS.match(
 		/(?<![`\w])(?:import|require|__require)\s*\(\s*["']node:[^"']+["']\s*\)|from\s+["']node:[^"']+["']|\bimportNodeModule\b|["']node:(?:fs|fs\/promises|os|http|https|net|tls|child_process|crypto|path|util)["']|(?<![.\w])import\s*\(\s*(?!["'])|\b__require\s*\(|(?<![.\w])require\s*\(\s*(?!["'])/g,
 	);

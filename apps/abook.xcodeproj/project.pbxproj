@@ -210,15 +210,17 @@
 			inputPaths = (
 				"$(SRCROOT)/../engines/pi-mobile/dist/engine.js",
 				"$(SRCROOT)/../engines/pi-mobile/dist/index.html",
+				"$(SRCROOT)/../engines/pi-mobile/dist/quickjs.wasm",
 			);
 			name = "Copy pi-mobile Engine Bundle";
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/pi-mobile/engine.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/pi-mobile/index.html",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/pi-mobile/quickjs.wasm",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\nDIST_DIR=\"${SRCROOT}/../engines/pi-mobile/dist\"\nDEST_DIR=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/pi-mobile\"\nif [ ! -f \"${DIST_DIR}/engine.js\" ] || [ ! -f \"${DIST_DIR}/index.html\" ]; then\n  echo \"error: Missing prebuilt pi-mobile engine bundle in engines/pi-mobile/dist/. Run: cd engines/pi-mobile && npm ci && npm run build\" >&2\n  exit 1\nfi\nmkdir -p \"${DEST_DIR}\"\ncp -f \"${DIST_DIR}/engine.js\" \"${DEST_DIR}/engine.js\"\ncp -f \"${DIST_DIR}/index.html\" \"${DEST_DIR}/index.html\"\n";
+			shellScript = "set -eu\nDIST_DIR=\"${SRCROOT}/../engines/pi-mobile/dist\"\nDEST_DIR=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/pi-mobile\"\nif [ ! -f \"${DIST_DIR}/engine.js\" ] || [ ! -f \"${DIST_DIR}/index.html\" ] || [ ! -f \"${DIST_DIR}/quickjs.wasm\" ]; then\n  echo \"error: Missing prebuilt pi-mobile engine bundle in engines/pi-mobile/dist/. Run: cd engines/pi-mobile && npm ci && npm run build\" >&2\n  exit 1\nfi\nmkdir -p \"${DEST_DIR}\"\ncp -f \"${DIST_DIR}/engine.js\" \"${DEST_DIR}/engine.js\"\ncp -f \"${DIST_DIR}/index.html\" \"${DEST_DIR}/index.html\"\ncp -f \"${DIST_DIR}/quickjs.wasm\" \"${DEST_DIR}/quickjs.wasm\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

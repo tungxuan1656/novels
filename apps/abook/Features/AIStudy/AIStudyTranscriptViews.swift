@@ -174,6 +174,7 @@ struct AIStudyTranscriptListView: View {
             case "book_outline": String(localized: "ai.tool.outline", defaultValue: "Đã xem mục lục")
             case "book_read": String(localized: "ai.tool.read", defaultValue: "Đã đọc nội dung sách")
             case "book_search": String(localized: "ai.tool.search", defaultValue: "Đã tìm trong sách")
+            case "codemode": String(localized: "ai.tool.codemode", defaultValue: "Đã chạy mã tổng hợp")
             case "study_present_quiz": String(localized: "ai.tool.quiz", defaultValue: "Đã tạo câu hỏi ôn tập")
             default: name ?? "tool"
         }
