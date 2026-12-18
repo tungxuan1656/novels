@@ -87,6 +87,8 @@ export type EngineRuntimeOptions = {
 	onBeforeDeleteCommit?: (target: string) => Promise<void>;
 	/** Optional test hook invoked during session creation after obtaining the harness root. */
 	onBeforeCreateCommit?: (bookKey: string) => Promise<void>;
+	/** Optional test hook invoked during writable recovery right before harness.inspect(). */
+	onBeforeRecoveryInspect?: () => Promise<void>;
 };
 
 const BG_CONTEXT: Context = BACKGROUND_CONTEXT;
@@ -99,6 +101,7 @@ export class StudyEngineRuntime {
 	private readonly onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
 	private readonly onBeforeDeleteCommit?: (target: string) => Promise<void>;
 	private readonly onBeforeCreateCommit?: (bookKey: string) => Promise<void>;
+	private readonly onBeforeRecoveryInspect?: () => Promise<void>;
 	private readonly nativeFetch: typeof fetch;
 	private readonly models: MutableModels;
 	private readonly registeredProviderIds = new Set<string>();
@@ -107,6 +110,7 @@ export class StudyEngineRuntime {
 	private harness: Harness | null = null;
 	private isReadOnly = true;
 	private recoveryVerified = false;
+	private writableRecoveryPromise: Promise<RecoverySummary> | null = null;
 	private reservedTurnId: string | null = null;
 	private activeHarnessOps = 0;
 	private isDeleting = false;
@@ -122,6 +126,7 @@ export class StudyEngineRuntime {
 		this.onBeforeSubmitAdmission = options.onBeforeSubmitAdmission;
 		this.onBeforeDeleteCommit = options.onBeforeDeleteCommit;
 		this.onBeforeCreateCommit = options.onBeforeCreateCommit;
+		this.onBeforeRecoveryInspect = options.onBeforeRecoveryInspect;
 		this.nativeFetch = options.customFetch ?? createNativeFetch(() => this.activeTurn?.capability ?? null);
 		this.models = createEngineModels(this.nativeFetch);
 		if (options.providers?.length) {
@@ -176,7 +181,21 @@ export class StudyEngineRuntime {
 		if (this.harness && !this.isReadOnly && this.recoveryVerified) {
 			return { interruptedSessionIds: [...this.interruptedSessionIds], abortedTasks: 0, abortedSubmissions: 0 };
 		}
+		if (this.writableRecoveryPromise) {
+			return this.writableRecoveryPromise;
+		}
+		const recovery = this.performWritableRecovery();
+		this.writableRecoveryPromise = recovery;
+		try {
+			return await recovery;
+		} finally {
+			if (this.writableRecoveryPromise === recovery) {
+				this.writableRecoveryPromise = null;
+			}
+		}
+	}
 
+	private async performWritableRecovery(): Promise<RecoverySummary> {
 		this.activeTurn = null;
 		await this.closeHarness();
 
@@ -186,6 +205,9 @@ export class StudyEngineRuntime {
 		this.isReadOnly = false;
 		this.recoveryVerified = false;
 
+		if (this.onBeforeRecoveryInspect) {
+			await this.onBeforeRecoveryInspect();
+		}
 		const initialInspection = await harness.inspect(BG_CONTEXT);
 		const staleConversationIds = collectUnfinishedConversationIds(initialInspection);
 		for (const id of staleConversationIds) {
@@ -263,6 +285,9 @@ export class StudyEngineRuntime {
 		}
 		this.activeHarnessOps += 1;
 		try {
+			if (this.writableRecoveryPromise) {
+				await this.writableRecoveryPromise;
+			}
 			const sessions = await this.readSessionsFromCurrentStore();
 			const projected = this.projectInterruptedState(sessions);
 			return bookKey ? projected.filter((s) => s.bookKey === bookKey) : projected;
@@ -281,6 +306,9 @@ export class StudyEngineRuntime {
 		}
 		this.activeHarnessOps += 1;
 		try {
+			if (this.writableRecoveryPromise) {
+				await this.writableRecoveryPromise;
+			}
 			const sessions = await this.listSessions();
 			const session = sessions.find((s) => s.id === sessionId) ?? null;
 			if (!session) {

@@ -817,6 +817,67 @@ test("delete rejects when an earlier session creation already holds the shared h
 	rmSync(testDir, { recursive: true, force: true });
 });
 
+test("concurrent session creations share one in-flight writable recovery without closing each other's harness", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-concurrent-recovery-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let inspectCount = 0;
+	let reachedInspect;
+	const inspectReached = new Promise((resolve) => {
+		reachedInspect = resolve;
+	});
+	let releaseInspect;
+	const waitInspect = new Promise((resolve) => {
+		releaseInspect = resolve;
+	});
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		onBeforeRecoveryInspect: async () => {
+			inspectCount += 1;
+			if (inspectCount === 1) {
+				reachedInspect();
+				await waitInspect;
+			}
+		},
+	});
+
+	// Start Window A create on a fresh read-only runtime, pause right before inspect()
+	const createA = runtime.createSession({
+		bookKey: "epub:win-a",
+		importId: "imp-a",
+		title: "Window A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await inspectReached;
+
+	// Start Window B create while Window A's writable recovery is still in flight
+	const createB = runtime.createSession({
+		bookKey: "epub:win-b",
+		importId: "imp-b",
+		title: "Window B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await Promise.resolve();
+
+	releaseInspect();
+	const [resA, resB] = await Promise.all([createA, createB]);
+	assert.equal(inspectCount, 1, "Both concurrent creates must share one single-flight writable recovery");
+	assert.equal(resA.bookKey, "epub:win-a");
+	assert.equal(resB.bookKey, "epub:win-b");
+
+	const allSessions = await runtime.listSessions();
+	assert.equal(allSessions.length, 2);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
 test.after(() => {
 	rmSync(workDir, { recursive: true, force: true });
 	rmSync(sessionsModulePath, { force: true });
