@@ -1,15 +1,6 @@
 import Foundation
 import Observation
 
-struct SelectableModelOption: Identifiable, Hashable {
-    let provider: AIProviderConfig
-    let model: AIModelConfig
-
-    var id: String {
-        "\(provider.id)::\(model.id)"
-    }
-}
-
 @MainActor
 @Observable
 final class AISettingsViewModel {
@@ -19,6 +10,7 @@ final class AISettingsViewModel {
     private let probeService: any AIProviderProbing
 
     var providers: [AIProviderConfig] = []
+    var activeProviderId: String?
     var selectedProviderId: String?
     var builtInKeyStatus: [String: Bool] = [:]
     var activeModel: ActiveModelSelection?
@@ -54,22 +46,33 @@ final class AISettingsViewModel {
         reload()
     }
 
-    var selectedProvider: AIProviderConfig? {
-        guard let selectedProviderId else { return providers.first }
-        return providers.first { $0.id == selectedProviderId } ?? providers.first
+    var activeProvider: AIProviderConfig? {
+        guard let activeProviderId else { return nil }
+        return providers.first { $0.id == activeProviderId }
     }
 
-    var selectableModels: [SelectableModelOption] {
-        providers.flatMap { provider in
-            provider.models.map { SelectableModelOption(provider: provider, model: $0) }
+    var activeProviderModels: [AIModelConfig] {
+        activeProvider?.models ?? []
+    }
+
+    var selectedProvider: AIProviderConfig? {
+        guard let selectedProviderId else { return nil }
+        return providers.first { $0.id == selectedProviderId }
+    }
+
+    var activeSummaryText: String {
+        if let active = activeModel, let provider = providers.first(where: { $0.id == active.providerId }) {
+            let modelName = provider.models.first(where: { $0.id == active.modelId })?.name ?? active.modelId
+            return "\(provider.name) · \(modelName)"
         }
+        if let provider = activeProvider {
+            return String(localized: "settings.ai.summaryNoModel", defaultValue: "\(provider.name) · Chưa chọn mô hình")
+        }
+        return String(localized: "settings.ai.summaryNotConfigured", defaultValue: "Chưa cấu hình")
     }
 
     var finalRequestURLPreview: String {
-        AIProviderURLResolver.previewFinalRequestURL(
-            baseUrl: draftBaseURL,
-            useExactRequestURL: draftUseExactRequestURL
-        )
+        AIProviderURLResolver.previewFinalRequestURL(baseUrl: draftBaseURL, useExactRequestURL: draftUseExactRequestURL)
     }
 
     func reload() {
@@ -82,17 +85,30 @@ final class AISettingsViewModel {
         promptTexts = Dictionary(
             uniqueKeysWithValues: StudyPromptPresetID.allCases.map { ($0, settingsStore.promptText(for: $0)) }
         )
+        if let activeId = activeModel?.providerId, providers.contains(where: { $0.id == activeId }) {
+            activeProviderId = activeId
+        } else if let current = activeProviderId, providers.contains(where: { $0.id == current }) {
+            activeProviderId = current
+        } else {
+            activeProviderId = providers.first?.id
+        }
+
         if let current = selectedProviderId, providers.contains(where: { $0.id == current }) {
             loadDrafts(forProviderId: current)
-        } else if let activeId = activeModel?.providerId, providers.contains(where: { $0.id == activeId }) {
-            selectedProviderId = activeId
-            loadDrafts(forProviderId: activeId)
-        } else if let firstId = providers.first?.id {
-            selectedProviderId = firstId
-            loadDrafts(forProviderId: firstId)
         } else {
             selectedProviderId = nil
             clearDrafts()
+        }
+    }
+
+    func toggleProviderExpanded(id: String) {
+        if selectedProviderId == id {
+            flushCurrentDrafts()
+            selectedProviderId = nil
+            clearTransientState()
+            clearDrafts()
+        } else {
+            selectProvider(id: id)
         }
     }
 
@@ -100,32 +116,27 @@ final class AISettingsViewModel {
         guard selectedProviderId != id else { return }
         flushCurrentDrafts()
         selectedProviderId = id
-        showAPIKey = false
-        draftManualModelId = ""
-        selectedTestModelId = nil
-        probeStatusMessage = nil
-        probeErrorMessage = nil
-        errorMessage = nil
-        statusMessage = nil
+        clearTransientState()
         loadDrafts(forProviderId: id)
     }
 
     func flushCurrentDrafts() {
         guard let currentId = selectedProviderId else { return }
+        commitSelectedProviderName()
         commitSelectedProviderEdits(silently: true)
         commitDraftAPIKey(forProviderId: currentId)
     }
 
     @discardableResult
-    func addProvider(from preset: AIProviderPreset = AIProviderPreset.all[0]) -> AIProviderConfig {
+    func addProvider(from preset: AIProviderPreset = .openAI) -> AIProviderConfig {
         flushCurrentDrafts()
         let id = "provider-\(UUID().uuidString.prefix(8).lowercased())"
         let created = AIProviderConfig(
             id: id,
-            name: preset.name,
+            name: nextUniqueName(base: preset.name),
             baseUrl: preset.baseUrl,
             protocolType: .openAICompletions,
-            models: preset.defaultModels,
+            models: [],
             isBuiltIn: false,
             requiresAPIKey: preset.requiresAPIKey,
             authHeaderStyle: preset.requiresAPIKey ? .bearer : .none,
@@ -133,8 +144,12 @@ final class AISettingsViewModel {
         )
         providers.append(created)
         builtInKeyStatus[id] = false
+        if activeProviderId == nil {
+            activeProviderId = id
+        }
         persistProviders()
         selectedProviderId = id
+        clearTransientState()
         loadDrafts(forProviderId: id)
         return created
     }
@@ -147,17 +162,25 @@ final class AISettingsViewModel {
         errorMessage = nil
         probeErrorMessage = nil
         probeStatusMessage = nil
-        providers[idx].name = preset.name
+        let currentName = providers[idx].name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isDefaultName = currentName.isEmpty || AIProviderPreset.all.contains { $0.name == currentName }
+        if isDefaultName {
+            providers[idx].name = nextUniqueName(base: preset.name, excludingId: id)
+        }
         providers[idx].baseUrl = preset.baseUrl
         providers[idx].useExactRequestURL = false
         providers[idx].requiresAPIKey = preset.requiresAPIKey
-        if !preset.defaultModels.isEmpty {
-            providers[idx].models = preset.defaultModels
-        }
         providers[idx].authHeaderStyle = (preset.requiresAPIKey || hasStoredKey(forProviderId: id)) ? .bearer : .none
         persistProviders()
         loadDrafts(forProviderId: id)
-        reconcileActiveModel(for: providers[idx])
+    }
+
+    func commitSelectedProviderName() {
+        guard let id = selectedProvider?.id, let idx = providers.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedName = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, providers[idx].name != trimmedName else { return }
+        providers[idx].name = trimmedName
+        persistProviders()
     }
 
     @discardableResult
@@ -165,6 +188,10 @@ final class AISettingsViewModel {
         guard let id = selectedProvider?.id, let idx = providers.firstIndex(where: { $0.id == id }) else { return true }
         if !silently {
             errorMessage = nil
+        }
+        let trimmedName = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty {
+            providers[idx].name = trimmedName
         }
         let trimmedURL = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
@@ -174,10 +201,6 @@ final class AISettingsViewModel {
                 errorMessage = error.localizedDescription
             }
             return false
-        }
-        let trimmedName = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedName.isEmpty {
-            providers[idx].name = trimmedName
         }
         providers[idx].baseUrl = trimmedURL
         providers[idx].useExactRequestURL = draftUseExactRequestURL
@@ -240,6 +263,21 @@ final class AISettingsViewModel {
             errorMessage = error.localizedDescription
         }
     }
+}
+
+extension AISettingsViewModel {
+    func selectActiveProvider(id: String) {
+        guard providers.contains(where: { $0.id == id }) else { return }
+        activeProviderId = id
+        if activeModel?.providerId == id {
+            return
+        }
+        if let firstModel = providers.first(where: { $0.id == id })?.models.first {
+            selectActiveModel(providerId: id, modelId: firstModel.id)
+        } else {
+            clearActiveModel()
+        }
+    }
 
     @discardableResult
     func addManualModelToSelectedProvider() -> Bool {
@@ -274,19 +312,20 @@ final class AISettingsViewModel {
             settingsStore.aiActiveModel = nil
             activeModel = nil
         }
+        if activeProviderId == id {
+            activeProviderId = providers.first?.id
+        }
         persistProviders()
         if selectedProviderId == id {
-            selectedProviderId = providers.first?.id
-            if let next = selectedProviderId {
-                loadDrafts(forProviderId: next)
-            } else {
-                clearDrafts()
-            }
+            selectedProviderId = nil
+            clearTransientState()
+            clearDrafts()
         }
     }
 
     func selectActiveModel(providerId: String, modelId: String) {
         let selection = ActiveModelSelection(providerId: providerId, modelId: modelId)
+        activeProviderId = providerId
         activeModel = selection
         settingsStore.aiActiveModel = selection
         settingsStore.save()
@@ -313,12 +352,31 @@ final class AISettingsViewModel {
         settingsStore.resetPrompt(for: preset)
         promptTexts[preset] = settingsStore.promptText(for: preset)
     }
-}
 
-extension AISettingsViewModel {
+    private func clearTransientState() {
+        showAPIKey = false
+        draftManualModelId = ""
+        selectedTestModelId = nil
+        probeStatusMessage = nil
+        probeErrorMessage = nil
+        errorMessage = nil
+        statusMessage = nil
+    }
+
+    private func nextUniqueName(base: String, excludingId: String? = nil) -> String {
+        let existing = Set(providers.filter { $0.id != excludingId }
+            .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        guard existing.contains(base.lowercased()) else { return base }
+        var index = 2
+        while existing.contains("\(base) \(index)".lowercased()) {
+            index += 1
+        }
+        return "\(base) \(index)"
+    }
+
     private func hasStoredKey(forProviderId providerId: String) -> Bool {
-        !((try? keyStore.readKey(forProvider: providerId)) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !((try? keyStore.readKey(forProvider: providerId)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
     }
 
     private func loadDrafts(forProviderId id: String) {
@@ -334,13 +392,8 @@ extension AISettingsViewModel {
     }
 
     private func clearDrafts() {
-        draftName = ""
-        draftAPIKey = ""
-        draftBaseURL = ""
-        draftUseExactRequestURL = false
-        draftRequiresAPIKey = true
-        draftManualModelId = ""
-        selectedTestModelId = nil
+        draftName = ""; draftAPIKey = ""; draftBaseURL = ""; draftManualModelId = ""
+        draftUseExactRequestURL = false; draftRequiresAPIKey = true; selectedTestModelId = nil
     }
 
     private func persistProviders() {
@@ -353,21 +406,19 @@ extension AISettingsViewModel {
 
     private func ensureDefaultActiveModelIfUnset(forProviderId providerId: String) {
         guard settingsStore.aiActiveModel == nil,
-              let firstModel = providers.first(where: { $0.id == providerId })?.models.first
-        else { return }
-        selectActiveModel(providerId: providerId, modelId: firstModel.id)
+              let firstModel = providers.first(where: { $0.id == providerId })?.models.first else { return }
+        if activeProviderId == nil || activeProviderId == providerId || activeProviderModels.isEmpty {
+            selectActiveModel(providerId: providerId, modelId: firstModel.id)
+        }
     }
 
     private func reconcileActiveModel(for updated: AIProviderConfig) {
-        if let active = activeModel,
-           active.providerId == updated.id,
-           !updated.models.contains(where: { $0.id == active.modelId })
-        { // swiftlint:disable:this opening_brace
-            if let first = updated.models.first {
-                selectActiveModel(providerId: updated.id, modelId: first.id)
-            } else {
-                clearActiveModel()
-            }
+        guard let active = activeModel, active.providerId == updated.id,
+              !updated.models.contains(where: { $0.id == active.modelId }) else { return }
+        if let first = updated.models.first {
+            selectActiveModel(providerId: updated.id, modelId: first.id)
+        } else {
+            clearActiveModel()
         }
     }
 

@@ -172,7 +172,11 @@ final class BookDeleteSessionCleanupTests: XCTestCase {
             keyStore: InMemoryAPIKeyStore()
         )
         do {
-            _ = try await engine.startIfNeeded(providers: AIProviderConfig.builtInProviders)
+            var seeded = AIProviderConfig.builtInProviders
+            if !seeded.isEmpty {
+                seeded[0].models = [AIModelConfig(id: "gpt-4.1-mini", name: "GPT-4.1 mini")]
+            }
+            _ = try await engine.startIfNeeded(providers: seeded)
             let context = TurnBookContext(
                 format: .pdf,
                 slug: staged.book.id,

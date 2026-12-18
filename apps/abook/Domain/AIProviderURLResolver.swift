@@ -1,4 +1,4 @@
-// swiftlint:disable switch_case_alignment trailing_comma
+// swiftlint:disable switch_case_alignment
 import Foundation
 
 nonisolated enum AIProviderURLValidationError: LocalizedError, Equatable, Sendable {
@@ -132,99 +132,22 @@ nonisolated struct AIProviderPreset: Identifiable, Equatable, Sendable {
     let name: String
     let baseUrl: String
     let requiresAPIKey: Bool
-    let defaultModels: [AIModelConfig]
 
-    static let all: [AIProviderPreset] = [
-        AIProviderPreset(
-            id: "openai",
-            name: "OpenAI",
-            baseUrl: "https://api.openai.com",
-            requiresAPIKey: true,
-            defaultModels: [
-                AIModelConfig(id: "gpt-4.1-mini", name: "GPT-4.1 mini", contextWindow: 1_047_576, maxTokens: 16384),
-                AIModelConfig(id: "gpt-4.1", name: "GPT-4.1", contextWindow: 1_047_576, maxTokens: 16384),
-                AIModelConfig(
-                    id: "o4-mini",
-                    name: "o4-mini",
-                    contextWindow: 200_000,
-                    maxTokens: 16384,
-                    reasoning: true
-                ),
-            ]
-        ),
-        AIProviderPreset(
-            id: "deepseek",
-            name: "DeepSeek",
-            baseUrl: "https://api.deepseek.com",
-            requiresAPIKey: true,
-            defaultModels: [
-                AIModelConfig(id: "deepseek-chat", name: "DeepSeek Chat", contextWindow: 128_000, maxTokens: 8192),
-                AIModelConfig(
-                    id: "deepseek-reasoner",
-                    name: "DeepSeek Reasoner",
-                    contextWindow: 128_000,
-                    maxTokens: 8192,
-                    reasoning: true
-                ),
-            ]
-        ),
-        AIProviderPreset(
-            id: "ollama",
-            name: "Ollama",
-            baseUrl: "http://127.0.0.1:11434",
-            requiresAPIKey: false,
-            defaultModels: []
-        ),
-        AIProviderPreset(
-            id: "lm-studio",
-            name: "LM Studio",
-            baseUrl: "http://127.0.0.1:1234",
-            requiresAPIKey: false,
-            defaultModels: []
-        ),
-        AIProviderPreset(
-            id: "openrouter",
-            name: "OpenRouter",
-            baseUrl: "https://openrouter.ai/api/v1",
-            requiresAPIKey: true,
-            defaultModels: []
-        ),
-        AIProviderPreset(
-            id: "siliconflow",
-            name: "SiliconFlow",
-            baseUrl: "https://api.siliconflow.cn/v1",
-            requiresAPIKey: true,
-            defaultModels: []
-        ),
-        AIProviderPreset(
-            id: "moonshot",
-            name: "Moonshot",
-            baseUrl: "https://api.moonshot.cn/v1",
-            requiresAPIKey: true,
-            defaultModels: []
-        ),
-        AIProviderPreset(
-            id: "zhipu-glm",
-            name: "智谱 GLM",
-            baseUrl: "https://open.bigmodel.cn/api/paas/v4",
-            requiresAPIKey: true,
-            defaultModels: []
-        ),
-        AIProviderPreset(
-            id: "dashscope",
-            name: "阿里云通义",
-            baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            requiresAPIKey: true,
-            defaultModels: []
-        ),
-        AIProviderPreset(
-            id: "custom",
-            name: "Custom",
-            baseUrl: "https://",
-            requiresAPIKey: false,
-            defaultModels: []
-        ),
-    ]
+    static let openAI = AIProviderPreset(
+        id: "openai",
+        name: "OpenAI",
+        baseUrl: "https://api.openai.com",
+        requiresAPIKey: true
+    )
+
+    static let custom = AIProviderPreset(
+        id: "custom",
+        name: "Custom",
+        baseUrl: "https://",
+        requiresAPIKey: false
+    )
+
+    static let all: [AIProviderPreset] = [openAI, custom]
 }
 
-// swiftlint:enable switch_case_alignment trailing_comma
+// swiftlint:enable switch_case_alignment

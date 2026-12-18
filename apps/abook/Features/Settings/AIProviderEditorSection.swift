@@ -7,8 +7,10 @@ import UIKit
 
 struct AIProviderEditorSection: View {
     @Bindable var viewModel: AISettingsViewModel
+    let provider: AIProviderConfig
     @FocusState private var focusedField: Field?
     @State private var copiedURL = false
+    @State private var showModelsList = false
 
     private enum Field: Hashable {
         case name
@@ -18,84 +20,69 @@ struct AIProviderEditorSection: View {
     }
 
     var body: some View {
-        if let provider = viewModel.selectedProvider {
-            Section {
-                presetChipsGrid
-                providerNameRow
-                apiKeyRow
-                baseURLRow
-                exactURLToggleRow
-                finalRequestURLCard(provider: provider)
-                modelsActionSection(provider: provider)
-                Toggle(
-                    String(localized: "settings.ai.requiresKey", defaultValue: "Yêu cầu API key"),
-                    isOn: $viewModel.draftRequiresAPIKey
-                )
-                .onChange(of: viewModel.draftRequiresAPIKey) { _, _ in
-                    viewModel.commitSelectedProviderEdits()
-                }
-                deleteProviderButton(provider: provider)
-            } header: {
-                Text(String(localized: "settings.ai.providerConfigHeader", defaultValue: "Cấu hình OpenAI-compatible"))
-            } footer: {
-                Text(
-                    String(
-                        localized: "settings.ai.keychainFooter",
-                        defaultValue: "API key được lưu an toàn trong Apple Keychain trên thiết bị này."
-                    )
-                )
+        VStack(alignment: .leading, spacing: 14) {
+            presetSelectorRow
+            providerNameRow
+            apiKeyRow
+            baseURLRow
+            exactURLToggleRow
+            finalRequestURLCard
+            modelsActionBlock
+            Toggle(
+                String(localized: "settings.ai.requiresKey", defaultValue: "Yêu cầu API key"),
+                isOn: $viewModel.draftRequiresAPIKey
+            )
+            .onChange(of: viewModel.draftRequiresAPIKey) { _, _ in
+                viewModel.commitSelectedProviderEdits()
             }
-            .onChange(of: focusedField) { previous, _ in
-                if previous == .apiKey {
-                    viewModel.commitDraftAPIKey()
-                } else if previous == .name || previous == .baseURL {
-                    viewModel.commitSelectedProviderEdits()
-                }
+            Divider()
+            deleteProviderButton
+        }
+        .padding(.vertical, 8)
+        .onChange(of: focusedField) { previous, _ in
+            if previous == .apiKey {
+                viewModel.commitDraftAPIKey(forProviderId: provider.id)
+            } else if previous == .name {
+                viewModel.commitSelectedProviderName()
+            } else if previous == .baseURL {
+                viewModel.commitSelectedProviderEdits()
             }
         }
     }
 }
 
 private extension AIProviderEditorSection {
-    var presetChipsGrid: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "settings.ai.presetsQuickFill", defaultValue: "Mẫu nhanh"))
+    var presetSelectorRow: some View {
+        HStack(spacing: 8) {
+            Text(String(localized: "settings.ai.providerType", defaultValue: "Loại"))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
-
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 102), spacing: 6)], spacing: 6) {
-                ForEach(AIProviderPreset.all) { preset in
-                    Button {
-                        focusedField = nil
-                        viewModel.applyPreset(preset)
-                    } label: {
-                        Text(preset.name)
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 8)
-                            .background(
-                                isPresetMatched(preset)
-                                    ? DesignTokens.accent.opacity(0.16)
-                                    : Color.secondary.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 8)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(
-                                        isPresetMatched(preset)
-                                            ? DesignTokens.accent
-                                            : Color.secondary.opacity(0.25),
-                                        lineWidth: 1
-                                    )
-                            )
-                    }
-                    .buttonStyle(.plain)
+            Spacer()
+            ForEach(AIProviderPreset.all) { preset in
+                let matched = isPresetMatched(preset)
+                Button {
+                    focusedField = nil
+                    viewModel.applyPreset(preset)
+                } label: {
+                    Text(preset.name)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(
+                            matched ? DesignTokens.accent.opacity(0.16) : Color.secondary.opacity(0.08),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(
+                                    matched ? DesignTokens.accent : Color.secondary.opacity(0.25),
+                                    lineWidth: 1
+                                )
+                        )
                 }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 2)
     }
 
     var providerNameRow: some View {
@@ -104,11 +91,12 @@ private extension AIProviderEditorSection {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             TextField(
-                String(localized: "settings.ai.serverName", defaultValue: "Tên máy chủ (VD: Ollama Mac)"),
+                String(localized: "settings.ai.serverName", defaultValue: "VD: OpenAI Cá nhân, Ollama Mac"),
                 text: $viewModel.draftName
             )
+            .textFieldStyle(.roundedBorder)
             .focused($focusedField, equals: .name)
-            .onSubmit { viewModel.commitSelectedProviderEdits() }
+            .onSubmit { viewModel.commitSelectedProviderName() }
         }
     }
 
@@ -125,12 +113,13 @@ private extension AIProviderEditorSection {
                         SecureField("sk-...", text: $viewModel.draftAPIKey)
                     }
                 }
+                .textFieldStyle(.roundedBorder)
                 #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 #endif
-                .focused($focusedField, equals: .apiKey)
-                .onSubmit { viewModel.commitDraftAPIKey() }
+                    .focused($focusedField, equals: .apiKey)
+                    .onSubmit { viewModel.commitDraftAPIKey(forProviderId: provider.id) }
 
                 Button {
                     viewModel.showAPIKey.toggle()
@@ -154,6 +143,7 @@ private extension AIProviderEditorSection {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             TextField("https://api.openai.com", text: $viewModel.draftBaseURL)
+                .textFieldStyle(.roundedBorder)
             #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -165,7 +155,7 @@ private extension AIProviderEditorSection {
     }
 
     var exactURLToggleRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Toggle(isOn: $viewModel.draftUseExactRequestURL) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(
@@ -178,34 +168,20 @@ private extension AIProviderEditorSection {
                     Text(
                         String(
                             localized: "settings.ai.exactURLSubtitle",
-                            defaultValue: """
-                            Dùng đúng URL đã nhập, không tự động gắn /v1, /chat/completions hoặc /models.
-                            """
+                            defaultValue: "Không tự động gắn /v1, /chat/completions hoặc /models."
                         )
                     )
-                    .font(.caption)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
                 }
             }
             .onChange(of: viewModel.draftUseExactRequestURL) { _, _ in
                 viewModel.commitSelectedProviderEdits()
             }
-
-            Text(
-                String(
-                    localized: "settings.ai.exactURLNote",
-                    defaultValue: """
-                    Các máy chủ tương thích OpenAI mặc định sẽ gắn /v1. \
-                    Bật chế độ này nếu bạn muốn gửi chính xác tới URL đã nhập.
-                    """
-                )
-            )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
     }
 
-    func finalRequestURLCard(provider: AIProviderConfig) -> some View {
+    var finalRequestURLCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(String(localized: "settings.ai.finalRequestURL", defaultValue: "URL yêu cầu cuối cùng"))
@@ -232,27 +208,30 @@ private extension AIProviderEditorSection {
                 .font(.caption.monospaced())
                 .textSelection(.enabled)
 
-            Picker(
-                String(localized: "settings.ai.testModel", defaultValue: "Mô hình kiểm tra"),
-                selection: $viewModel.selectedTestModelId
-            ) {
-                Text(
-                    String(
-                        localized: "settings.ai.autoSelectFirstModel",
-                        defaultValue: "Tự động chọn mô hình đầu tiên"
+            if !provider.models.isEmpty {
+                Picker(
+                    String(localized: "settings.ai.testModel", defaultValue: "Mô hình kiểm tra"),
+                    selection: $viewModel.selectedTestModelId
+                ) {
+                    Text(
+                        String(
+                            localized: "settings.ai.autoSelectFirstModel",
+                            defaultValue: "Tự động chọn mô hình đầu tiên"
+                        )
                     )
-                )
-                .tag(String?.none)
-                ForEach(provider.models) { model in
-                    Text(model.id).tag(String?.some(model.id))
+                    .tag(String?.none)
+                    ForEach(provider.models) { model in
+                        Text(model.id).tag(String?.some(model.id))
+                    }
                 }
+                .font(.caption)
             }
-            .font(.caption)
         }
-        .padding(.vertical, 4)
+        .padding(10)
+        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    func modelsActionSection(provider: AIProviderConfig) -> some View {
+    var modelsActionBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(String(localized: "settings.ai.modelsHeader", defaultValue: "Mô hình"))
@@ -298,24 +277,63 @@ private extension AIProviderEditorSection {
                     .foregroundStyle(.red)
             }
 
-            modelsListContent(provider: provider)
+            modelsListContent
         }
-        .padding(.vertical, 2)
     }
 
     @ViewBuilder
-    func modelsListContent(provider: AIProviderConfig) -> some View {
+    var modelsListContent: some View {
+        if provider.models.isEmpty {
+            Text(
+                String(
+                    localized: "settings.ai.noModelsForProvider",
+                    defaultValue: "Chưa có mô hình. Nhấn Tải mô hình để lấy từ /models hoặc nhập thủ công."
+                )
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        } else {
+            DisclosureGroup(
+                String(
+                    localized: "settings.ai.loadedModelsList",
+                    defaultValue: "Danh sách mô hình (\(provider.models.count))"
+                ),
+                isExpanded: $showModelsList
+            ) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(provider.models) { model in
+                        HStack {
+                            Text(model.id)
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                            Spacer()
+                            Button(role: .destructive) {
+                                viewModel.removeModel(modelId: model.id, fromProviderId: provider.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .font(.caption.weight(.medium))
+        }
+
         HStack(spacing: 8) {
             TextField(
                 String(localized: "settings.ai.addModelPlaceholder", defaultValue: "Thêm mô hình thủ công..."),
                 text: $viewModel.draftManualModelId
             )
+            .textFieldStyle(.roundedBorder)
             #if os(iOS)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
             #endif
-            .focused($focusedField, equals: .manualModel)
-            .onSubmit { _ = viewModel.addManualModelToSelectedProvider() }
+                .focused($focusedField, equals: .manualModel)
+                .onSubmit { _ = viewModel.addManualModelToSelectedProvider() }
 
             Button(String(localized: "common.add", defaultValue: "Thêm")) {
                 _ = viewModel.addManualModelToSelectedProvider()
@@ -324,36 +342,9 @@ private extension AIProviderEditorSection {
             .controlSize(.small)
             .disabled(viewModel.draftManualModelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-
-        if provider.models.isEmpty {
-            Text(
-                String(
-                    localized: "settings.ai.noModelsForProvider",
-                    defaultValue: "Chưa có mô hình. Nhấn Tải mô hình hoặc thêm thủ công."
-                )
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        } else {
-            ForEach(provider.models) { model in
-                HStack {
-                    Text(model.id)
-                        .font(.caption.monospaced())
-                        .lineLimit(1)
-                    Spacer()
-                    Button(role: .destructive) {
-                        viewModel.removeModel(modelId: model.id, fromProviderId: provider.id)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
     }
 
-    func deleteProviderButton(provider: AIProviderConfig) -> some View {
+    var deleteProviderButton: some View {
         Button(role: .destructive) {
             focusedField = nil
             viewModel.deleteProvider(id: provider.id)
@@ -364,12 +355,14 @@ private extension AIProviderEditorSection {
             )
             .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.bordered)
     }
 
     func isPresetMatched(_ preset: AIProviderPreset) -> Bool {
         let current = viewModel.draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let target = preset.baseUrl.lowercased()
-        return current == target || current == "\(target)/v1"
+        let openAIBase = AIProviderPreset.openAI.baseUrl.lowercased()
+        let isOpenAI = current == openAIBase || current == "\(openAIBase)/v1"
+        return preset.id == AIProviderPreset.openAI.id ? isOpenAI : !isOpenAI
     }
 
     func copyToPasteboard(_ text: String) {

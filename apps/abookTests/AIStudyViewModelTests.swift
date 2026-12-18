@@ -143,6 +143,11 @@ final class AIStudyViewModelTests: XCTestCase {
         suiteName = "ai-study-vm-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         settingsStore = SettingsStore(userDefaults: defaults)
+        if var openAI = settingsStore.aiProviders.first {
+            openAI.models = [AIModelConfig(id: "gpt-4.1-mini", name: "GPT-4.1 mini")]
+            settingsStore.aiProviders = [openAI]
+            settingsStore.save()
+        }
         keyStore = InMemoryAPIKeyStore()
         controller = MockStudyEngineController()
     }
@@ -199,7 +204,8 @@ final class AIStudyViewModelTests: XCTestCase {
         vm.showSettingsSheet = false
         await vm.sendDraft()
         XCTAssertTrue(vm.showOutboundConsentAlert)
-        XCTAssertEqual(vm.outboundConsentProvider?.baseUrl, "https://api.openai.com/v1")
+        XCTAssertEqual(vm.outboundConsentProvider?.baseUrl, "https://api.openai.com")
+        XCTAssertEqual(vm.outboundConsentProvider?.resolvedEngineBaseURLString, "https://api.openai.com/v1")
         XCTAssertTrue(controller.recordedSends.isEmpty)
 
         // Accepting consent records destination and executes the pending send

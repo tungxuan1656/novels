@@ -77,7 +77,7 @@ struct LibraryView: View {
                 }
             }
             .sheet(isPresented: $showSettings) {
-                AISettingsView(settingsStore: settingsStore)
+                SettingsView(settingsStore: settingsStore)
             }
             .sheet(isPresented: $viewModel.showEPUBInfo) {
                 if let epub = viewModel.selectedEPUB {
