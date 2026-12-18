@@ -371,6 +371,10 @@ extension AISettingsViewModel {
         let liveKey = (!live.requiresAPIKey && live.authHeaderStyle == .none)
             ? ""
             : ((try? keyStore.readKey(forProvider: live.id)) ?? "")
+        if liveKey != lastObservedProbeKey {
+            clearProbeFeedback()
+            lastObservedProbeKey = liveKey
+        }
         if draftAPIKey == baseline.apiKey {
             draftAPIKey = liveKey
             baseline.apiKey = liveKey
@@ -408,10 +412,14 @@ extension AISettingsViewModel {
         showAPIKey = false
         draftManualModelId = ""
         selectedTestModelId = nil
-        fetchFeedback = nil
-        testFeedback = nil
+        clearProbeFeedback()
         errorMessage = nil
         statusMessage = nil
+    }
+
+    func clearProbeFeedback() {
+        fetchFeedback = nil
+        testFeedback = nil
     }
 
     func nextUniqueName(base: String, excludingId: String? = nil) -> String {
@@ -445,6 +453,7 @@ extension AISettingsViewModel {
         draftUseExactRequestURL = provider.useExactRequestURL
         draftRequiresAPIKey = provider.requiresAPIKey
         draftAPIKey = storedKey
+        lastObservedProbeKey = storedKey
         draftBaseline = ProviderDraftBaseline(
             providerId: id,
             name: provider.name,

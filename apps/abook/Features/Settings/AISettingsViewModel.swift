@@ -26,6 +26,7 @@ final class AISettingsViewModel {
     let probeService: any AIProviderProbing
     @ObservationIgnored private var settingsObserver: NSObjectProtocol?
     @ObservationIgnored var draftBaseline: ProviderDraftBaseline?
+    @ObservationIgnored var lastObservedProbeKey = ""
     @ObservationIgnored var fetchGeneration = 0
     @ObservationIgnored var testGeneration = 0
 
@@ -114,6 +115,7 @@ final class AISettingsViewModel {
     }
 
     func reload(preservingDirtyDrafts: Bool = false) {
+        let previousProvider = selectedProvider
         providers = settingsStore.allProviders()
         activeModel = settingsStore.aiActiveModel
         thinkingLevel = settingsStore.aiThinkingLevel
@@ -144,6 +146,16 @@ final class AISettingsViewModel {
             clearTransientState()
             clearDrafts()
             return
+        }
+
+        if let previousProvider {
+            let connectionChanged = previousProvider.baseUrl != live.baseUrl
+                || previousProvider.useExactRequestURL != live.useExactRequestURL
+                || previousProvider.requiresAPIKey != live.requiresAPIKey
+                || previousProvider.authHeaderStyle != live.authHeaderStyle
+            if connectionChanged {
+                clearProbeFeedback()
+            }
         }
 
         if preservingDirtyDrafts, var baseline = draftBaseline, baseline.providerId == current {
@@ -216,8 +228,6 @@ final class AISettingsViewModel {
             return
         }
         errorMessage = nil
-        fetchFeedback = nil
-        testFeedback = nil
         let currentName = live.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let isDefaultName = currentName.isEmpty || AIProviderPreset.all.contains { presetItem in
             currentName == presetItem.name

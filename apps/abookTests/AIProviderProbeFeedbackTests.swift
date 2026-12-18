@@ -41,4 +41,45 @@ final class AIProviderProbeFeedbackTests: XCTestCase {
         let testCalls = await probe.testCalls
         XCTAssertEqual(testCalls, 2)
     }
+
+    func testProbeFeedbackIsClearedWhenCommittedURLOrKeyChanges() async throws {
+        let suiteName = "probe-config-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settingsStore = SettingsStore(userDefaults: defaults, notificationCenter: NotificationCenter())
+        let keyStore = InMemoryAPIKeyStore()
+        let probe = GatedProbeService()
+        let vm = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
+        let provider = vm.addProvider(from: .custom)
+        vm.draftBaseURL = "http://127.0.0.1:11434"
+        XCTAssertTrue(vm.commitSelectedProviderEdits())
+        vm.draftAPIKey = "initial-key"
+        XCTAssertTrue(vm.commitDraftAPIKey())
+        _ = settingsStore.addManualModel("saved-model", toProviderId: provider.id)
+
+        await probe.releaseFetch()
+        await vm.fetchModelsForSelectedProvider()
+        await vm.testConnectionForSelectedProvider()
+        let initialFetch = try XCTUnwrap(vm.fetchFeedback)
+        let initialTest = try XCTUnwrap(vm.testFeedback)
+        vm.draftName = "Renamed provider"
+        vm.commitSelectedProviderName()
+        XCTAssertEqual(vm.fetchFeedback, initialFetch)
+        XCTAssertEqual(vm.testFeedback, initialTest)
+
+        vm.draftBaseURL = "http://127.0.0.1:11434/proxy"
+        await probe.releaseFetch()
+        await vm.fetchModelsForSelectedProvider()
+        XCTAssertNotNil(vm.fetchFeedback)
+        XCTAssertNil(vm.testFeedback, "Fetching at the new URL must not keep the old connection result")
+
+        await vm.testConnectionForSelectedProvider()
+        XCTAssertNotNil(vm.testFeedback)
+        let otherWindow = AISettingsViewModel(settingsStore: settingsStore, keyStore: keyStore, probeService: probe)
+        otherWindow.selectProvider(id: provider.id)
+        otherWindow.draftAPIKey = "rotated-key"
+        XCTAssertTrue(otherWindow.commitDraftAPIKey())
+        XCTAssertNil(vm.fetchFeedback)
+        XCTAssertNil(vm.testFeedback)
+    }
 }

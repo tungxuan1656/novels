@@ -15,6 +15,7 @@ struct AIStudyPanelView: View {
             ViewThatFits(in: .vertical) {
                 panelChrome.fixedSize(horizontal: false, vertical: true)
                 ScrollView { panelChrome }
+                    .scrollDismissesKeyboard(.never)
             }
             AIStudyTranscriptListView(viewModel: viewModel, onOpenSource: onOpenSource)
                 .frame(minHeight: 72)
