@@ -266,6 +266,7 @@ extension PiEngine {
         activeTurnId = nil
         activeEventTurnId = nil
         activeSessionId = nil
+        activeBookKey = nil
         releaseAllTurnWaiters()
         isOpened = false
         disarmAllServices()

@@ -14,4 +14,5 @@ nonisolated enum DefaultsKeys {
     static let aiPromptChapterAnalysis = "aiPromptChapterAnalysis"
     static let aiPromptMcqQuiz = "aiPromptMcqQuiz"
     static let aiOutboundConsentAccepted = "aiOutboundConsentAccepted"
+    static let aiConsentedDestinations = "ABOOK_AI_CONSENTED_DESTINATIONS_V2"
 }

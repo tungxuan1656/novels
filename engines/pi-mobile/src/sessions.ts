@@ -83,6 +83,12 @@ export type EngineRuntimeOptions = {
 	onAfterInterruptedMarkerPersisted?: () => Promise<void>;
 	/** Optional test hook invoked after watch acquisition and immediately before submit admission. */
 	onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
+	/** Optional test hook invoked during durable deletion after reserving the scheduler. */
+	onBeforeDeleteCommit?: (target: string) => Promise<void>;
+	/** Optional test hook invoked during session creation after obtaining the harness root. */
+	onBeforeCreateCommit?: (bookKey: string) => Promise<void>;
+	/** Optional test hook invoked during writable recovery right before harness.inspect(). */
+	onBeforeRecoveryInspect?: () => Promise<void>;
 };
 
 const BG_CONTEXT: Context = BACKGROUND_CONTEXT;
@@ -93,6 +99,9 @@ export class StudyEngineRuntime {
 	private readonly recoveryDrainTimeoutMs: number;
 	private readonly onAfterInterruptedMarkerPersisted?: () => Promise<void>;
 	private readonly onBeforeSubmitAdmission?: (turnId: string) => Promise<void>;
+	private readonly onBeforeDeleteCommit?: (target: string) => Promise<void>;
+	private readonly onBeforeCreateCommit?: (bookKey: string) => Promise<void>;
+	private readonly onBeforeRecoveryInspect?: () => Promise<void>;
 	private readonly nativeFetch: typeof fetch;
 	private readonly models: MutableModels;
 	private readonly registeredProviderIds = new Set<string>();
@@ -101,7 +110,12 @@ export class StudyEngineRuntime {
 	private harness: Harness | null = null;
 	private isReadOnly = true;
 	private recoveryVerified = false;
+	private writableRecoveryPromise: Promise<RecoverySummary> | null = null;
 	private reservedTurnId: string | null = null;
+	private activeHarnessOps = 0;
+	private activeReadCount = 0;
+	private readDrainResolvers: Array<() => void> = [];
+	private isDeleting = false;
 	private cancelledTurnIds = new Set<string>();
 	private activeTurn: ActiveTurnContext | null = null;
 	private interruptedSessionIds = new Set<number>();
@@ -112,6 +126,9 @@ export class StudyEngineRuntime {
 		this.recoveryDrainTimeoutMs = options.recoveryDrainTimeoutMs ?? 10_000;
 		this.onAfterInterruptedMarkerPersisted = options.onAfterInterruptedMarkerPersisted;
 		this.onBeforeSubmitAdmission = options.onBeforeSubmitAdmission;
+		this.onBeforeDeleteCommit = options.onBeforeDeleteCommit;
+		this.onBeforeCreateCommit = options.onBeforeCreateCommit;
+		this.onBeforeRecoveryInspect = options.onBeforeRecoveryInspect;
 		this.nativeFetch = options.customFetch ?? createNativeFetch(() => this.activeTurn?.capability ?? null);
 		this.models = createEngineModels(this.nativeFetch);
 		if (options.providers?.length) {
@@ -166,6 +183,28 @@ export class StudyEngineRuntime {
 		if (this.harness && !this.isReadOnly && this.recoveryVerified) {
 			return { interruptedSessionIds: [...this.interruptedSessionIds], abortedTasks: 0, abortedSubmissions: 0 };
 		}
+		if (this.writableRecoveryPromise) {
+			return this.writableRecoveryPromise;
+		}
+		const recovery = this.performWritableRecovery();
+		this.writableRecoveryPromise = recovery;
+		try {
+			return await recovery;
+		} finally {
+			if (this.writableRecoveryPromise === recovery) {
+				this.writableRecoveryPromise = null;
+			}
+		}
+	}
+
+	private async performWritableRecovery(): Promise<RecoverySummary> {
+		// Drain any already-admitted read-only/harness reads BEFORE closing the old DB/harness.
+		// New reads see `writableRecoveryPromise !== null` and wait for recovery instead of starving it.
+		if (this.activeReadCount > 0) {
+			await new Promise<void>((resolve) => {
+				this.readDrainResolvers.push(resolve);
+			});
+		}
 
 		this.activeTurn = null;
 		await this.closeHarness();
@@ -176,6 +215,9 @@ export class StudyEngineRuntime {
 		this.isReadOnly = false;
 		this.recoveryVerified = false;
 
+		if (this.onBeforeRecoveryInspect) {
+			await this.onBeforeRecoveryInspect();
+		}
 		const initialInspection = await harness.inspect(BG_CONTEXT);
 		const staleConversationIds = collectUnfinishedConversationIds(initialInspection);
 		for (const id of staleConversationIds) {
@@ -247,10 +289,40 @@ export class StudyEngineRuntime {
 		};
 	}
 
-	async listSessions(bookKey?: string): Promise<StudySessionMeta[]> {
+	private async withReadBarrier<T>(fn: () => Promise<T>): Promise<T> {
+		if (this.isDeleting) {
+			throw new Error("Study history deletion is in progress");
+		}
+		while (this.writableRecoveryPromise) {
+			await this.writableRecoveryPromise;
+			if (this.isDeleting) {
+				throw new Error("Study history deletion is in progress");
+			}
+		}
+		this.activeHarnessOps += 1;
+		this.activeReadCount += 1;
+		try {
+			return await fn();
+		} finally {
+			this.activeReadCount -= 1;
+			this.activeHarnessOps -= 1;
+			if (this.activeReadCount === 0 && this.readDrainResolvers.length > 0) {
+				const resolvers = this.readDrainResolvers.splice(0);
+				for (const resolve of resolvers) {
+					resolve();
+				}
+			}
+		}
+	}
+
+	private async listSessionsInternal(bookKey?: string): Promise<StudySessionMeta[]> {
 		const sessions = await this.readSessionsFromCurrentStore();
 		const projected = this.projectInterruptedState(sessions);
 		return bookKey ? projected.filter((s) => s.bookKey === bookKey) : projected;
+	}
+
+	async listSessions(bookKey?: string): Promise<StudySessionMeta[]> {
+		return this.withReadBarrier(() => this.listSessionsInternal(bookKey));
 	}
 
 	async getTranscript(sessionId: number): Promise<{
@@ -258,40 +330,42 @@ export class StudyEngineRuntime {
 		items: TranscriptItem[];
 		interrupted: boolean;
 	}> {
-		const sessions = await this.listSessions();
-		const session = sessions.find((s) => s.id === sessionId) ?? null;
-		if (!session) {
-			return { session: null, items: [], interrupted: false };
-		}
-
-		if (this.isReadOnly) {
-			if (!this.db) {
-				return { session, items: [], interrupted: false };
+		return this.withReadBarrier(async () => {
+			const sessions = await this.listSessionsInternal();
+			const session = sessions.find((s) => s.id === sessionId) ?? null;
+			if (!session) {
+				return { session: null, items: [], interrupted: false };
 			}
-			const rows = await this.db.all<{ record: string }>(
-				"SELECT record FROM entries WHERE conversation_id = ? ORDER BY id ASC",
-				sessionId,
-			);
-			const entries = rows.map((row) => JSON.parse(row.record) as EntryRecord);
+
+			if (this.isReadOnly) {
+				if (!this.db) {
+					return { session, items: [], interrupted: false };
+				}
+				const rows = await this.db.all<{ record: string }>(
+					"SELECT record FROM entries WHERE conversation_id = ? ORDER BY id ASC",
+					sessionId,
+				);
+				const entries = rows.map((row) => JSON.parse(row.record) as EntryRecord);
+				const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
+				return { session, items: transcriptOf(entries), interrupted };
+			}
+
+			const harness = this.requireHarness();
+			const conversation = await harness.conversation(sessionId as ConversationId, BG_CONTEXT);
+			if (!conversation) {
+				return { session, items: [], interrupted: this.interruptedSessionIds.has(sessionId) };
+			}
+			const entries: EntryRecord[] = [];
+			let cursor: Parameters<Conversation["entries"]>[2] = undefined;
+			for (;;) {
+				const page = await conversation.entries({}, 200, cursor, BG_CONTEXT);
+				entries.push(...page.items);
+				if (!page.next) break;
+				cursor = page.next;
+			}
 			const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
 			return { session, items: transcriptOf(entries), interrupted };
-		}
-
-		const harness = this.requireHarness();
-		const conversation = await harness.conversation(sessionId as ConversationId, BG_CONTEXT);
-		if (!conversation) {
-			return { session, items: [], interrupted: this.interruptedSessionIds.has(sessionId) };
-		}
-		const entries: EntryRecord[] = [];
-		let cursor: Parameters<Conversation["entries"]>[2] = undefined;
-		for (;;) {
-			const page = await conversation.entries({}, 200, cursor, BG_CONTEXT);
-			entries.push(...page.items);
-			if (!page.next) break;
-			cursor = page.next;
-		}
-		const interrupted = this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn);
-		return { session, items: transcriptOf(entries), interrupted };
+		});
 	}
 
 	async createSession(params: {
@@ -302,90 +376,129 @@ export class StudyEngineRuntime {
 		presetId: string;
 		model: { provider: string; modelId: string };
 	}): Promise<StudySessionMeta> {
-		await this.ensureWritableAndRecovered();
-		const harness = this.requireHarness();
-		const root = await harness.root(BG_CONTEXT);
-		return root.commit(async (tx) => {
-			const doc = await tx.doc(StudySessionsDoc, root.id);
-			const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
-			(await tx.doc(AgentDoc, conversation.id)).model = { ...params.model };
-			const created: StudySessionMeta = {
-				id: conversation.id,
-				bookKey: params.bookKey,
-				importId: params.importId,
-				title: params.title,
-				createdAt: Date.now(),
-				spoilerGuardEnabled: params.spoilerGuardEnabled,
-				presetId: params.presetId,
-				model: { ...params.model },
-				interruptedTurn: null,
-			};
-			doc.sessions.push(created);
-			return created;
-		}, BG_CONTEXT);
+		if (this.isDeleting) {
+			throw new Error("Cannot create a study session while study history deletion is in progress");
+		}
+		this.activeHarnessOps += 1;
+		try {
+			await this.ensureWritableAndRecovered();
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			if (this.onBeforeCreateCommit) {
+				await this.onBeforeCreateCommit(params.bookKey);
+			}
+			return await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
+				(await tx.doc(AgentDoc, conversation.id)).model = { ...params.model };
+				const created: StudySessionMeta = {
+					id: conversation.id,
+					bookKey: params.bookKey,
+					importId: params.importId,
+					title: params.title,
+					createdAt: Date.now(),
+					spoilerGuardEnabled: params.spoilerGuardEnabled,
+					presetId: params.presetId,
+					model: { ...params.model },
+					interruptedTurn: null,
+				};
+				doc.sessions.push(created);
+				return created;
+			}, BG_CONTEXT);
+		} finally {
+			this.activeHarnessOps -= 1;
+		}
 	}
 
 	async deleteSession(sessionId: number): Promise<void> {
-		await this.ensureWritableAndRecovered();
-		const harness = this.requireHarness();
-		const root = await harness.root(BG_CONTEXT);
-		let shouldPurge = false;
-		await root.commit(async (tx) => {
-			const doc = await tx.doc(StudySessionsDoc, root.id);
-			const existing = doc.sessions.find((s) => s.id === sessionId);
-			const pending = doc.pendingPurges ?? [];
-			const alreadyPending = pending.some((p) => p.sessionId === sessionId);
-			if (existing) {
-				doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
-				if (!alreadyPending) {
-					pending.push({ sessionId: existing.id, bookKey: existing.bookKey });
-				}
-				doc.pendingPurges = pending;
-				shouldPurge = true;
-			} else if (alreadyPending) {
-				shouldPurge = true;
-			}
-		}, BG_CONTEXT);
-		this.interruptedSessionIds.delete(sessionId);
-		if (!shouldPurge) {
-			return;
+		if (this.isDeleting) {
+			throw new Error("Another study history deletion is already in progress");
 		}
-		await this.purgeDurableConversations([sessionId]);
-		await this.clearPendingPurges([sessionId]);
+		if (this.reservedTurnId !== null || this.activeTurn !== null || this.activeHarnessOps > 0) {
+			throw new Error("Cannot delete study session while another study operation is active");
+		}
+		this.isDeleting = true;
+		try {
+			await this.ensureWritableAndRecovered();
+			if (this.onBeforeDeleteCommit) {
+				await this.onBeforeDeleteCommit(`session:${sessionId}`);
+			}
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			let shouldPurge = false;
+			await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const existing = doc.sessions.find((s) => s.id === sessionId);
+				const pending = doc.pendingPurges ?? [];
+				const alreadyPending = pending.some((p) => p.sessionId === sessionId);
+				if (existing) {
+					doc.sessions = doc.sessions.filter((s) => s.id !== sessionId);
+					if (!alreadyPending) {
+						pending.push({ sessionId: existing.id, bookKey: existing.bookKey });
+					}
+					doc.pendingPurges = pending;
+					shouldPurge = true;
+				} else if (alreadyPending) {
+					shouldPurge = true;
+				}
+			}, BG_CONTEXT);
+			this.interruptedSessionIds.delete(sessionId);
+			if (!shouldPurge) {
+				return;
+			}
+			await this.purgeDurableConversations([sessionId]);
+			await this.clearPendingPurges([sessionId]);
+		} finally {
+			this.isDeleting = false;
+		}
 	}
 
 	async deleteSessionsForBook(bookKey: string): Promise<{ deletedCount: number; deletedSessionIds: number[] }> {
-		await this.ensureWritableAndRecovered();
-		const harness = this.requireHarness();
-		const root = await harness.root(BG_CONTEXT);
-		const targetIds = new Set<number>();
-		await root.commit(async (tx) => {
-			const doc = await tx.doc(StudySessionsDoc, root.id);
-			const pending = doc.pendingPurges ?? [];
-			for (const entry of pending) {
-				if (entry.bookKey === bookKey) {
-					targetIds.add(entry.sessionId);
-				}
-			}
-			const matching = doc.sessions.filter((s) => s.bookKey === bookKey);
-			for (const session of matching) {
-				targetIds.add(session.id);
-				if (!pending.some((p) => p.sessionId === session.id)) {
-					pending.push({ sessionId: session.id, bookKey: session.bookKey });
-				}
-			}
-			doc.sessions = doc.sessions.filter((s) => s.bookKey !== bookKey);
-			doc.pendingPurges = pending;
-		}, BG_CONTEXT);
-		const deletedIds = [...targetIds];
-		for (const id of deletedIds) {
-			this.interruptedSessionIds.delete(id);
+		if (this.isDeleting) {
+			throw new Error("Another study history deletion is already in progress");
 		}
-		if (deletedIds.length > 0) {
-			await this.purgeDurableConversations(deletedIds);
-			await this.clearPendingPurges(deletedIds);
+		if (this.reservedTurnId !== null || this.activeTurn !== null || this.activeHarnessOps > 0) {
+			throw new Error("Cannot delete book study history while another study operation is active");
 		}
-		return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
+		this.isDeleting = true;
+		try {
+			await this.ensureWritableAndRecovered();
+			if (this.onBeforeDeleteCommit) {
+				await this.onBeforeDeleteCommit(bookKey);
+			}
+			const harness = this.requireHarness();
+			const root = await harness.root(BG_CONTEXT);
+			const targetIds = new Set<number>();
+			await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const pending = doc.pendingPurges ?? [];
+				for (const entry of pending) {
+					if (entry.bookKey === bookKey) {
+						targetIds.add(entry.sessionId);
+					}
+				}
+				const matching = doc.sessions.filter((s) => s.bookKey === bookKey);
+				for (const session of matching) {
+					targetIds.add(session.id);
+					if (!pending.some((p) => p.sessionId === session.id)) {
+						pending.push({ sessionId: session.id, bookKey: session.bookKey });
+					}
+				}
+				doc.sessions = doc.sessions.filter((s) => s.bookKey !== bookKey);
+				doc.pendingPurges = pending;
+			}, BG_CONTEXT);
+			const deletedIds = [...targetIds];
+			for (const id of deletedIds) {
+				this.interruptedSessionIds.delete(id);
+			}
+			if (deletedIds.length > 0) {
+				await this.purgeDurableConversations(deletedIds);
+				await this.clearPendingPurges(deletedIds);
+			}
+			return { deletedCount: deletedIds.length, deletedSessionIds: deletedIds };
+		} finally {
+			this.isDeleting = false;
+		}
 	}
 
 	private async clearPendingPurges(purgedIds: number[]): Promise<void> {
@@ -413,7 +526,10 @@ export class StudyEngineRuntime {
 		presetPrompt: string;
 		model: { provider: string; modelId: string };
 	}): Promise<{ status: string; text: string; error: string | null; reason: string | null }> {
-		// Synchronously reserve turn ownership BEFORE any await so concurrent Send or early Stop cannot race.
+		// Synchronously reserve turn ownership BEFORE any await so concurrent Send, Delete, or early Stop cannot race.
+		if (this.isDeleting) {
+			throw new Error("Cannot send a turn while study history deletion is in progress");
+		}
 		if (this.reservedTurnId !== null || this.activeTurn !== null) {
 			throw new Error("Another turn is already active");
 		}
@@ -630,9 +746,9 @@ export class StudyEngineRuntime {
 			turnId,
 			text: "",
 			error: "aborted",
-			reason: "aborted",
+			reason: "pre_admission_aborted",
 		});
-		return { status: "unanswered", text: "", error: "aborted", reason: "aborted" };
+		return { status: "unanswered", text: "", error: "aborted", reason: "pre_admission_aborted" };
 	}
 
 	/**

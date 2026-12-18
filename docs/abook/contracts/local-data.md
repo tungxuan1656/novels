@@ -8,9 +8,9 @@
 |---|---|---|---|
 | Local EPUB Repository | File system (`FileManager` + `Codable`) | `Application Support/abook/epubs/<slug>/` (`book.epub`, `metadata.json`, optional `cover.<ext>`) | `FileEPUBRepository` (`ZIPFoundation`, `SwiftSoup`) |
 | Local PDF Repository | File system (`FileManager` + `Codable`) | `Application Support/abook/pdfs/<slug>/` (`book.pdf`, `metadata.json`, optional `cover.png`) | `FilePDFRepository` (`PDFKit`) |
-| `pi-durable` Session Store | SQLite (system `libsqlite3`) | `Application Support/abook/sessions/pi_sessions.sqlite` (single fixed path; no caller-selected paths) | `SQLiteService` (exclusive owner on behalf of `pi-mobile`) |
+| `pi-durable` Session & Quiz Store | SQLite (system `libsqlite3`) + JSON | `Application Support/abook/sessions/pi_sessions.sqlite` (single fixed path; no caller-selected paths) and `sessions/presented_quizzes.json` | `SQLiteService` & `StudyToolService` (exclusive owners on behalf of `pi-mobile`) |
 | Reading Positions & Resume | `UserDefaults` | `ABOOK_POSITIONS_V1` (keyed by `<format>:<slug>`, revision-bound to `importId`), `ABOOK_ACTIVE_SESSION` | `ReadingPositionStore` |
-| App Settings, Typography & Prompt Presets | `UserDefaults` via `@Observable` | `readingTheme`, `font`, `fontSize`, `lineHeight`, `epubTextAlignment`, `aiActiveModel`, `aiCustomProviders` (non-secret metadata only), `aiPromptQaTutor`, `aiPromptChapterAnalysis`, `aiPromptMcqQuiz`, `aiOutboundConsentAccepted` | `ABookSettingsStore` |
+| App Settings, Typography & Prompt Presets | `UserDefaults` via `@Observable` | `readingTheme`, `font`, `fontSize`, `lineHeight`, `epubTextAlignment`, `aiActiveModel`, `aiCustomProviders` (non-secret metadata only), `aiPromptQaTutor`, `aiPromptChapterAnalysis`, `aiPromptMcqQuiz`, `ABOOK_AI_CONSENTED_DESTINATIONS_V2` | `SettingsStore` |
 | Provider API Keys | Apple `Keychain` (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) | Service `com.tungxuan.abook`, keyed by provider ID (device-local, foreground access) | `KeychainService` |
 
 ## Rules

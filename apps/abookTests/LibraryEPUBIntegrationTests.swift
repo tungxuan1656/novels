@@ -89,7 +89,7 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
         XCTAssertEqual(vm.epubBooks.map(\.id), [book.id])
 
         vm.confirmDeleteEPUB(book)
-        vm.deleteEPUBConfirmed()
+        await vm.deleteEPUBConfirmed()
         XCTAssertNil(try epubRepo.book(slug: book.id))
         XCTAssertNil(epubProgress.position(for: book))
         XCTAssertNil(epubProgress.activeSession())
@@ -234,7 +234,7 @@ final class LibraryEPUBIntegrationTests: XCTestCase {
         progressStore.savePosition(book: stagedV2.book, spineIndex: 1, scrollProgress: 0.55)
 
         // Stale delete in Window 1 must reject without deleting v2 or its reading position
-        window1.deleteEPUBConfirmed()
+        await window1.deleteEPUBConfirmed()
         let preservedBook = try XCTUnwrap(try epubRepo.book(slug: stagedV1.book.id))
         XCTAssertEqual(preservedBook.importId, stagedV2.book.importId)
         let preservedProgress = try XCTUnwrap(progressStore.position(for: stagedV2.book))

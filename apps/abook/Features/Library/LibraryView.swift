@@ -3,7 +3,9 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @Bindable var router: Router
+    @Environment(SettingsStore.self) private var settingsStore
     @State private var viewModel: LibraryViewModel
+    @State private var showSettings = false
 
     init(router: Router, viewModel: LibraryViewModel? = nil) {
         self.router = router
@@ -24,6 +26,20 @@ struct LibraryView: View {
         #endif
             .toolbar {
                 if router.path.isEmpty {
+                    ToolbarItem(placement: .automatic) {
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Label(
+                                String(localized: "settings.title", defaultValue: "Cài đặt AI"),
+                                systemImage: "gearshape"
+                            )
+                            .labelStyle(.iconOnly)
+                        }
+                        .accessibilityLabel(String(localized: "settings.title", defaultValue: "Cài đặt AI"))
+                        .accessibilityIdentifier("librarySettingsButton")
+                    }
+
                     PrimaryToolbarItem {
                         Button {
                             viewModel.presentEPUBImporter()
@@ -60,6 +76,9 @@ struct LibraryView: View {
                     router.toast.show(EPUBError.fileNotAccessible.userMessage, type: .error)
                 }
             }
+            .sheet(isPresented: $showSettings) {
+                AISettingsView(settingsStore: settingsStore)
+            }
             .sheet(isPresented: $viewModel.showEPUBInfo) {
                 if let epub = viewModel.selectedEPUB {
                     EPUBInfoSheet(book: epub, coverURL: viewModel.coverURL(for: epub))
@@ -80,25 +99,24 @@ struct LibraryView: View {
                         }
                     }
                 ),
-                actions: {
+                presenting: viewModel.showDeleteEPUBConfirm,
+                actions: { epub in
                     Button(
                         String(localized: "common.delete", defaultValue: "Xóa"),
                         role: .destructive
-                    ) { viewModel.deleteEPUBConfirmed() }
+                    ) { Task { await viewModel.deleteEPUBConfirmed(epub) } }
                     Button(
                         String(localized: "common.cancel", defaultValue: "Hủy"),
                         role: .cancel
                     ) { viewModel.showDeleteEPUBConfirm = nil }
                 },
-                message: {
-                    if let epub = viewModel.showDeleteEPUBConfirm {
-                        Text(
-                            String(
-                                localized: "library.delete.message",
-                                defaultValue: "Bạn có chắc muốn xóa “\(epub.title)” không?"
-                            )
+                message: { epub in
+                    Text(
+                        String(
+                            localized: "library.delete.message",
+                            defaultValue: "Bạn có chắc muốn xóa “\(epub.title)” không?"
                         )
-                    }
+                    )
                 }
             )
             .alert(
@@ -111,25 +129,24 @@ struct LibraryView: View {
                         }
                     }
                 ),
-                actions: {
+                presenting: viewModel.showDeletePDFConfirm,
+                actions: { pdf in
                     Button(
                         String(localized: "common.delete", defaultValue: "Xóa"),
                         role: .destructive
-                    ) { viewModel.deletePDFConfirmed() }
+                    ) { Task { await viewModel.deletePDFConfirmed(pdf) } }
                     Button(
                         String(localized: "common.cancel", defaultValue: "Hủy"),
                         role: .cancel
                     ) { viewModel.showDeletePDFConfirm = nil }
                 },
-                message: {
-                    if let pdf = viewModel.showDeletePDFConfirm {
-                        Text(
-                            String(
-                                localized: "library.delete.message",
-                                defaultValue: "Bạn có chắc muốn xóa “\(pdf.title)” không?"
-                            )
+                message: { pdf in
+                    Text(
+                        String(
+                            localized: "library.delete.message",
+                            defaultValue: "Bạn có chắc muốn xóa “\(pdf.title)” không?"
                         )
-                    }
+                    )
                 }
             )
             .alert(

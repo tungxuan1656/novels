@@ -13,6 +13,7 @@ final class EPUBReaderViewModel {
     var book: EPUBBook?
     var archive: EPUBArchive?
     var spineIndex = 0
+    private(set) var lastCommittedSpineIndex = 0
     var loadGeneration = 0
     var isRestoring = true
     var pendingRestoreProgress: Double = 0
@@ -127,6 +128,7 @@ final class EPUBReaderViewModel {
                 initialIndex = loaded.linearSpineIndices.first ?? 0
                 initialProgress = 0
             }
+            lastCommittedSpineIndex = max(0, initialIndex)
             beginDocumentLoad(
                 spineIndex: initialIndex,
                 restoreProgress: initialProgress,
@@ -260,6 +262,7 @@ final class EPUBReaderViewModel {
             scrollProgress: scrollProgress,
             verifiedCurrentRevision: true
         )
+        lastCommittedSpineIndex = max(0, spineIndex)
     }
 
     func cancelPendingScrollSave() {
@@ -314,8 +317,10 @@ final class EPUBReaderViewModel {
             }
         }
     }
+}
 
-    private static func sampleWithTimeout(
+private extension EPUBReaderViewModel {
+    static func sampleWithTimeout(
         milliseconds: Int,
         sampler: @escaping EPUBProgressSampler
     ) async -> (generation: Int, progress: Double)? {
@@ -337,9 +342,7 @@ final class EPUBReaderViewModel {
             }
         }
     }
-}
 
-private extension EPUBReaderViewModel {
     func previousLinearSpineIndex() -> Int? {
         guard let book else { return nil }
         let linear = book.linearSpineIndices
@@ -368,5 +371,12 @@ private extension EPUBReaderViewModel {
             counter: counter,
             title: trimmed?.isEmpty == false ? trimmed : nil
         )
+    }
+}
+
+extension EPUBReaderViewModel {
+    /// Committed reading unit for Spoiler Guard. Tracked independently from transient loads and search peeks.
+    var committedSpoilerUnit: Int {
+        max(0, lastCommittedSpineIndex)
     }
 }

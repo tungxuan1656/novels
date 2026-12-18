@@ -24,6 +24,7 @@ struct EPUBWebCallbacks {
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
     var onSearchLocatorFailed: ((Int) -> Void)?
+    var onSelectionChange: ((Int, String) -> Void)?
 }
 
 let epubBridgeWorld = WKContentWorld.world(name: "com.tungxuan.abook.epubBridge")
@@ -319,6 +320,20 @@ let epubBridgeUserScript = """
         scrollToProgressInternal(progress, 'instant');
       }
       const initGen = generation;
+      if (!window.__abookSelectionBound) {
+        window.__abookSelectionBound = true;
+        let selTimer = null;
+        document.addEventListener('selectionchange', function() {
+          if (!reportingEnabled) { return; }
+          if (selTimer) { clearTimeout(selTimer); }
+          selTimer = setTimeout(function() {
+            const sel = window.getSelection();
+            const raw = sel ? String(sel.toString() || '').trim() : '';
+            const capped = raw.length > 2000 ? raw.slice(0, 2000) : raw;
+            post({ type: 'selection', generation: activeGen, text: capped });
+          }, 120);
+        }, { passive: true });
+      }
       requestAnimationFrame(function() {
         if (activeGen !== initGen) { return; }
         reportingEnabled = true;

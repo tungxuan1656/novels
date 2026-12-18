@@ -49,8 +49,15 @@ final class StudyToolService {
             .sorted { $0.quizId < $1.quizId }
     }
 
+    /// Preflights `presented_quizzes.json` before destructive SQLite purges so corrupt/unreadable quiz
+    /// state aborts cleanly without first erasing session chat history.
+    func validateStoreForDeletion() throws {
+        try reloadAndValidateFromDiskIfPresent()
+    }
+
     func deleteQuizzes(forSessionIds sessionIds: Set<Int>) throws {
         guard !sessionIds.isEmpty else { return }
+        try reloadAndValidateFromDiskIfPresent()
         let updated = records.filter { !sessionIds.contains($0.value.sessionId) }
         guard updated.count != records.count else { return }
         try persistToDisk(updated)
@@ -58,6 +65,7 @@ final class StudyToolService {
     }
 
     func deleteQuizzes(forBookKey bookKey: String) throws {
+        try reloadAndValidateFromDiskIfPresent()
         let updated = records.filter { $0.value.bookKey != bookKey }
         guard updated.count != records.count else { return }
         try persistToDisk(updated)
@@ -161,6 +169,20 @@ final class StudyToolService {
               let decoded = try? JSONDecoder().decode([String: StudyQuizPresentation].self, from: data)
         else { return }
         records = decoded
+    }
+
+    /// Reads and validates `presented_quizzes.json` if present on disk so deletion never silently
+    /// succeeds over a corrupt or unreadable quiz file.
+    private func reloadAndValidateFromDiskIfPresent() throws {
+        let data: Data
+        do {
+            data = try Data(contentsOf: storeURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            return
+        }
+        records = try JSONDecoder().decode([String: StudyQuizPresentation].self, from: data)
     }
 
     private func persistToDisk(_ snapshot: [String: StudyQuizPresentation]) throws {

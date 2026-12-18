@@ -20,6 +20,9 @@ struct EPUBReaderView: View {
     @State private var settingsStore: SettingsStore
     @State private var showSheet = false
     @State private var showSearch = false
+    @State private var showAIPanel = false
+    @State private var studyViewModel: AIStudyViewModel?
+    @State private var selectedPassage: PassageSelection?
     @State private var searchSession = BookSearchSession()
     @State private var isExiting = false
     #if os(iOS)
@@ -94,6 +97,14 @@ struct EPUBReaderView: View {
                 if viewModel.book != nil {
                     VStack(spacing: DesignTokens.spacing8) {
                         Spacer()
+                        if let passage = selectedPassage {
+                            AskAIPassagePill(
+                                theme: theme,
+                                onAskAI: { handleAskAI(passage: passage) },
+                                onDismiss: { selectedPassage = nil }
+                            )
+                            .padding(.horizontal, DesignTokens.spacing16)
+                        }
                         if let origin = viewModel.searchOrigin {
                             SearchReturnBar(
                                 originLabel: origin.label,
@@ -146,8 +157,28 @@ struct EPUBReaderView: View {
                     onDismiss: { showSearch = false }
                 )
             })
+            .inspector(isPresented: $showAIPanel) {
+                if let studyVM = studyViewModel {
+                    AIStudyPanelView(
+                        viewModel: studyVM,
+                        settingsStore: settingsStore,
+                        onClose: { showAIPanel = false }
+                    )
+                    .inspectorColumnWidth(min: 300, ideal: 360, max: 460)
+                    .presentationDetents([.medium, .large])
+                }
+            }
+            .onChange(of: viewModel.loadGeneration) { _, _ in
+                selectedPassage = nil
+            }
+            .onChange(of: viewModel.book?.importId) { _, newImportId in
+                if let newImportId {
+                    studyViewModel?.updateCurrentImportId(newImportId.uuidString)
+                }
+            }
             .onAppear {
                 viewModel.loadBookIfNeeded()
+                studyViewModel?.ensureBound()
                 applyPendingContentsSelection()
             }
             .onChange(of: selectedTarget) { _, _ in
@@ -161,6 +192,8 @@ struct EPUBReaderView: View {
             }
             .onDisappear {
                 isExiting = false
+                selectedPassage = nil
+                studyViewModel?.teardown()
                 searchSession.cancelActiveSearch()
                 viewModel.flushProgress()
             }
@@ -218,6 +251,7 @@ private extension EPUBReaderView {
                             )
                         }
                     },
+                    onSelectionChange: { handleSelectionChange(generation: $0, text: $1) },
                     pagerDriver: pagerDriver
                 )
                 if let chapterError = viewModel.chapterLoadError {
@@ -323,10 +357,67 @@ private extension EPUBReaderView {
                     .disabled(viewModel.book == nil)
                     .accessibilityIdentifier("epubTocButton")
                     .accessibilityLabel(String(localized: "reader.contents", defaultValue: "Mục lục"))
+
+                    ReaderIconButton(symbol: "sparkles", theme: theme) {
+                        toggleAIPanel()
+                    }
+                    .disabled(viewModel.book == nil)
+                    .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
+                    .accessibilityIdentifier("epubAIStudyButton")
+                    .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
                 }
             }
             .padding(.horizontal, 8)
         }
+    }
+
+    func ensureStudyViewModel() -> AIStudyViewModel? {
+        if let existing = studyViewModel {
+            return existing
+        }
+        guard let book = viewModel.book else { return nil }
+        let vm = AIStudyViewModel(
+            format: .epub,
+            slug: book.id,
+            importId: book.importId.uuidString,
+            bookTitle: book.title,
+            committedSpoilerUnitProvider: { [weak viewModel] in
+                viewModel?.committedSpoilerUnit ?? 0
+            },
+            settingsStore: settingsStore
+        )
+        studyViewModel = vm
+        return vm
+    }
+
+    func toggleAIPanel() {
+        if showAIPanel {
+            showAIPanel = false
+        } else if ensureStudyViewModel() != nil {
+            showAIPanel = true
+        }
+    }
+
+    func handleSelectionChange(generation: Int, text: String) {
+        guard generation == viewModel.loadGeneration, let book = viewModel.book else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            selectedPassage = nil
+        } else {
+            selectedPassage = PassageSelection(
+                bookKey: BookFormat.epub.bookKey(slug: book.id),
+                importId: book.importId.uuidString,
+                unitIndex: viewModel.spineIndex,
+                text: trimmed
+            )
+        }
+    }
+
+    func handleAskAI(passage: PassageSelection) {
+        selectedPassage = nil
+        guard let vm = ensureStudyViewModel() else { return }
+        vm.requestAskAI(passage: passage)
+        showAIPanel = true
     }
 
     var epubSearchSource: BookSearchSource? {

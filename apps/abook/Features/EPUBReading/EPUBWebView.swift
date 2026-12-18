@@ -320,6 +320,8 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             callbacks.onScroll(generation, progress)
         } else if type == "touch", let blockSwipe = body["blockSwipe"] as? Bool {
             callbacks.onSwipeBlockedChange(generation, blockSwipe)
+        } else if type == "selection", let text = body["text"] as? String {
+            callbacks.onSelectionChange?(generation, text)
         }
     }
 
@@ -420,6 +422,7 @@ struct EPUBWebView {
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
     var onSearchLocatorFailed: ((Int) -> Void)?
+    var onSelectionChange: ((Int, String) -> Void)?
     let pagerDriver: VerticalPagerGestureDriver?
 
     func makeCoordinator() -> EPUBWebViewCoordinator {
@@ -434,7 +437,8 @@ struct EPUBWebView {
                 onNavigateInternal: onNavigateInternal,
                 onLoadFailed: onLoadFailed,
                 onSamplerChange: onSamplerChange,
-                onSearchLocatorFailed: onSearchLocatorFailed
+                onSearchLocatorFailed: onSearchLocatorFailed,
+                onSelectionChange: onSelectionChange
             ),
             pagerDriver: pagerDriver
         )

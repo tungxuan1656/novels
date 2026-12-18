@@ -39,6 +39,15 @@ extension LibraryViewModel {
                 isOverwriteAlertPresented = true
                 return
             }
+            let bookKey = BookFormat.epub.bookKey(slug: staged.book.id)
+            guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+                epubRepository.discardImport(staged)
+                epubImportPhase = .idle
+                toast.show(externalOpenBusyMessage, type: .info)
+                return
+            }
+            defer { sessionCleanup.releaseBookMutation(bookKey: bookKey) }
+
             epubImportPhase = .committing
             try epubRepository.commitImport(staged)
             epubImportPhase = .idle
@@ -91,6 +100,15 @@ extension LibraryViewModel {
                 isOverwriteAlertPresented = true
                 return
             }
+            let bookKey = BookFormat.pdf.bookKey(slug: staged.book.id)
+            guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+                pdfRepository.discardImport(staged)
+                epubImportPhase = .idle
+                toast.show(externalOpenBusyMessage, type: .info)
+                return
+            }
+            defer { sessionCleanup.releaseBookMutation(bookKey: bookKey) }
+
             epubImportPhase = .committing
             try pdfRepository.commitImport(staged)
             epubImportPhase = .idle
@@ -149,6 +167,16 @@ extension LibraryViewModel {
     }
 
     private func commitOverwrittenEPUB(_ staged: StagedEPUBImport) {
+        let bookKey = BookFormat.epub.bookKey(slug: staged.book.id)
+        guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+            epubRepository.discardImport(staged)
+            pendingStagingInfo = nil
+            epubImportPhase = .idle
+            toast.show(externalOpenBusyMessage, type: .info)
+            return
+        }
+        defer { sessionCleanup.releaseBookMutation(bookKey: bookKey) }
+
         pendingStagingInfo = nil
         epubImportPhase = .committing
         do {
@@ -164,8 +192,15 @@ extension LibraryViewModel {
                 type: .success
             )
             invalidate()
-            notifyLibraryChanged()
-            Task { await load() }
+            notifyLibraryChanged(
+                bookKey: bookKey,
+                action: "overwritten",
+                importId: staged.book.importId.uuidString
+            )
+            Task {
+                await sessionCleanup.invalidateActiveTurn(forBookKey: bookKey)
+                await load()
+            }
         } catch let error as EPUBError {
             epubImportPhase = .idle
             toast.show(error.userMessage, type: .error)
@@ -180,6 +215,16 @@ extension LibraryViewModel {
     }
 
     private func commitOverwrittenPDF(_ staged: StagedPDFImport) {
+        let bookKey = BookFormat.pdf.bookKey(slug: staged.book.id)
+        guard sessionCleanup.reserveBookMutation(bookKey: bookKey) else {
+            pdfRepository.discardImport(staged)
+            pendingStagingInfo = nil
+            epubImportPhase = .idle
+            toast.show(externalOpenBusyMessage, type: .info)
+            return
+        }
+        defer { sessionCleanup.releaseBookMutation(bookKey: bookKey) }
+
         pendingStagingInfo = nil
         epubImportPhase = .committing
         do {
@@ -195,8 +240,15 @@ extension LibraryViewModel {
                 type: .success
             )
             invalidate()
-            notifyLibraryChanged()
-            Task { await load() }
+            notifyLibraryChanged(
+                bookKey: bookKey,
+                action: "overwritten",
+                importId: staged.book.importId.uuidString
+            )
+            Task {
+                await sessionCleanup.invalidateActiveTurn(forBookKey: bookKey)
+                await load()
+            }
         } catch let error as PDFError {
             epubImportPhase = .idle
             toast.show(error.userMessage, type: .error)
@@ -208,5 +260,16 @@ extension LibraryViewModel {
             epubImportPhase = .idle
             toast.show(PDFError.saveFailed.userMessage, type: .error)
         }
+    }
+
+    static func safeErrorCode(_ error: Error) -> String {
+        if let epubError = error as? EPUBError {
+            return epubError.diagnosticCode
+        }
+        if let pdfError = error as? PDFError {
+            return pdfError.diagnosticCode
+        }
+        let nsError = error as NSError
+        return "\(nsError.domain):\(nsError.code)"
     }
 }

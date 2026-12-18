@@ -473,7 +473,7 @@ test("early Stop after watch acquisition prevents submit admission and allows im
 	releaseGateResolve();
 
 	const cancelledRes = await cancelledPromise;
-	assert.equal(cancelledRes.reason, "aborted");
+	assert.equal(cancelledRes.reason, "pre_admission_aborted");
 	assert.equal(fetchCount, 0, "Aborted pre-submit turn must issue zero provider calls");
 
 	const transcript = await runtime.getTranscript(session.id);
@@ -501,6 +501,464 @@ test("early Stop after watch acquisition prevents submit admission and allows im
 	assert.equal(nextRes.status, "done");
 	assert.equal(nextRes.text, "Clean follow-up answer");
 	assert.equal(fetchCount, 1);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("deleting an unrelated book while another turn is active rejects without aborting the active turn", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-unrelated-delete-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let releaseFetch;
+	const fetchStarted = new Promise((resolve) => {
+		releaseFetch = resolve;
+	});
+	let finishResponse;
+	const waitResponse = new Promise((resolve) => {
+		finishResponse = resolve;
+	});
+	let aborted = false;
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		customFetch: async (_url, init) => {
+			releaseFetch();
+			if (init?.signal) {
+				init.signal.addEventListener("abort", () => {
+					aborted = true;
+				});
+			}
+			await waitResponse;
+			return sseResponse("Active book A answer");
+		},
+	});
+	const sessionA = await runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Book A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	const sessionB = await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Book B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const turnAPromise = runtime.sendTurn({
+		sessionId: sessionA.id,
+		turnId: "turn-a",
+		requestId: "req-a",
+		capabilityToken: "cap-a",
+		text: "Explain Book A",
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 1,
+		presetId: "qa_tutor",
+		presetPrompt: "",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	await fetchStarted;
+
+	// Deleting unrelated book B MUST reject with busy error without touching Book B or aborting Book A
+	await assert.rejects(
+		() => runtime.deleteSessionsForBook("epub:book-b"),
+		/another study operation is active/i,
+	);
+	assert.equal(aborted, false, "Active turn A must NOT be aborted by unrelated book B deletion");
+
+	finishResponse();
+	const resA = await turnAPromise;
+	assert.equal(resA.status, "done");
+	assert.equal(resA.text, "Active book A answer");
+
+	// Book B session is still intact until retried once idle
+	const remainingB = await runtime.listSessions("epub:book-b");
+	assert.equal(remainingB.length, 1);
+	assert.equal(remainingB[0].id, sessionB.id);
+
+	// Retry once idle succeeds cleanly
+	const delRes = await runtime.deleteSessionsForBook("epub:book-b");
+	assert.equal(delRes.deletedCount, 1);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("delete starting first reserves scheduler and rejects concurrent unrelated send without closing harness mid-turn", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-delete-first-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let deleteReachedGate;
+	const gateReached = new Promise((resolve) => {
+		deleteReachedGate = resolve;
+	});
+	let releaseDelete;
+	const waitDelete = new Promise((resolve) => {
+		releaseDelete = resolve;
+	});
+	let fetchCount = 0;
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		customFetch: async () => {
+			fetchCount += 1;
+			return sseResponse("After delete answer");
+		},
+		onBeforeDeleteCommit: async (target) => {
+			if (target === "epub:book-b") {
+				deleteReachedGate();
+				await waitDelete;
+			}
+		},
+	});
+
+	const sessionA = await runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Book A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Book B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const deletePromise = runtime.deleteSessionsForBook("epub:book-b");
+	await gateReached;
+
+	// While book B's delete holds the scheduler reservation, an unrelated send for book A MUST reject cleanly
+	await assert.rejects(
+		() =>
+			runtime.sendTurn({
+				sessionId: sessionA.id,
+				turnId: "turn-during-delete",
+				requestId: "req-during-delete",
+				capabilityToken: "cap-1",
+				text: "Send during delete",
+				bookKey: "epub:book-a",
+				importId: "imp-a",
+				spoilerGuardEnabled: true,
+				maxAllowedUnit: 1,
+				presetId: "qa_tutor",
+				presetPrompt: "",
+				model: { provider: "mock-local", modelId: "mock-model" },
+			}),
+		/deletion is in progress/i,
+	);
+	assert.equal(fetchCount, 0);
+
+	releaseDelete();
+	const delRes = await deletePromise;
+	assert.equal(delRes.deletedCount, 1);
+
+	// After delete finishes and reopens, book A sends cleanly
+	const sendRes = await runtime.sendTurn({
+		sessionId: sessionA.id,
+		turnId: "turn-after-delete",
+		requestId: "req-after-delete",
+		capabilityToken: "cap-2",
+		text: "Send after delete",
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		spoilerGuardEnabled: true,
+		maxAllowedUnit: 1,
+		presetId: "qa_tutor",
+		presetPrompt: "",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	assert.equal(sendRes.status, "done");
+	assert.equal(fetchCount, 1);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("overlapping session and book deletions serialize exclusively without closing each other's harness", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-overlap-delete-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let reachedGate;
+	const gateReached = new Promise((resolve) => {
+		reachedGate = resolve;
+	});
+	let releaseDeleteA;
+	const waitDeleteA = new Promise((resolve) => {
+		releaseDeleteA = resolve;
+	});
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		onBeforeDeleteCommit: async (target) => {
+			if (target.startsWith("session:")) {
+				reachedGate();
+				await waitDeleteA;
+			}
+		},
+	});
+
+	const sessionA = await runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Session A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Session B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const deleteAPromise = runtime.deleteSession(sessionA.id);
+	await gateReached;
+
+	// Concurrent book B deletion MUST reject immediately instead of closing A's shared harness
+	await assert.rejects(
+		() => runtime.deleteSessionsForBook("epub:book-b"),
+		/deletion is already in progress/i,
+	);
+
+	releaseDeleteA();
+	await deleteAPromise;
+
+	assert.equal((await runtime.listSessions("epub:book-a")).length, 0);
+	assert.equal((await runtime.listSessions("epub:book-b")).length, 1);
+
+	// Retrying book B deletion once A finishes succeeds cleanly
+	const delB = await runtime.deleteSessionsForBook("epub:book-b");
+	assert.equal(delB.deletedCount, 1);
+	assert.equal((await runtime.listSessions("epub:book-b")).length, 0);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("delete rejects when an earlier session creation already holds the shared harness", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-create-first-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let reachedCreateGate;
+	const gateReached = new Promise((resolve) => {
+		reachedCreateGate = resolve;
+	});
+	let releaseCreate;
+	const waitCreate = new Promise((resolve) => {
+		releaseCreate = resolve;
+	});
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		onBeforeCreateCommit: async (bookKey) => {
+			if (bookKey === "epub:book-a") {
+				reachedCreateGate();
+				await waitCreate;
+			}
+		},
+	});
+
+	await runtime.createSession({
+		bookKey: "epub:book-b",
+		importId: "imp-b",
+		title: "Book B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+
+	const createAPromise = runtime.createSession({
+		bookKey: "epub:book-a",
+		importId: "imp-a",
+		title: "Book A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await gateReached;
+
+	// Deleting book B while book A holds the harness MUST reject instead of closing A's harness
+	await assert.rejects(
+		() => runtime.deleteSessionsForBook("epub:book-b"),
+		/another study operation is active/i,
+	);
+
+	releaseCreate();
+	const createdA = await createAPromise;
+	assert.equal(createdA.bookKey, "epub:book-a");
+	assert.equal((await runtime.listSessions("epub:book-a")).length, 1);
+	assert.equal((await runtime.listSessions("epub:book-b")).length, 1);
+
+	// Retry book B deletion once create finishes -> succeeds cleanly
+	const delB = await runtime.deleteSessionsForBook("epub:book-b");
+	assert.equal(delB.deletedCount, 1);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("concurrent session creations share one in-flight writable recovery without closing each other's harness", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-concurrent-recovery-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+	let inspectCount = 0;
+	let reachedInspect;
+	const inspectReached = new Promise((resolve) => {
+		reachedInspect = resolve;
+	});
+	let releaseInspect;
+	const waitInspect = new Promise((resolve) => {
+		releaseInspect = resolve;
+	});
+
+	const runtime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+		onBeforeRecoveryInspect: async () => {
+			inspectCount += 1;
+			if (inspectCount === 1) {
+				reachedInspect();
+				await waitInspect;
+			}
+		},
+	});
+
+	// Start Window A create on a fresh read-only runtime, pause right before inspect()
+	const createA = runtime.createSession({
+		bookKey: "epub:win-a",
+		importId: "imp-a",
+		title: "Window A",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await inspectReached;
+
+	// Start Window B create while Window A's writable recovery is still in flight
+	const createB = runtime.createSession({
+		bookKey: "epub:win-b",
+		importId: "imp-b",
+		title: "Window B",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await Promise.resolve();
+
+	releaseInspect();
+	const [resA, resB] = await Promise.all([createA, createB]);
+	assert.equal(inspectCount, 1, "Both concurrent creates must share one single-flight writable recovery");
+	assert.equal(resA.bookKey, "epub:win-a");
+	assert.equal(resB.bookKey, "epub:win-b");
+
+	const allSessions = await runtime.listSessions();
+	assert.equal(allSessions.length, 2);
+
+	await runtime.closeHarness();
+	rmSync(testDir, { recursive: true, force: true });
+});
+
+test("in-flight read-only transcript load drains cleanly before concurrent writable recovery closes the old store", async () => {
+	const testDir = mkdtempSync(join(tmpdir(), "pi-mobile-read-before-recovery-"));
+	const dbPath = join(testDir, "pi_sessions.sqlite");
+
+	// Seed one existing session on disk
+	const seedRuntime = new StudyEngineRuntime({
+		generation: 1,
+		openDatabase: async (_gen, mode) => openSqliteWithMode(dbPath, mode),
+		providers: providerConfig,
+	});
+	const seeded = await seedRuntime.createSession({
+		bookKey: "epub:seeded",
+		importId: "imp-1",
+		title: "Seeded Session",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	await seedRuntime.closeHarness();
+
+	// Reopen read-only with a controllable gate on the read-only schema query
+	let schemaQueryReached;
+	const schemaReached = new Promise((resolve) => {
+		schemaQueryReached = resolve;
+	});
+	let releaseSchemaQuery;
+	const waitSchemaQuery = new Promise((resolve) => {
+		releaseSchemaQuery = resolve;
+	});
+	let gateArmed = false;
+
+	const runtime = new StudyEngineRuntime({
+		generation: 2,
+		openDatabase: async (_gen, mode) => {
+			const rawDb = openSqliteWithMode(dbPath, mode);
+			if (mode !== "readOnly" || !rawDb) return rawDb;
+			return {
+				get: async (sql, ...args) => {
+					if (gateArmed && sql.includes("sqlite_master")) {
+						gateArmed = false;
+						schemaQueryReached();
+						await waitSchemaQuery;
+					}
+					return rawDb.get(sql, ...args);
+				},
+				all: (...args) => rawDb.all(...args),
+				run: (...args) => rawDb.run(...args),
+				exec: (...args) => rawDb.exec(...args),
+				transaction: (...args) => rawDb.transaction(...args),
+				close: () => rawDb.close(),
+			};
+		},
+		providers: providerConfig,
+	});
+	await runtime.openReadOnly();
+
+	// Window A starts getTranscript and suspends inside read-only schema query
+	gateArmed = true;
+	const readA = runtime.getTranscript(seeded.id);
+	await schemaReached;
+
+	// Window B starts createSession -> triggers writable recovery while Window A is still reading!
+	const createB = runtime.createSession({
+		bookKey: "epub:second",
+		importId: "imp-2",
+		title: "Second Session",
+		spoilerGuardEnabled: true,
+		presetId: "qa_tutor",
+		model: { provider: "mock-local", modelId: "mock-model" },
+	});
+	// Window C arrives after recovery started -> must wait for recovery rather than starving it
+	const listC = runtime.listSessions();
+	await Promise.resolve();
+
+	// Release Window A -> A drains cleanly, then recovery closes read-only DB, B creates, C lists both!
+	releaseSchemaQuery();
+	const [transcriptA, createdB, sessionsC] = await Promise.all([readA, createB, listC]);
+	assert.equal(transcriptA.session?.id, seeded.id);
+	assert.equal(createdB.bookKey, "epub:second");
+	assert.equal(sessionsC.length >= 1, true);
+	assert.equal((await runtime.listSessions()).length, 2);
 
 	await runtime.closeHarness();
 	rmSync(testDir, { recursive: true, force: true });

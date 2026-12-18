@@ -47,7 +47,7 @@
 ## 5. Acceptance
 
 - [x] Importing valid `.epub` and `.pdf` files works offline per device via Files/Finder and "Open With" (`Info.plist` UTType registration verified for `abook`).
-- [x] Overwrite confirmation protects existing `bookKey`s; delete removes book files and position after confirmation (linked study sessions added in Phase 3).
+- [x] Overwrite confirmation protects existing `bookKey`s; delete removes book files, reading position, and linked study sessions/quizzes cleanup-first after confirmation (aborting with an explicit error if study cleanup fails).
 - [x] EPUB renders offline with zero outbound network requests and passes EPUB security, parser, search, and bridge unit tests in `abookTests`.
 - [x] PDF renders original pages with `PDFKit`, restores page position, navigates via outline/page number, and supports text selection.
 - [x] Offline whole-book search finds matches in both EPUB and PDF and returns to the pre-search spot via the return bar without advancing committed progress while peeking.

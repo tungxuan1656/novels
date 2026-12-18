@@ -129,6 +129,28 @@ nonisolated enum StudyPromptPresetID: String, Codable, CaseIterable, Sendable, I
         rawValue
     }
 
+    var displayName: String {
+        switch self {
+            case .qaTutor:
+                return String(localized: "ai.preset.qaTutor", defaultValue: "Hỏi đáp & Gia sư")
+            case .chapterAnalysis:
+                return String(localized: "ai.preset.chapterAnalysis", defaultValue: "Phân tích chương")
+            case .mcqQuiz:
+                return String(localized: "ai.preset.mcqQuiz", defaultValue: "Tạo câu hỏi ôn tập")
+        }
+    }
+
+    var shortName: String {
+        switch self {
+            case .qaTutor:
+                return String(localized: "ai.preset.qaTutorShort", defaultValue: "Gia sư")
+            case .chapterAnalysis:
+                return String(localized: "ai.preset.chapterAnalysisShort", defaultValue: "Phân tích")
+            case .mcqQuiz:
+                return String(localized: "ai.preset.mcqQuizShort", defaultValue: "Trắc nghiệm")
+        }
+    }
+
     var defaultsKey: String {
         switch self {
             case .qaTutor: DefaultsKeys.aiPromptQaTutor
@@ -170,6 +192,15 @@ nonisolated struct TurnBookContext: Equatable, Sendable {
     var bookKey: String {
         "\(format.rawValue):\(slug)"
     }
+}
+
+/// Provenance-stamped passage selected by the reader for `"Hỏi AI"`.
+/// Validated against committed Spoiler Guard bounds both on selection and again right before Send.
+nonisolated struct PassageSelection: Equatable, Sendable {
+    let bookKey: String
+    let importId: String
+    let unitIndex: Int
+    let text: String
 }
 
 nonisolated struct TurnCapability: Equatable, Sendable {

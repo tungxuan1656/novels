@@ -2,7 +2,7 @@
 
 > Vision, scope, and platform boundaries for `abook` (display name `"ABook"`, bundle ID `com.tungxuan.abook`). Domain → [domain-model.md](./domain-model.md), reading → [library-and-reading.md](./library-and-reading.md), AI study agent → [ai-study-agent.md](./ai-study-agent.md), UI → [navigation-and-screens.md](../design/navigation-and-screens.md). Topology → [ARCHITECTURE.md](../../../ARCHITECTURE.md).
 
-> **Implementation status:** Phase 1 (offline EPUB reader) and Phase 2 (native `PDFKit` reader + unified EPUB/PDF offline search) are live in `apps/abook/`. Phase 3 (embedded `pi-mobile` study agent) is a **Target** specification.
+> **Implementation status:** All v1 phases (offline EPUB reader, native `PDFKit` reader + unified offline search, embedded static `pi-mobile` engine, and adaptive AI Study UI / Settings / `"Hỏi AI"` / MCQ quizzes) are live in `apps/abook/` + `engines/pi-mobile/`. Real-device signed smoke gates (live cloud + LAN Ollama/vLLM, signed Finder/"Open With", Wi-Fi ON EPUB isolation, two-window iPad, real OS kill, signed macOS Data Protection Keychain) remain manual release checks.
 
 ## Purpose
 
@@ -19,7 +19,7 @@ ABook is a local-first Apple study reader for EPUB and PDF books with an embedde
 - UI language: Vietnamese primary, with all user-facing strings separated into a String Catalog (`Localizable.xcstrings`) for future localization.
 - Formats: local `.epub` and `.pdf` import per device via Files/Finder or system "Open With".
 - Reading: offline EPUB rendering (script-disabled `WKWebView`), native PDF reading (`PDFKit`, original page rendering), TOC/outline, unified whole-book offline search with return bar, 5 reading themes and typography.
-- AI study agent (*Target*): embedded static `pi-mobile` (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`), durable multi-turn sessions per book, Spoiler-Guarded book tools (`book_outline`, `book_read`, `book_search`), interactive MCQ quiz cards (`study_present_quiz`), 3 fixed editable prompt presets (`UserDefaults`, with per-preset reset), and BYOK / self-hosted OpenAI-compatible providers.
+- AI study agent: embedded static `pi-mobile` (`@earendil-works/pi-ai` + `@earendil-works/pi-durable`), durable multi-turn sessions per book, Spoiler-Guarded book tools (`book_outline`, `book_read`, `book_search`), interactive MCQ quiz cards (`study_present_quiz`), 3 fixed editable prompt presets (`UserDefaults`, with per-preset reset), and BYOK / self-hosted OpenAI-compatible providers.
 
 **Out (deferred or excluded):**
 - No remote book catalog or ZIP novel format.
@@ -33,7 +33,7 @@ ABook is a local-first Apple study reader for EPUB and PDF books with an embedde
 
 1. **Phase 1 — EPUB Foundation *(Live)*:** Standalone `apps/abook` (`abook.xcodeproj`, `abookTests`), offline EPUB reader (`abook-epub://`), whole-book offline search with return bar, 5 reading themes, `Localizable.xcstrings`, iPhone/iPad/Mac build, and `./init.sh --app abook`.
 2. **Phase 2 — Native PDF Reader *(Live)*:** `.pdf` import, `PDFKit` reader, outline/TOC, unified reading position persistence, and unified EPUB+PDF offline search.
-3. **Phase 3 — Embedded `pi-mobile` Spike & Study UI *(Target)*:** Start with a small bridge spike proving `engines/pi-mobile` on iPhone + Mac (one cloud provider + one keyless local OpenAI-compatible endpoint, streaming, Stop, kill/reopen without silent paid retry), then ship Book tools, MCQ quiz cards, editable prompt presets, and adaptive Chat UI.
+3. **Phase 3 — Embedded `pi-mobile` Bridge & Study UI *(Live)*:** Embedded static `engines/pi-mobile` bridge (`SQLiteService`, `NetProxy`, `BookToolService`, `StudyToolService`, non-replay recovery barrier), adaptive `.inspector` AI Study panel, MCQ quiz cards, `"Hỏi AI"` selection, cleanup-first book deletion, and AI provider/preset Settings.
 
 ## Links
 

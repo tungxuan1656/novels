@@ -17,6 +17,7 @@ final class SettingsStore {
     var aiActiveModel: ActiveModelSelection?
     var aiCustomProviders: [AIProviderConfig]
     var aiOutboundConsentAccepted: Bool
+    var aiConsentedDestinations: Set<String>
     private var promptOverrides: [StudyPromptPresetID: String]
 
     static let shared = SettingsStore()
@@ -29,6 +30,7 @@ final class SettingsStore {
         aiActiveModel = nil
         aiCustomProviders = []
         aiOutboundConsentAccepted = false
+        aiConsentedDestinations = []
         promptOverrides = [:]
         load()
         sanitize()
@@ -87,6 +89,46 @@ final class SettingsStore {
         AIProviderConfig.builtInProviders + aiCustomProviders
     }
 
+    func provider(withId id: String) -> AIProviderConfig? {
+        allProviders().first { $0.id == id }
+    }
+
+    func normalizedDestinationKey(for baseUrl: String) -> String {
+        let trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmed),
+              let rawScheme = components.scheme?.lowercased(),
+              rawScheme == "http" || rawScheme == "https",
+              let rawHost = components.host?.lowercased(),
+              !rawHost.isEmpty
+        else {
+            return trimmed
+        }
+        let defaultPort = rawScheme == "https" ? 443 : 80
+        let portSuffix = if let port = components.port, port != defaultPort {
+            ":\(port)"
+        } else {
+            ""
+        }
+        var rawPath = components.percentEncodedPath
+        while rawPath.hasSuffix("/"), rawPath.count > 1 {
+            rawPath.removeLast()
+        }
+        if rawPath == "/" {
+            rawPath = ""
+        }
+        return "\(rawScheme)://\(rawHost)\(portSuffix)\(rawPath)"
+    }
+
+    func hasConsented(toDestination baseUrl: String) -> Bool {
+        aiConsentedDestinations.contains(normalizedDestinationKey(for: baseUrl))
+    }
+
+    func recordConsent(forDestination baseUrl: String) {
+        aiConsentedDestinations.insert(normalizedDestinationKey(for: baseUrl))
+        aiOutboundConsentAccepted = true
+        saveAISettings()
+    }
+
     func promptText(for preset: StudyPromptPresetID) -> String {
         if let override = promptOverrides[preset],
            !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -129,6 +171,13 @@ final class SettingsStore {
         }
 
         aiOutboundConsentAccepted = userDefaults.bool(forKey: DefaultsKeys.aiOutboundConsentAccepted)
+        if let data = userDefaults.data(forKey: DefaultsKeys.aiConsentedDestinations),
+           let decoded = try? JSONDecoder().decode([String].self, from: data)
+        { // swiftlint:disable:this opening_brace
+            aiConsentedDestinations = Set(decoded)
+        } else {
+            aiConsentedDestinations = []
+        }
         var loadedPrompts: [StudyPromptPresetID: String] = [:]
         for preset in StudyPromptPresetID.allCases {
             if let value = userDefaults.string(forKey: preset.defaultsKey),
@@ -150,6 +199,9 @@ final class SettingsStore {
             userDefaults.set(data, forKey: DefaultsKeys.aiCustomProviders)
         }
         userDefaults.set(aiOutboundConsentAccepted, forKey: DefaultsKeys.aiOutboundConsentAccepted)
+        if let data = try? JSONEncoder().encode(Array(aiConsentedDestinations).sorted()) {
+            userDefaults.set(data, forKey: DefaultsKeys.aiConsentedDestinations)
+        }
         for preset in StudyPromptPresetID.allCases {
             if let value = promptOverrides[preset] {
                 userDefaults.set(value, forKey: preset.defaultsKey)

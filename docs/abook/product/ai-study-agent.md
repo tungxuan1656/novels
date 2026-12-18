@@ -39,7 +39,7 @@
 
 ## 3. Fixed Editable Prompt Presets (v1)
 
-Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable prompt presets** stored in `UserDefaults` (`ABookSettingsStore`) with one-tap reset-to-default per preset:
+Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable prompt presets** stored in `UserDefaults` (`SettingsStore`) with one-tap reset-to-default per preset:
 
 | Preset | Default Purpose |
 |---|---|
@@ -68,12 +68,12 @@ Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable
 
 ## 6. Acceptance
 
-- [ ] First-send disclosure clearly explains that book excerpts, questions, and session context are sent to the configured provider.
-- [ ] Streaming chat works with at least one cloud provider (API key in Keychain) and one custom OpenAI-compatible self-hosted endpoint on iPhone and Mac.
-- [ ] Agent uses `book_outline`, `book_read`, and `book_search` within the committed Spoiler Guard bound across all book-derived inputs (including outline titles and passage selections).
-- [ ] Replay-idempotent MCQ quiz cards (`study_present_quiz`) render, accept user selection, and show graded explanations.
-- [ ] Editing and resetting any of the 3 prompt presets works without weakening native Spoiler Guard or tool boundaries.
-- [ ] Killing and relaunching mid-turn preserves committed history, marks the unfinished turn interrupted, and proves a fresh Send or Retry cannot wake the old pending paid request.
+- [x] First-send disclosure clearly explains that book excerpts, questions, and session context are sent to the configured provider (bound per destination URL in `ABOOK_AI_CONSENTED_DESTINATIONS_V2`, verified in `AIStudyViewModelTests`).
+- [ ] Streaming chat works with at least one cloud provider (API key in Keychain) and one custom OpenAI-compatible self-hosted endpoint on signed iPhone and Mac *(automated loopback WebView E2E verified on iOS Simulator; live cloud + LAN Ollama/vLLM real-device smoke check remains a manual release gate)*.
+- [x] Agent uses `book_outline`, `book_read`, and `book_search` within the committed Spoiler Guard bound across all book-derived inputs (including outline titles and passage selections, verified in `PiEngineCoreServicesTests` and `AIStudyViewModelTests`).
+- [x] Replay-idempotent MCQ quiz cards (`study_present_quiz`) render, accept user selection, and show graded explanations (`PiEngineCoreServicesTests`, `AIStudyViewModelTests`).
+- [x] Editing and resetting any of the 3 prompt presets works without weakening native Spoiler Guard or tool boundaries (`AISettingsAndPresetsTests`).
+- [x] Killing and relaunching mid-turn preserves committed history, marks the unfinished turn interrupted, and proves a fresh Send or Retry cannot wake the old pending paid request (`engines/pi-mobile/test/` + `PiEngineWebViewE2ETests`; real OS WebContent kill remains a manual signed-device release check).
 
 ## Links
 

@@ -85,6 +85,7 @@ final class PDFReaderViewModel {
     var pinnedHandle: PinnedPDFHandle?
     var document: PDFDocument?
     var currentPageIndex = 0
+    private(set) var lastCommittedPageIndex = 0
     var currentVerticalOffset: Double = 0
     var isLoading = true
     var isRestoring = true
@@ -100,6 +101,11 @@ final class PDFReaderViewModel {
 
     var isSearchPeeking: Bool {
         searchOrigin != nil
+    }
+
+    /// Committed reading page for Spoiler Guard. Tracked independently from transient loads and search peeks.
+    var committedSpoilerUnit: Int {
+        max(0, lastCommittedPageIndex)
     }
 
     init(
@@ -153,6 +159,7 @@ final class PDFReaderViewModel {
             }
             initialRestoreAnchor = (currentPageIndex, currentVerticalOffset)
             lastSavedAnchor = (currentPageIndex, currentVerticalOffset)
+            lastCommittedPageIndex = max(0, currentPageIndex)
             isRestoring = true
             isLoading = false
         } catch let pdfError as PDFError {
@@ -299,6 +306,7 @@ final class PDFReaderViewModel {
             verifiedCurrentRevision: true
         )
         lastSavedAnchor = (currentPageIndex, currentVerticalOffset)
+        lastCommittedPageIndex = max(0, currentPageIndex)
         hasUnsavedAnchor = false
     }
 

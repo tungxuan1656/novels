@@ -1,7 +1,7 @@
 # ADR — Embedded Static `pi-mobile` Agent Engine (`abook`)
 
 - **Date:** 2026-12-17
-- **Status:** Accepted *(Phase 3a static bridge & non-replay recovery barrier verified in automated tests; live real-device cloud + LAN smoke gate remains for Phase 3b)*
+- **Status:** Accepted *(Static bridge, non-replay recovery barrier, and adaptive Study UI verified by automated Node, XCTest, and WKWebView E2E suites; signed real-device cloud + LAN Ollama/vLLM smoke gate remains a manual release check)*
 - **Scope:** AI agent runtime, session durability, multi-provider LLM support, credential boundary, and App Store compliance for `abook`.
 
 ## Context
@@ -39,7 +39,7 @@ Embed a slim, static JavaScript agent engine at `engines/pi-mobile/` following t
 
 - `abook` adds a Node/npm build step scoped strictly to `engines/pi-mobile/` (never required for `apps/novels`).
 - Adds one hidden WebKit content process while AI features are active; process termination recovers committed transcripts from native SQLite without duplicating paid requests.
-- Phase 3 begins with a narrow spike proving the pinned package dependency graph, Release bundle, streaming, Stop, and kill/reopen safety on iPhone and Mac before building full Chat UI.
+- Automated verification in `./init.sh --app abook` enforces the bundle gate, non-replay recovery barrier, and real hidden `WKWebView` E2E; live cloud + LAN Ollama/vLLM and real OS process kill remain manual signed-device smoke gates.
 
 ## Links
 
