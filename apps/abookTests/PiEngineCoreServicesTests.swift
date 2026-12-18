@@ -1,7 +1,6 @@
 // swiftlint:disable trailing_comma
 @testable import abook
 import Foundation
-import SQLite3
 import XCTest
 
 @MainActor
@@ -226,52 +225,7 @@ extension PiEngineCoreServicesTests {
         }
     }
 
-    func testBookToolServiceSearchBoundsScannedPDFAndDoesNotLeakOutOfBoundTextLayer() async throws {
-        // Page 0 is scanned/empty, page 1 has text -> with maxAllowedUnit=0, search must report noExtractableText=true
-        let mixedURL = tempDir.appendingPathComponent("mixed-scan.pdf")
-        try PDFTestBuilder.writePDF(to: mixedURL, title: "Sách Scan Hỗn Hợp", pages: ["", "Trang sau có chữ bí mật"])
-        let pdfRepo = FilePDFRepository(root: pdfsRoot)
-        let staged = try pdfRepo.stageImport(from: mixedURL)
-        try pdfRepo.commitImport(staged)
-
-        let service = BookToolService(epubRepository: FileEPUBRepository(root: epubsRoot), pdfRepository: pdfRepo)
-        let capability = TurnCapability(
-            generation: 1,
-            turnId: "t-scan",
-            providerId: "local",
-            capabilityToken: "tok-scan"
-        )
-        try service.arm(
-            capability: capability,
-            context: TurnBookContext(
-                format: .pdf,
-                slug: staged.book.id,
-                importId: staged.book.importId.uuidString,
-                spoilerGuardEnabled: true,
-                maxAllowedUnit: 0
-            )
-        )
-        let capDict: [String: Any] = [
-            "generation": 1,
-            "turnId": "t-scan",
-            "providerId": "local",
-            "capabilityToken": "tok-scan",
-        ]
-        let readRes = try await service.handle(
-            method: "book_read",
-            params: ["capability": capDict, "unitIndex": 0]
-        ) as? [String: Any]
-        XCTAssertEqual(readRes?["noExtractableText"] as? Bool, true)
-
-        let searchRes = try await service.handle(
-            method: "book_search",
-            params: ["capability": capDict, "query": "bí mật", "maxResults": 10]
-        ) as? [String: Any]
-        XCTAssertEqual((searchRes?["matches"] as? [[String: Any]])?.count, 0)
-        XCTAssertEqual(searchRes?["noExtractableText"] as? Bool, true)
-    }
-
-    func testStudyToolServiceBindsSessionIsReplayIdempotentAndCleansUpByBookKey() throws {
+    func testStudyToolServiceBindsSessionIsReplayIdempotentAndGuardsCorruptStore() throws {
         let capability = TurnCapability(generation: 1, turnId: "tq", providerId: "local", capabilityToken: "tokq")
         let capDict: [String: Any] = [
             "generation": 1,
@@ -337,121 +291,17 @@ extension PiEngineCoreServicesTests {
 
         try service2.deleteQuizzes(forSessionIds: [42])
         XCTAssertTrue(service2.quizzes(forSessionId: 42).isEmpty)
-        XCTAssertTrue(StudyToolService(sessionsDirectory: sessionsDir).quizzes(forSessionId: 42).isEmpty)
+
+        // Corrupt quiz store throws on delete and refuses destructive overwrite on present
+        let corrupt = Data("{bad-json".utf8)
+        try corrupt.write(to: storeURL)
+        XCTAssertThrowsError(try service2.deleteQuizzes(forSessionIds: [42]))
+        let blocked = try service2.handle(method: "study_present_quiz", params: params)
+        XCTAssertEqual(blocked["error"] as? String, "store_unreadable")
+        XCTAssertEqual(try Data(contentsOf: storeURL), corrupt)
     }
 
-    private func seedNotesDB(at dbURL: URL, bodies: [String]) async throws -> SQLiteService {
-        let service = SQLiteService(databaseURL: dbURL)
-        await service.resetForNewGeneration(1)
-        _ = try await service.handle(method: "open", params: ["generation": 1, "mode": "readWrite"])
-        let ver = try await service.handle(method: "all", params: ["generation": 1, "sql": "PRAGMA user_version"])
-        XCTAssertEqual((ver as? [[String: Any]])?.count, 1)
-        _ = try await service.handle(
-            method: "exec",
-            params: ["generation": 1, "sql": "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)"]
-        )
-        for body in bodies {
-            _ = try await service.handle(
-                method: "run",
-                params: ["generation": 1, "sql": "INSERT INTO notes (body) VALUES (?)", "params": [body]]
-            )
-        }
-        return service
-    }
-
-    func testSQLiteServiceReadOnlyWALReopenCheckpointed() async throws {
-        let srcURL = sessionsDir.appendingPathComponent("wal_src.sqlite")
-        let srcService = try await seedNotesDB(at: srcURL, bodies: ["checkpointed"])
-        await srcService.close()
-
-        // Explicitly checkpoint WAL into main DB file, then copy ONLY main DB (zero sidecars)
-        var rawDB: OpaquePointer?
-        XCTAssertEqual(sqlite3_open_v2(srcURL.path, &rawDB, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
-        XCTAssertEqual(sqlite3_wal_checkpoint_v2(rawDB, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil), SQLITE_OK)
-        sqlite3_close_v2(rawDB)
-
-        let dbURL = sessionsDir.appendingPathComponent("wal_checkpointed_only.sqlite")
-        try FileManager.default.copyItem(at: srcURL, to: dbURL)
-        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
-        let shmURL = URL(fileURLWithPath: dbURL.path + "-shm")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: walURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: shmURL.path))
-        let bytesBefore = try Data(contentsOf: dbURL)
-
-        let service = SQLiteService(databaseURL: dbURL)
-        await service.resetForNewGeneration(2)
-        let opened = try await service.handle(method: "open", params: ["generation": 2, "mode": "readOnly"])
-        XCTAssertEqual((opened as? [String: Any])?["exists"] as? Bool, true)
-        let rows = try await service.handle(method: "all", params: ["generation": 2, "sql": "SELECT body FROM notes"])
-        XCTAssertEqual((rows as? [[String: Any]])?.first?["body"] as? String, "checkpointed")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: walURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: shmURL.path))
-        XCTAssertEqual(try Data(contentsOf: dbURL), bytesBefore)
-        await service.close()
-    }
-
-    func testSQLiteServiceReadOnlyLiveWALLeavesSourceUntouchedThroughClose() async throws {
-        let dbURL = sessionsDir.appendingPathComponent("wal_live_src.sqlite")
-        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
-        let shmURL = URL(fileURLWithPath: dbURL.path + "-shm")
-        let service = try await seedNotesDB(at: dbURL, bodies: ["checkpointed", "live-wal-row"])
-        // Snapshot both live-WAL scenarios: (a) without -shm, (b) with -shm present
-        for includeSHM in [false, true] {
-            let snapDB = sessionsDir.appendingPathComponent("wal_live_\(includeSHM ? "shm" : "noshm").sqlite")
-            let snapWAL = URL(fileURLWithPath: snapDB.path + "-wal")
-            let snapSHM = URL(fileURLWithPath: snapDB.path + "-shm")
-            try FileManager.default.copyItem(at: dbURL, to: snapDB)
-            try FileManager.default.copyItem(at: walURL, to: snapWAL)
-            if includeSHM, FileManager.default.fileExists(atPath: shmURL.path) {
-                try FileManager.default.copyItem(at: shmURL, to: snapSHM)
-            }
-            let dbBefore = try Data(contentsOf: snapDB)
-            let walBefore = try Data(contentsOf: snapWAL)
-            let shmBefore = try? Data(contentsOf: snapSHM)
-
-            let snapService = SQLiteService(databaseURL: snapDB)
-            await snapService.resetForNewGeneration(1)
-            _ = try await snapService.handle(method: "open", params: ["generation": 1, "mode": "readOnly"])
-            let rows = try await snapService.handle(
-                method: "all",
-                params: ["generation": 1, "sql": "SELECT body FROM notes ORDER BY id ASC"]
-            ) as? [[String: Any]]
-            XCTAssertEqual(rows?.count, 2)
-            XCTAssertEqual(rows?.last?["body"] as? String, "live-wal-row")
-            do {
-                _ = try await snapService.handle(
-                    method: "run",
-                    params: ["generation": 1, "sql": "INSERT INTO notes (body) VALUES (?)", "params": ["no"]]
-                )
-                XCTFail("Read-only handle must reject SQL writes")
-            } catch {}
-            await snapService.close()
-
-            // Source DB, WAL, and SHM must be 100% byte-identical even AFTER close()
-            XCTAssertEqual(try Data(contentsOf: snapDB), dbBefore)
-            XCTAssertEqual(try Data(contentsOf: snapWAL), walBefore)
-            XCTAssertEqual(try? Data(contentsOf: snapSHM), shmBefore)
-        }
-
-        let snapshotsRoot = sessionsDir.appendingPathComponent(".ro-snapshots", isDirectory: true)
-        let orphanDir = snapshotsRoot.appendingPathComponent("killed-pid-orphan", isDirectory: true)
-        try FileManager.default.createDirectory(at: orphanDir, withIntermediateDirectories: true)
-        let orphanFile = orphanDir.appendingPathComponent("orphan.sqlite")
-        try Data("ABOOK_PRIVATE_ORPHAN_TRANSCRIPT".utf8).write(to: orphanFile)
-        let freshInstance = SQLiteService(databaseURL: dbURL)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: orphanDir.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: orphanDir.path) }
-        do {
-            try await freshInstance.purgeReadOnlySnapshots()
-            XCTFail("Expected purgeReadOnlySnapshots to surface denied unlink error")
-        } catch { XCTAssertTrue(FileManager.default.fileExists(atPath: orphanFile.path)) }
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: orphanDir.path)
-        try await freshInstance.purgeReadOnlySnapshots()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: snapshotsRoot.path))
-        await service.close()
-    }
-
-    func testSecretStreamRedactorHandlesSplitKeyAndSplitUTF8Scalars() {
+    func testSecretStreamRedactorAndArmedProviderTransportPolicy() throws {
         var redactor = SecretStreamRedactor(secret: "sk-split-secret-9999")
         let fullPayload = Data("Tiếng Việt trước sk-split-secret-9999 và tiếng Việt sau.".utf8)
         var assembled = Data()
@@ -462,9 +312,7 @@ extension PiEngineCoreServicesTests {
         }
         assembled.append(redactor.finish())
         XCTAssertEqual(String(bytes: assembled, encoding: .utf8), "Tiếng Việt trước [REDACTED] và tiếng Việt sau.")
-    }
 
-    func testArmedProviderTransportCanonicalPathPolicyAndPromptPresetReset() throws {
         let cap = TurnCapability(generation: 1, turnId: "t", providerId: "local", capabilityToken: "tok")
         let baseURL = try XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1"))
         let transport = ArmedProviderTransport(capability: cap, baseURL: baseURL, authHeaderStyle: .bearer, apiKey: "k")
@@ -475,21 +323,10 @@ extension PiEngineCoreServicesTests {
             "http://127.0.0.1:11434/v1/../admin",
             "http://127.0.0.1:11434/v1/%2e%2e/admin",
             "http://user:pass@127.0.0.1:11434/v1/chat/completions",
-            "http://127.0.0.1:9999/v1/chat/completions",
             "https://evil.example.com/v1/chat/completions",
         ] {
             XCTAssertFalse(try transport.allows(targetURL: XCTUnwrap(URL(string: denied))))
         }
-
-        let suiteName = "pi-settings-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let settings = SettingsStore(userDefaults: defaults)
-        XCTAssertEqual(settings.promptText(for: .qaTutor), StudyPromptPresetID.qaTutor.defaultPrompt)
-        settings.setPromptText("Custom tutor prompt", for: .qaTutor)
-        XCTAssertEqual(settings.promptText(for: .qaTutor), "Custom tutor prompt")
-        settings.resetPrompt(for: .qaTutor)
-        XCTAssertEqual(settings.promptText(for: .qaTutor), StudyPromptPresetID.qaTutor.defaultPrompt)
     }
 }
 

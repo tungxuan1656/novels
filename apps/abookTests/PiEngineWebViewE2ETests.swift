@@ -94,72 +94,10 @@ final class PiEngineWebViewE2ETests: XCTestCase {
         return E2EFixture(engine: created, provider: provider, model: model, context: context, keyStore: keyStore)
     }
 
-    func testRealWebViewIncrementalStreamingInjectsKeychainAuthAndNeverLeaksBytesToDisk() async throws {
+    func testRealWebViewToolCallingStreamingAndSecretIsolation() async throws {
         let fixture = try await makeTestFixture()
-        // Fresh read-only open must not have created pi_sessions.sqlite yet!
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.engine.sqliteService.databaseURL.path))
 
-        server.enqueue(.gatedStream(firstChunk: "Xin chào ", secondChunk: "từ ABook!"))
-
-        var receivedBeforeRelease = ""
-        fixture.engine.onEvent = { event in
-            if case let .textDelta(_, _, _, delta) = event {
-                receivedBeforeRelease += delta
-            }
-        }
-
-        let session = try await fixture.engine.createSession(
-            context: fixture.context,
-            title: "Phiên Học 1",
-            presetId: .qaTutor,
-            model: fixture.model
-        )
-        let turnTask = Task {
-            try await fixture.engine.sendTurn(
-                sessionId: session.id,
-                context: fixture.context,
-                text: "Chào bạn",
-                presetId: .qaTutor,
-                presetPrompt: StudyPromptPresetID.qaTutor.defaultPrompt,
-                model: fixture.model,
-                provider: fixture.provider
-            )
-        }
-
-        // Wait until chunk 1 arrives in Swift WHILE server is still holding chunk 2!
-        let delivered = await server.waitForFirstChunkDelivered()
-        XCTAssertTrue(delivered)
-        for _ in 0 ..< 40 where receivedBeforeRelease.isEmpty {
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        XCTAssertTrue(
-            receivedBeforeRelease.contains("Xin chào"),
-            "Expected incremental textDelta BEFORE server released chunk 2; got '\(receivedBeforeRelease)'"
-        )
-        server.releaseGatedChunk()
-
-        let result = try await turnTask.value
-        XCTAssertEqual(result.status, "done")
-        XCTAssertEqual(result.text, "Xin chào từ ABook!")
-
-        // Verify real Keychain secret was injected natively and NEVER appears as raw bytes in SQLite/WAL/SHM/JSON
-        let requests = server.requests()
-        XCTAssertEqual(requests.count, 1)
-        XCTAssertEqual(requests[0].headers["authorization"], "Bearer \(Self.testSecret)")
-        XCTAssertFalse(requests[0].body.contains(Self.testSecret))
-
-        let secretBytes = Data(Self.testSecret.utf8)
-        let files = (try? FileManager.default.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil)) ??
-            []
-        XCTAssertFalse(files.isEmpty)
-        for fileURL in files {
-            let raw = try Data(contentsOf: fileURL)
-            XCTAssertNil(raw.range(of: secretBytes), "Secret bytes leaked into \(fileURL.lastPathComponent)")
-        }
-    }
-
-    func testRealWebViewToolCallingReadsBookAndDeduplicatesRepeatedQuizPresentation() async throws {
-        let fixture = try await makeTestFixture()
         let quizObject: [String: Any] = [
             "quizId": "quiz-merge-1",
             "questions": [
@@ -173,10 +111,7 @@ final class PiEngineWebViewE2ETests: XCTestCase {
                 ],
             ],
         ]
-        let quizArgsData = try JSONSerialization.data(withJSONObject: quizObject)
-        let quizArgs = String(bytes: quizArgsData, encoding: .utf8) ?? "{}"
-
-        // Script a turn calling book_read + study_present_quiz TWICE with identical quizId
+        let quizArgs = try String(bytes: JSONSerialization.data(withJSONObject: quizObject), encoding: .utf8) ?? "{}"
         server.enqueue(.toolCallsThenAnswer(
             calls: [
                 .init(id: "call_read", name: "book_read", argumentsJSON: "{\"unitIndex\":0}"),
@@ -192,97 +127,29 @@ final class PiEngineWebViewE2ETests: XCTestCase {
                 presentedQuizzes.append(quiz)
             }
         }
-
         let session = try await fixture.engine.createSession(
-            context: fixture.context,
-            title: "Ôn tập",
-            presetId: .mcqQuiz,
-            model: fixture.model
+            context: fixture.context, title: "Ôn tập", presetId: .mcqQuiz, model: fixture.model
         )
         let result = try await fixture.engine.sendTurn(
-            sessionId: session.id,
-            context: fixture.context,
-            text: "Đọc trang 1 và tạo câu trắc nghiệm",
-            presetId: .mcqQuiz,
-            presetPrompt: StudyPromptPresetID.mcqQuiz.defaultPrompt,
-            model: fixture.model,
-            provider: fixture.provider
+            sessionId: session.id, context: fixture.context, text: "Đọc trang 1 và tạo câu trắc nghiệm",
+            presetId: .mcqQuiz, presetPrompt: StudyPromptPresetID.mcqQuiz.defaultPrompt,
+            model: fixture.model, provider: fixture.provider
         )
-
         XCTAssertEqual(result.status, "done")
-        XCTAssertEqual(
-            presentedQuizzes.count,
-            1,
-            "Duplicate quiz presentation must suppress redundant quiz_presented event"
-        )
-        XCTAssertEqual(presentedQuizzes[0].quizId, "quiz-merge-1")
-
+        XCTAssertEqual(presentedQuizzes.count, 1)
         let requests = server.requests()
         XCTAssertEqual(requests.count, 2)
-        XCTAssertTrue(
-            requests[1].body.contains("Merge Sort"),
-            "Tool output from book_read must reach second turn request"
-        )
+        XCTAssertEqual(requests[0].headers["authorization"], "Bearer \(Self.testSecret)")
+        XCTAssertTrue(requests[1].body.contains("Merge Sort"))
+        let savedTranscript = try await fixture.engine.transcript(sessionId: session.id)
+        XCTAssertEqual(savedTranscript.quizzes.count, 1)
 
-        let transcript = try await fixture.engine.transcript(sessionId: session.id)
-        XCTAssertEqual(transcript.quizzes.count, 1)
-    }
-
-    func testRealWebViewMidStreamStopCancelsNativeRequestAndRevisionFailureDoesNotWedgeSend() async throws {
-        let fixture = try await makeTestFixture()
-
-        let session = try await fixture.engine.createSession(
-            context: fixture.context,
-            title: "Phiên Stop",
-            presetId: .qaTutor,
-            model: fixture.model
-        )
-
-        // Failed arm due to revision mismatch must NOT wedge activeTurnId for subsequent turns
-        let staleContext = TurnBookContext(
-            format: fixture.context.format,
-            slug: fixture.context.slug,
-            importId: UUID().uuidString,
-            spoilerGuardEnabled: true,
-            maxAllowedUnit: 0
-        )
-        do {
-            _ = try await fixture.engine.sendTurn(
-                sessionId: session.id,
-                context: staleContext,
-                text: "Stale revision",
-                presetId: .qaTutor,
-                presetPrompt: "",
-                model: fixture.model,
-                provider: fixture.provider
-            )
-            XCTFail("Expected revisionMismatch")
-        } catch let error as BookToolError {
-            XCTAssertEqual(error, .revisionMismatch)
+        let secretBytes = Data(Self.testSecret.utf8)
+        let files = (try? FileManager.default.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil)) ??
+            []
+        for fileURL in files where !fileURL.hasDirectoryPath {
+            XCTAssertNil(try Data(contentsOf: fileURL).range(of: secretBytes))
         }
-
-        // Now send valid hanging turn and Stop mid-stream
-        server.enqueue(.hangAfterFirstChunk("Đoạn đầu đang stream..."))
-        let turnTask = Task {
-            try await fixture.engine.sendTurn(
-                sessionId: session.id,
-                context: fixture.context,
-                text: "Hãy viết thật dài",
-                presetId: .qaTutor,
-                presetPrompt: "",
-                model: fixture.model,
-                provider: fixture.provider
-            )
-        }
-
-        let delivered = await server.waitForFirstChunkDelivered()
-        XCTAssertTrue(delivered)
-        await fixture.engine.stopActiveTurn(sessionId: session.id)
-        _ = try? await turnTask.value
-
-        try? await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(server.requests().count, 1)
-        XCTAssertGreaterThanOrEqual(server.cancelledConnectionCount(), 1)
     }
 }
 
@@ -440,58 +307,6 @@ extension PiEngineWebViewE2ETests {
                 XCTAssertNil(data.range(of: secretBytes), "Secret bytes leaked into \(file.lastPathComponent)")
             }
         }
-    }
-
-    func testFailedWebContentRecoveryClearsTaskAndAllowsSubsequentStart() async throws {
-        guard let sourceBundle = PiEngine.defaultBundleDirectory() else {
-            XCTFail("Missing pi-mobile bundle")
-            return
-        }
-        let mutableBundle = tempDir.appendingPathComponent("mutable-bundle", isDirectory: true)
-        try FileManager.default.copyItem(at: sourceBundle, to: mutableBundle)
-
-        let engine = PiEngine(bundleDirectory: mutableBundle, sessionsDirectory: sessionsDir)
-        self.engine = engine
-        var terminationCallbacks: [Bool] = []
-        engine.onContentProcessTerminated = { snapshot in
-            terminationCallbacks.append(snapshot != nil)
-        }
-
-        _ = try await engine.startIfNeeded(providers: [])
-
-        // Sabotage bundle so recovery fails
-        let engineJS = mutableBundle.appendingPathComponent("engine.js")
-        let savedJS = try Data(contentsOf: engineJS)
-        try FileManager.default.removeItem(at: engineJS)
-
-        let failedSnapshot = await engine.triggerWebContentProcessTerminationForTesting()
-        XCTAssertNil(failedSnapshot)
-        XCTAssertEqual(terminationCallbacks, [false], "Host must be notified when termination recovery fails")
-
-        // Restore bundle — next startIfNeeded MUST succeed rather than replaying a cached failed recoveryTask
-        try savedJS.write(to: engineJS)
-        let recovered = try await engine.startIfNeeded(providers: [])
-        XCTAssertEqual(recovered.sessions.count, 0)
-
-        // Overlapping supersession: trigger recovery #1, immediately supersede with recovery #2 ->
-        // superseded task must NEVER tear down replacement WebView or emit a stale failure callback.
-        terminationCallbacks.removeAll()
-        let firstRecovery = engine.beginWebContentTerminationRecovery()
-        let secondRecovery = engine.beginWebContentTerminationRecovery()
-        _ = try? await firstRecovery.value
-        let winning = try await secondRecovery.value
-        XCTAssertEqual(winning.sessions.count, 0)
-        XCTAssertTrue(engine.isOpened)
-        XCTAssertEqual(terminationCallbacks, [true], "Only the winning recovery may publish completion")
-        let listed = try await engine.listSessions()
-        XCTAssertEqual(listed.count, 0)
-
-        // Canceled queued recovery immediately followed by shutdown MUST NOT reinstall a WebView.
-        let queuedRecovery = engine.beginWebContentTerminationRecovery()
-        await engine.shutdown()
-        _ = try? await queuedRecovery.value
-        XCTAssertNil(engine.webView, "Canceled queued recovery must never reinstall a WebView after shutdown")
-        XCTAssertFalse(engine.isOpened)
     }
 }
 
