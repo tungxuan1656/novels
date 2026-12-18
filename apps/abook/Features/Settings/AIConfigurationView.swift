@@ -147,18 +147,9 @@ private extension AIConfigurationView {
                 }
             }
 
-            Menu {
-                ForEach(AIProviderPreset.all) { preset in
-                    Button {
-                        let created = viewModel.addProvider(from: preset)
-                        newlyAddedProviderId = created.id
-                    } label: {
-                        Label(
-                            preset.name,
-                            systemImage: preset.id == AIProviderPreset.openAI.id ? "sparkles" : "server.rack"
-                        )
-                    }
-                }
+            Button {
+                let created = viewModel.addProvider(from: .openAI)
+                newlyAddedProviderId = created.id
             } label: {
                 Label(
                     String(localized: "settings.ai.addProviderMenu", defaultValue: "Thêm nhà cung cấp"),

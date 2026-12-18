@@ -163,7 +163,11 @@ final class AISettingsViewModel {
         probeErrorMessage = nil
         probeStatusMessage = nil
         let currentName = providers[idx].name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isDefaultName = currentName.isEmpty || AIProviderPreset.all.contains { $0.name == currentName }
+        let isDefaultName = currentName.isEmpty || AIProviderPreset.all.contains { presetItem in
+            currentName == presetItem.name
+                || (currentName.hasPrefix("\(presetItem.name) ")
+                    && Int(currentName.dropFirst(presetItem.name.count + 1)) != nil)
+        }
         if isDefaultName {
             providers[idx].name = nextUniqueName(base: preset.name, excludingId: id)
         }
