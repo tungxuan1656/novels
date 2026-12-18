@@ -38,28 +38,17 @@ struct AIConfigurationSheetView: View {
 
 struct AIConfigurationView: View {
     @Bindable var viewModel: AISettingsViewModel
+    @State private var newlyAddedProviderId: String?
 
     var body: some View {
         Form {
-            if let error = viewModel.errorMessage {
-                Section {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-            if let status = viewModel.statusMessage {
-                Section {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
-
             activeUsageSection
             providersSection
         }
         .navigationTitle(String(localized: "settings.general.aiConfig", defaultValue: "Cấu hình AI"))
+        .navigationDestination(item: $newlyAddedProviderId) { providerId in
+            AIProviderDetailView(viewModel: viewModel, providerId: providerId)
+        }
         .onDisappear {
             viewModel.flushCurrentDrafts()
         }
@@ -144,28 +133,25 @@ private extension AIConfigurationView {
     var providersSection: some View {
         Section {
             ForEach(viewModel.providers) { provider in
-                DisclosureGroup(
-                    isExpanded: Binding(
-                        get: { viewModel.selectedProviderId == provider.id },
-                        set: { expanded in
-                            if expanded {
-                                viewModel.selectProvider(id: provider.id)
-                            } else if viewModel.selectedProviderId == provider.id {
-                                viewModel.toggleProviderExpanded(id: provider.id)
-                            }
-                        }
-                    )
-                ) {
-                    AIProviderEditorSection(viewModel: viewModel, provider: provider)
+                NavigationLink {
+                    AIProviderDetailView(viewModel: viewModel, providerId: provider.id)
                 } label: {
                     providerRowHeader(provider)
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) {
+                        viewModel.deleteProvider(id: provider.id)
+                    } label: {
+                        Label(String(localized: "common.delete", defaultValue: "Xóa"), systemImage: "trash")
+                    }
                 }
             }
 
             Menu {
                 ForEach(AIProviderPreset.all) { preset in
                     Button {
-                        _ = viewModel.addProvider(from: preset)
+                        let created = viewModel.addProvider(from: preset)
+                        newlyAddedProviderId = created.id
                     } label: {
                         Label(
                             preset.name,
@@ -188,8 +174,7 @@ private extension AIConfigurationView {
                     localized: "settings.ai.providersFooter",
                     defaultValue: """
                     Hỗ trợ OpenAI và máy chủ tùy chỉnh tương thích OpenAI. \
-                    Mở từng nhà cung cấp để nhập API key, đổi tên và tải danh sách mô hình từ /models. \
-                    API key được lưu an toàn trong Apple Keychain.
+                    Chọn từng nhà cung cấp để đổi tên, nhập API key và tải danh sách mô hình từ /models.
                     """
                 )
             )
@@ -206,19 +191,19 @@ private extension AIConfigurationView {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(provider.name)
-                        .font(.subheadline.weight(.medium))
+                        .font(.body.weight(.medium))
                         .lineLimit(1)
                     if isActive {
                         Text(String(localized: "settings.ai.activeBadge", defaultValue: "Đang dùng"))
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(DesignTokens.accent)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(DesignTokens.accent.opacity(0.14), in: Capsule())
                     }
                 }
                 Text(providerSubtitle(provider))
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }

@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "vi",
   "strings": {
+    "%@ %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@.": {},
+    "%lld": {},
+    "%lld. %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld. %2$@"
+          }
+        }
+      }
+    },
+    "EPUB": {},
+    "PDF": {},
     "ai.askSelection.button": {
       "localizations": {
         "vi": {
@@ -725,6 +749,7 @@
       }
     },
     "common.edit": {
+      "extractionState": "stale",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -795,6 +820,7 @@
       }
     },
     "common.save": {
+      "extractionState": "stale",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -904,6 +930,7 @@
         }
       }
     },
+    "https://api.openai.com": {},
     "library.delete.failed": {
       "localizations": {
         "vi": {
@@ -965,6 +992,7 @@
       }
     },
     "library.empty.description": {
+      "extractionState": "stale",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -1005,6 +1033,7 @@
       }
     },
     "library.import.action": {
+      "extractionState": "stale",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -1075,6 +1104,7 @@
       }
     },
     "library.import.progress": {
+      "extractionState": "stale",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -2024,6 +2054,16 @@
         }
       }
     },
+    "settings.ai.connectionHeader": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết nối"
+          }
+        }
+      }
+    },
     "settings.ai.copied": {
       "localizations": {
         "vi": {
@@ -2094,17 +2134,18 @@
         }
       }
     },
-    "settings.ai.fetchModels": {
+    "settings.ai.fetchModelsAction": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tải mô hình"
+            "value": "Tải mô hình từ /models"
           }
         }
       }
     },
     "settings.ai.fetchModelsSuccess": {
+      "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -2112,8 +2153,7 @@
             "value": "Đã tải %lld mô hình từ máy chủ."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "settings.ai.finalRequestURL": {
       "localizations": {
@@ -2121,6 +2161,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "URL yêu cầu cuối cùng"
+          }
+        }
+      }
+    },
+    "settings.ai.generalInfoHeader": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông tin nhà cung cấp"
           }
         }
       }
@@ -2161,6 +2211,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã lưu API key vào Keychain."
+          }
+        }
+      }
+    },
+    "settings.ai.keychainFooter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API key được lưu an toàn trong Apple Keychain trên thiết bị này."
           }
         }
       }
@@ -2246,6 +2306,7 @@
       }
     },
     "settings.ai.probe.httpStatus": {
+      "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -2253,8 +2314,7 @@
             "value": "Lỗi HTTP %lld."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "settings.ai.probe.invalidResponse": {
       "localizations": {
@@ -2286,6 +2346,16 @@
         }
       }
     },
+    "settings.ai.providerDetailTitle": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhà cung cấp"
+          }
+        }
+      }
+    },
     "settings.ai.providerName": {
       "localizations": {
         "vi": {
@@ -2311,7 +2381,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hỗ trợ OpenAI và máy chủ tùy chỉnh tương thích OpenAI. Mở từng nhà cung cấp để nhập API key, đổi tên và tải danh sách mô hình từ /models. API key được lưu an toàn trong Apple Keychain."
+            "value": "Hỗ trợ OpenAI và máy chủ tùy chỉnh tương thích OpenAI. Chọn từng nhà cung cấp để đổi tên, nhập API key và tải danh sách mô hình từ /models."
           }
         }
       }
@@ -2397,6 +2467,7 @@
       }
     },
     "settings.ai.testConnectionSuccess": {
+      "extractionState": "manual",
       "localizations": {
         "vi": {
           "stringUnit": {
@@ -2404,8 +2475,7 @@
             "value": "Kết nối thành công (%@ • %lld ms)."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "settings.ai.testModel": {
       "localizations": {
@@ -2568,6 +2638,7 @@
         }
       }
     },
+    "sk-...": {},
     "theme.amoled": {
       "localizations": {
         "vi": {
@@ -2614,6 +2685,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xanh lam"
+          }
+        }
+      }
+    },
+    "ăá": {},
+    "【%@】 %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "new",
+            "value": "【%1$@】 %2$@"
           }
         }
       }
