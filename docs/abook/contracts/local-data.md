@@ -19,7 +19,8 @@
 - Use format-qualified `bookKey` (`epub:<slug>`, `pdf:<slug>`) for positions and sessions so an `.epub` and `.pdf` sharing a title never collide.
 - Keep `pi_sessions.sqlite` owned exclusively by `SQLiteService` with one fixed path; Swift UI reads transcripts and session lists via `PiEngine` commands rather than mutating `pi-durable` tables directly.
 - Never write API keys into `UserDefaults`, `pi_sessions.sqlite`, transcripts, or logs.
-- **Book deletion atomicity & error handling:** Confirmed delete removes the book folder (`epubs/<slug>/` or `pdfs/<slug>/`), its `ReadingPosition`, and its `StudySession` rows. If session cleanup fails (e.g., engine unavailable or SQLite error), deletion MUST fail or surface an explicit cleanup error — NEVER report deletion complete while chat history remains.
+- **Book deletion vs. conversation lifecycle:** Confirmed book delete removes ONLY the book folder (`epubs/<slug>/` or `pdfs/<slug>/`) and its `ReadingPosition`, after invalidating any active AI turn targeting that book. Study conversations and session-owned quizzes (`presented_quizzes.json`) remain intact and show a missing-book badge (`"Sách không còn trên máy"`) until explicitly detached or deleted by the user.
+- **Explicit conversation deletion & quiz sidecar integrity:** Explicit conversation delete retains an ID-only retryable pending-purge marker until SQLite rows, `presented_quizzes.json` entries for that `sessionId`, and read-only snapshots all succeed. Unreadable/corrupt `presented_quizzes.json` refuses destructive writes on both `presentQuiz` and `deleteSession` without blocking ordinary chat or book deletion.
 
 ## Avoid
 
