@@ -7,6 +7,7 @@ final class SettingsStore {
     private enum Defaults {
         static let readingTheme = ReadingTheme.sach
         static let epubTextAlignment = EPUBTextAlignment.original
+        static let legacyDefaultOpenAIModelIDs = ["gpt-4.1-mini", "gpt-4.1", "o4-mini"]
     }
 
     private let userDefaults: UserDefaults
@@ -207,6 +208,8 @@ final class SettingsStore {
             aiProviders = AIProviderConfig.builtInProviders
         }
 
+        let didStripLegacyModels = stripLegacyDefaultOpenAIModels()
+
         if let active = aiActiveModel, !allProviders().contains(where: { $0.id == active.providerId }) {
             aiActiveModel = nil
         }
@@ -236,6 +239,26 @@ final class SettingsStore {
             }
         }
         promptOverrides = loadedPrompts
+        if didStripLegacyModels {
+            saveAISettings()
+        }
+    }
+
+    private func stripLegacyDefaultOpenAIModels() -> Bool {
+        var didStrip = false
+        for idx in aiProviders.indices {
+            let models = aiProviders[idx].models
+            let isLegacySeed = models.map(\.id) == Defaults.legacyDefaultOpenAIModelIDs
+                && models.first?.contextWindow == 1_047_576
+            guard isLegacySeed else { continue }
+            aiProviders[idx].models = []
+            aiProviders[idx].isBuiltIn = false
+            if aiActiveModel?.providerId == aiProviders[idx].id {
+                aiActiveModel = nil
+            }
+            didStrip = true
+        }
+        return didStrip
     }
 
     private func saveAISettings() {
