@@ -318,4 +318,72 @@ final class EPUBSecurityValidationTests: XCTestCase {
     }
 }
 
+extension EPUBSecurityValidationTests {
+    func testEPUBHighlightBridgeProjectsInlineNodesAndRendersMarks() async throws {
+        let html = "<!doctype html><html><body><p>Alpha   <em>be</em>ta\n  gamma</p></body></html>"
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let nav = EPUBBridgeNavDelegate()
+        webView.navigationDelegate = nav
+        try await nav.load(html: html, in: webView)
+
+        let script = """
+        (function() {
+          \(epubSearchBridgeScript)
+          \(epubHighlightBridgeScript)
+          var p = document.querySelector('p');
+          var emText = p.querySelector('em').firstChild;
+          var afterText = emText.parentNode.nextSibling;
+          var range = document.createRange();
+          range.setStart(p.firstChild, 0);
+          range.setEnd(afterText, 2);
+          var proj = projectSelectionRange(range);
+          applyHighlightsInternal([{
+            id: 'h1', utf16Start: proj.utf16Start, utf16Length: proj.utf16Length, witness: proj.witness
+          }]);
+          var marks = Array.prototype.map.call(document.querySelectorAll('mark.abook-hl'), function(m) {
+            return m.textContent;
+          });
+          var projAfter = buildProjectedMap().fullText;
+          unwrapAppHighlights();
+          return {
+            start: proj.utf16Start,
+            length: proj.utf16Length,
+            witness: proj.witness,
+            marks: marks.join(''),
+            projectedText: projAfter,
+            marksAfterUnwrap: document.querySelectorAll('mark.abook-hl').length
+          };
+        })();
+        """
+        let raw = try await webView.evaluateJavaScript(script)
+        let dict = try XCTUnwrap(raw as? [String: Any])
+        XCTAssertEqual(dict["projectedText"] as? String, EPUBTextProjection.projectHTMLString(html))
+        XCTAssertEqual(dict["start"] as? Int, 0)
+        XCTAssertEqual(dict["witness"] as? String, "Alpha beta")
+        XCTAssertEqual(dict["marks"] as? String, "Alpha   beta")
+        XCTAssertEqual(dict["marksAfterUnwrap"] as? Int, 0)
+    }
+}
+
+private final class EPUBBridgeNavDelegate: NSObject, WKNavigationDelegate {
+    private var cont: CheckedContinuation<Void, Error>?
+
+    func load(html: String, in webView: WKWebView) async throws {
+        try await withCheckedThrowingContinuation { cont in
+            self.cont = cont
+            webView.loadHTMLString(html, baseURL: nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        cont?.resume()
+        cont = nil
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        cont?.resume(throwing: error)
+        cont = nil
+    }
+}
+
 // swiftlint:enable trailing_comma
