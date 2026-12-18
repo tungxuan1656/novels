@@ -4,9 +4,9 @@ import WebKit
 
 /// Custom URL scheme handler strictly for `abook-pi://` (completely separate from `abook-epub://`).
 ///
-/// Serves ONLY the two static prebuilt engine files (`index.html`, `engine.js`) from `bundleDirectory`
-/// and forwards `abook-pi://app/net` to `NetProxy`. Rejects all other paths, traversal attempts,
-/// and any request from a replaced/stale `WKWebView`.
+/// Serves ONLY the three static prebuilt engine files (`index.html`, `engine.js`, `quickjs.wasm`)
+/// from `bundleDirectory` and forwards `abook-pi://app/net` to `NetProxy`. Rejects all other paths,
+/// traversal attempts, and any request from a replaced/stale `WKWebView`.
 @MainActor
 final class EngineSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "abook-pi"
@@ -15,6 +15,7 @@ final class EngineSchemeHandler: NSObject, WKURLSchemeHandler {
     private static let allowedStaticFiles: [String: String] = [
         "/index.html": "text/html; charset=utf-8",
         "/engine.js": "application/javascript; charset=utf-8",
+        "/quickjs.wasm": "application/wasm",
     ]
 
     let bundleDirectory: URL

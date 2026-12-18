@@ -87,11 +87,15 @@ final class PiEngine: NSObject {
     var onEvent: ((PiEngineStreamEvent) -> Void)?
     var onContentProcessTerminated: ((PiOpenSnapshot?) -> Void)?
 
+    static let requiredBundleFiles = ["engine.js", "index.html", "quickjs.wasm"]
+
     static func defaultBundleDirectory() -> URL? {
         guard let resourceURL = Bundle.main.resourceURL else { return nil }
         let dir = resourceURL.appendingPathComponent("pi-mobile", isDirectory: true)
-        let engineJS = dir.appendingPathComponent("engine.js")
-        return FileManager.default.fileExists(atPath: engineJS.path) ? dir : nil
+        let allPresent = requiredBundleFiles.allSatisfy { file in
+            FileManager.default.fileExists(atPath: dir.appendingPathComponent(file).path)
+        }
+        return allPresent ? dir : nil
     }
 
     init(

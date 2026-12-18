@@ -37,17 +37,22 @@
 
 ## Acceptance Criteria
 
-- [ ] `engines/pi-mobile` builds cleanly on `v1.10.0` with `dist/{index.html,engine.js,quickjs.wasm}` and updated `bundle-gate.mjs` + `init.sh`.
-- [ ] `createCodemodeExtension` executes parallel native `book_search` / `book_read` inside hidden `WKWebView` while enforcing Swift Spoiler Guard and rejecting `study_present_quiz` from inside codemode.
-- [ ] Host wall-clock deadline, poll budget (`20_000`), memory limit (`32 MiB`), and nested-call caps are enforced on `.start()`.
-- [ ] Cross-version `1.5.2 -> 1.10.0` crash recovery, `1.10.0` Codemode mid-script crash non-replay, tight-loop/in-flight Stop, and full Codemode doc/store purge all pass automated tests.
-- [ ] Full `./init.sh` (all apps) passes with 0 lint/format violations and 0 warnings in `abook`.
+- [x] `engines/pi-mobile` builds cleanly on `v1.10.0` with `dist/{index.html,engine.js,quickjs.wasm}` and updated `bundle-gate.mjs` + `init.sh`.
+- [x] `createCodemodeExtension` executes parallel native `book_search` / `book_read` inside hidden `WKWebView` while enforcing Swift Spoiler Guard and rejecting `study_present_quiz` from inside codemode.
+- [x] Host wall-clock deadline, poll budget (`20_000`), memory limit (`32 MiB`), and nested-call caps are enforced on `.start()`.
+- [x] Cross-version `1.5.2 -> 1.10.0` crash recovery, `1.10.0` Codemode mid-script crash non-replay, tight-loop/in-flight Stop, and full Codemode doc/store purge all pass automated tests.
+- [x] Full `./init.sh` (all apps) passes with 0 lint/format violations and 0 warnings in `abook`.
 - [ ] Independent impartial `pi` reviewer (`--effort high`) approves `main..HEAD` with zero unresolved blockers.
 
 ## Verification Evidence
 
-*(Pending implementation.)*
+- Full `./init.sh` (all apps — `novels` + `abook`): **PASS** (2m10s):
+  - `swiftformat --lint apps` + `swiftlint lint --strict apps` (0 violations, 0 serious across 231 Swift files).
+  - `novels`: iPhone 17 Pro (`iOS 26.5`), unsigned macOS, `novelsTests` all PASS (`apps/novels/` untouched).
+  - `engines/pi-mobile`: `npm run typecheck`, `npm run build` (`dist/engine.js` 2,341.6 KiB + `dist/quickjs.wasm` 622.5 KiB + `'wasm-unsafe-eval'` CSP + `bundle-gate.mjs`), and **17/17 Node tests** (`recovery.test.mjs` + `codemode.test.mjs`) PASS.
+  - `abook`: iPhone 17 Pro (`iOS 26.5`), iPad (`iOS 26.2`), unsigned macOS, and all `abookTests` (including real hidden `WKWebView` `PiEngineCodemodeE2ETests`) PASS.
+- Coverage limits: signed-device cloud + keyless LAN smoke tests, minimum-OS `26.0` runtime floor, and real OS WebContent kill remain manual release checks.
 
 ## Next Action
 
-Implement `engines/pi-mobile` `v1.10.0` + `pi-codemode`, wire Swift/Xcode/`init.sh`, run full `./init.sh`, then dispatch an independent impartial `pi` reviewer (`--effort high`).
+Open PR and run independent impartial `pi` review (`--effort high`) on `main..HEAD` before squash-merging into `main`.

@@ -97,11 +97,11 @@ verify_novels() {
 
 verify_pi_mobile_bundle() {
   local dist_dir="engines/pi-mobile/dist"
-  if [ ! -f "$dist_dir/engine.js" ] || [ ! -f "$dist_dir/index.html" ]; then
+  if [ ! -f "$dist_dir/engine.js" ] || [ ! -f "$dist_dir/index.html" ] || [ ! -f "$dist_dir/quickjs.wasm" ]; then
     echo "Missing prebuilt pi-mobile bundle in $dist_dir; run: cd engines/pi-mobile && npm ci && npm run build" >&2
     return 1
   fi
-  if grep -Eq 'from[[:space:]]+["'\'']node:|["'\'']node:(fs|fs/promises|os|http|https|net|tls|child_process|crypto|path|util)["'\'']|\bimportNodeModule\b|esbuild-wasm|quickjs-wasi|pi-codemode' "$dist_dir/engine.js"; then
+  if grep -Eq 'from[[:space:]]+["'\'']node:|["'\'']node:(fs|fs/promises|os|http|https|net|tls|child_process|crypto|path|util)["'\'']|\bimportNodeModule\b|esbuild-wasm|pi-coding-agent|pi-tui|pi-mcp' "$dist_dir/engine.js"; then
     echo "Forbidden Node built-in or excluded package detected in $dist_dir/engine.js" >&2
     return 1
   fi

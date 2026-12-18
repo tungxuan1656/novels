@@ -85,9 +85,11 @@ extension PiEngine {
 
     func bootFreshGeneration(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
         try Task.checkCancellation()
-        let engineJS = bundleDirectory.appendingPathComponent("engine.js")
-        guard FileManager.default.fileExists(atPath: engineJS.path) else {
-            throw PiEngineError.missingEngineBundle(engineJS.path)
+        for file in PiEngine.requiredBundleFiles {
+            let fileURL = bundleDirectory.appendingPathComponent(file)
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                throw PiEngineError.missingEngineBundle(fileURL.path)
+            }
         }
 
         generation += 1
