@@ -114,17 +114,17 @@ private extension AIConfigurationView {
                         }
                     }
                 }
-            }
 
-            Picker(
-                String(localized: "settings.ai.thinkingLevel", defaultValue: "Mức suy luận (Thinking / Effort)"),
-                selection: Binding(
-                    get: { viewModel.thinkingLevel },
-                    set: { viewModel.setThinkingLevel($0) }
-                )
-            ) {
-                ForEach(AIThinkingLevel.allCases) { level in
-                    Text(level.displayName).tag(level)
+                Picker(
+                    String(localized: "settings.ai.thinkingLevel", defaultValue: "Mức suy luận (Thinking / Effort)"),
+                    selection: Binding(
+                        get: { viewModel.thinkingLevel },
+                        set: { viewModel.setThinkingLevel($0) }
+                    )
+                ) {
+                    ForEach(AIThinkingLevel.allCases) { level in
+                        Text(level.displayName).tag(level)
+                    }
                 }
             }
         }

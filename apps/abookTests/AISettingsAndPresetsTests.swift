@@ -103,4 +103,50 @@ final class AISettingsAndPresetsTests: XCTestCase {
         XCTAssertFalse(settingsStore.hasConsented(toDestination: "https://proxy.example.com/teama/v1"))
         XCTAssertFalse(settingsStore.hasConsented(toDestination: "https://proxy.example.com:8443/TeamA/v1"))
     }
+
+    func testLegacyHardcodedOpenAIDefaultModelsAreClearedOnLoad() throws {
+        let legacyModels = [
+            AIModelConfig(id: "gpt-4.1-mini", name: "GPT-4.1 mini", contextWindow: 1_047_576, maxTokens: 16384),
+            AIModelConfig(id: "gpt-4.1", name: "GPT-4.1", contextWindow: 1_047_576, maxTokens: 16384),
+            AIModelConfig(id: "o4-mini", name: "o4-mini", contextWindow: 200_000, maxTokens: 16384,
+                          reasoning: true), // swiftlint:disable:this trailing_comma
+        ]
+        let legacyProvider = AIProviderConfig(
+            id: "openai",
+            name: "OpenAI",
+            baseUrl: "https://api.openai.com/v1",
+            protocolType: .openAICompletions,
+            models: legacyModels,
+            isBuiltIn: true,
+            requiresAPIKey: true,
+            authHeaderStyle: .bearer,
+            useExactRequestURL: false
+        )
+        let fetchedModels = [
+            AIModelConfig(id: "gpt-4.1-mini", name: "gpt-4.1-mini"),
+            AIModelConfig(id: "gpt-4.1", name: "gpt-4.1"),
+            AIModelConfig(id: "o4-mini", name: "o4-mini"), // swiftlint:disable:this trailing_comma
+        ]
+        let fetchedProvider = AIProviderConfig(
+            id: "provider-fetched",
+            name: "OpenAI 2",
+            baseUrl: "https://api.openai.com",
+            protocolType: .openAICompletions,
+            models: fetchedModels,
+            isBuiltIn: false,
+            requiresAPIKey: true,
+            authHeaderStyle: .bearer,
+            useExactRequestURL: false
+        )
+        try defaults.set(JSONEncoder().encode([legacyProvider, fetchedProvider]), forKey: DefaultsKeys.aiProviders)
+        try defaults.set(
+            JSONEncoder().encode(ActiveModelSelection(providerId: "openai", modelId: "gpt-4.1-mini")),
+            forKey: DefaultsKeys.aiActiveModel
+        )
+
+        let reloaded = SettingsStore(userDefaults: defaults)
+        XCTAssertEqual(reloaded.provider(withId: "openai")?.models, [])
+        XCTAssertNil(reloaded.aiActiveModel)
+        XCTAssertEqual(reloaded.provider(withId: "provider-fetched")?.models.count, 3)
+    }
 }
