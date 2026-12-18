@@ -10,16 +10,22 @@ struct PDFReaderView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openStudySource) private var openStudySource
+    @Environment(ToastCenter.self) var toast: ToastCenter?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
-    @State private var viewModel: PDFReaderViewModel
-    @State private var settingsStore: SettingsStore
+    @State var viewModel: PDFReaderViewModel
+    @State var settingsStore: SettingsStore
     @State private var showThemeSheet = false
     @State private var showSearch = false
-    @State private var showAIPanel = false
-    @State private var studyViewModel: AIStudyViewModel?
-    @State private var selectedPassage: PassageSelection?
+    @State var showAnnotations = false
+    @State var showAIPanel = false
+    @State var studyViewModel: AIStudyViewModel?
+    @State var annotationsModel = BookAnnotationsModel()
+    @State var selectedPassage: PassageSelection?
+    @State var selectedLocator: AnnotationLocator?
+    @State var selectionHint: String?
+    @State var clearSelectionTrigger = 0
     @State private var searchSession = BookSearchSession()
 
     init(
@@ -58,14 +64,24 @@ struct PDFReaderView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            if viewModel.book != nil, viewModel.searchOrigin != nil || selectedPassage != nil {
+            if viewModel.book != nil,
+               viewModel.searchOrigin != nil || selectedPassage != nil || selectionHint != nil
+            { // swiftlint:disable:this opening_brace
                 VStack(spacing: DesignTokens.spacing8) {
                     Spacer()
+                    if let hint = selectionHint {
+                        SelectionHintPill(message: hint, theme: theme) {
+                            selectionHint = nil
+                        }
+                        .padding(.horizontal, DesignTokens.spacing16)
+                    }
                     if let passage = selectedPassage {
                         AskAIPassagePill(
                             theme: theme,
+                            onHighlight: selectedLocator != nil ? { highlightSelectedPDFPassage() } : nil,
+                            onAddNote: selectedLocator != nil ? { beginNoteForSelectedPDFPassage() } : nil,
                             onAskAI: { handleAskAI(passage: passage) },
-                            onDismiss: { selectedPassage = nil }
+                            onDismiss: { clearPDFSelection() }
                         )
                         .padding(.horizontal, DesignTokens.spacing16)
                     }
@@ -111,6 +127,21 @@ struct PDFReaderView: View {
                     onDismiss: { showSearch = false }
                 )
             })
+            .sheet(isPresented: $showAnnotations) {
+                pdfAnnotationsSheet
+            }
+            .sheet(
+                isPresented: Binding(
+                    get: { !showAnnotations && annotationsModel.isNoteEditorPresented },
+                    set: {
+                        if !$0 {
+                            annotationsModel.dismissNoteEditor()
+                        }
+                    }
+                )
+            ) {
+                pdfNoteEditorSheet
+            }
             .inspector(isPresented: $showAIPanel) {
                 if let studyVM = studyViewModel {
                     AIStudyPanelView(
@@ -126,10 +157,12 @@ struct PDFReaderView: View {
             .onChange(of: viewModel.book?.importId) { _, newImportId in
                 if let newImportId {
                     studyViewModel?.updateCurrentImportId(newImportId.uuidString)
+                    loadAnnotationsIfReady()
                 }
             }
             .onAppear {
                 viewModel.loadBookIfNeeded()
+                loadAnnotationsIfReady()
                 studyViewModel?.ensureBound()
                 applyPendingOutlineSelection()
             }
@@ -143,6 +176,8 @@ struct PDFReaderView: View {
             }
             .onDisappear {
                 selectedPassage = nil
+                selectedLocator = nil
+                selectionHint = nil
                 studyViewModel?.teardown()
                 searchSession.cancelActiveSearch()
                 viewModel.flushProgress()
@@ -175,23 +210,14 @@ private extension PDFReaderView {
                 chromeBackgroundColor: theme.background,
                 initialRestoreAnchor: viewModel.initialRestoreAnchor,
                 navigationCommand: viewModel.navigationCommand,
+                highlights: annotationsModel.pdfPaintItems,
+                clearSelectionTrigger: clearSelectionTrigger,
                 onRestoreCompleted: { viewModel.markRestoreCompleted() },
                 onViewportChanged: { pageIndex, verticalOffset in
                     viewModel.handleViewportChanged(pageIndex: pageIndex, verticalOffset: verticalOffset)
                 },
                 onSamplerChange: { viewModel.liveAnchorSampler = $0 },
-                onSelectionChange: { pageIndex, text in
-                    guard pageIndex >= 0, !text.isEmpty, let book = viewModel.book else {
-                        selectedPassage = nil
-                        return
-                    }
-                    selectedPassage = PassageSelection(
-                        bookKey: BookFormat.pdf.bookKey(slug: book.id),
-                        importId: book.importId.uuidString,
-                        unitIndex: pageIndex,
-                        text: text
-                    )
-                }
+                onSelectionOutcome: { handlePDFSelectionOutcome($0) }
             )
         }
     }
@@ -286,6 +312,14 @@ private extension PDFReaderView {
                     .accessibilityIdentifier("pdfAppearanceButton")
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
+                    ReaderIconButton(symbol: "note.text", theme: theme) {
+                        loadAnnotationsIfReady()
+                        showAnnotations = true
+                    }
+                    .disabled(viewModel.book == nil)
+                    .accessibilityIdentifier("pdfAnnotationsButton")
+                    .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
+
                     ReaderIconButton(symbol: "sparkles", theme: theme) {
                         toggleAIPanel()
                     }
@@ -301,38 +335,12 @@ private extension PDFReaderView {
         }
     }
 
-    func ensureStudyViewModel() -> AIStudyViewModel? {
-        if let existing = studyViewModel {
-            return existing
-        }
-        guard let book = viewModel.book else { return nil }
-        let vm = AIStudyViewModel(
-            format: .pdf,
-            slug: book.id,
-            importId: book.importId.uuidString,
-            bookTitle: book.title,
-            committedSpoilerUnitProvider: { [weak viewModel] in
-                viewModel?.committedSpoilerUnit ?? 0
-            },
-            settingsStore: settingsStore
-        )
-        studyViewModel = vm
-        return vm
-    }
-
     func toggleAIPanel() {
         if showAIPanel {
             showAIPanel = false
         } else if ensureStudyViewModel() != nil {
             showAIPanel = true
         }
-    }
-
-    func handleAskAI(passage: PassageSelection) {
-        selectedPassage = nil
-        guard let vm = ensureStudyViewModel() else { return }
-        vm.requestAskAI(passage: passage)
-        showAIPanel = true
     }
 
     func handleOpenStudySource(_ request: StudySourcePeekRequest) {

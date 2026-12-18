@@ -195,3 +195,191 @@ final class PDFReaderAndSearchTests: XCTestCase {
         return matches
     }
 }
+
+extension PDFReaderAndSearchTests {
+    func testAnnotationStoreTransactionsRevisionLockCorruptSidecarAndMarkdownExport() throws {
+        let pdfURL = tempDir.appendingPathComponent("ann.pdf")
+        try PDFTestBuilder.writePDF(to: pdfURL, title: "Sách Ghi Chú", pages: ["Alpha beta gamma.", "Delta epsilon."])
+        let repo = FilePDFRepository(root: pdfsRoot)
+        let stagedV1 = try repo.stageImport(from: pdfURL)
+        try repo.commitImport(stagedV1)
+        let storeA = AnnotationStore(epubsRoot: tempDir.appendingPathComponent("epubs"), pdfsRoot: pdfsRoot)
+        let storeB = AnnotationStore(epubsRoot: tempDir.appendingPathComponent("epubs"), pdfsRoot: pdfsRoot)
+        let slug = stagedV1.book.id
+        let v1Id = stagedV1.book.importId
+        let loc1 = AnnotationLocator(unitIndex: 0, utf16Start: 0, utf16Length: 5, witness: "Alpha", quote: "Alpha")
+        let loc2 = AnnotationLocator(unitIndex: 1, utf16Start: 0, utf16Length: 5, witness: "Delta", quote: "Delta")
+        let overlap = AnnotationLocator(unitIndex: 0, utf16Start: 3, utf16Length: 4, witness: "ha b", quote: "ha b")
+
+        guard case let .created(first, _) = try storeA.upsertHighlight(
+            format: .pdf, slug: slug, expectedImportId: v1Id, locator: loc1, note: "Ý 1"
+        ), case let .existing(dup, _) = try storeB.upsertHighlight(
+            format: .pdf, slug: slug, expectedImportId: v1Id, locator: loc1
+        ), case let .created(second, allAfterTwo) = try storeB.upsertHighlight(
+            format: .pdf, slug: slug, expectedImportId: v1Id, locator: loc2
+        ) else { return XCTFail("Unexpected upsert outcomes") }
+        XCTAssertEqual(dup.id, first.id)
+        XCTAssertEqual(allAfterTwo.count, 2)
+        XCTAssertThrowsError(try storeB.upsertHighlight(
+            format: .pdf, slug: slug, expectedImportId: v1Id, locator: overlap
+        )) { XCTAssertEqual($0 as? AnnotationStoreError, .overlappingHighlight) }
+
+        let (updated, _) = try storeA.updateNote(
+            format: .pdf, slug: slug, expectedImportId: v1Id, id: second.id, note: "Ý 2"
+        )
+        XCTAssertEqual(updated.note, "Ý 2")
+        let staleModel = BookAnnotationsModel(store: storeA)
+        staleModel.beginAddNote(for: loc2)
+        staleModel.draftNote = "Draft mới"
+        XCTAssertFalse(staleModel.saveNoteEditor(format: .pdf, slug: slug, importId: v1Id))
+        XCTAssertNotNil(staleModel.editorError)
+        XCTAssertEqual(staleModel.draftNote, "Draft mới")
+        XCTAssertEqual(staleModel.annotations.first { $0.id == second.id }?.note, "Ý 2")
+        let md = try AnnotationMarkdownExporter.export(
+            bookTitle: "Sách Ghi Chú",
+            format: .pdf,
+            annotations: storeA.load(format: .pdf, slug: slug, expectedImportId: v1Id),
+            unitTitleProvider: { "Trang \($0 + 1)" }
+        )
+        XCTAssertTrue(md.contains("> Alpha") && md.contains("Ý 1") && md.contains("> Delta") && md.contains("Ý 2"))
+
+        _ = try storeB.delete(format: .pdf, slug: slug, expectedImportId: v1Id, id: first.id)
+        XCTAssertThrowsError(try storeA.updateNote(
+            format: .pdf, slug: slug, expectedImportId: v1Id, id: first.id, note: "Revive"
+        )) { XCTAssertEqual($0 as? AnnotationStoreError, .annotationNotFound) }
+
+        try assertSidecarFailClosedAndRevisionLock(
+            store: storeA, repo: repo, pdfURL: pdfURL, book: stagedV1.book, loc: loc1
+        )
+    }
+
+    private func assertSidecarFailClosedAndRevisionLock(
+        store: AnnotationStore,
+        repo: FilePDFRepository,
+        pdfURL: URL,
+        book: PDFBook,
+        loc: AnnotationLocator
+    ) throws {
+        let slug = book.id
+        let v1Id = book.importId
+        let sidecarURL = pdfsRoot.appendingPathComponent(slug).appendingPathComponent("annotations.json")
+        let overflowSidecar = try JSONEncoder().encode(BookAnnotationFile(
+            version: 1,
+            importId: v1Id,
+            items: [BookAnnotation(
+                id: UUID(), unitIndex: 0, utf16Start: Int.max, utf16Length: 1,
+                witness: "x", quote: "x", note: nil, createdAt: Date(), updatedAt: Date()
+            )]
+        ))
+        try overflowSidecar.write(to: sidecarURL, options: .atomic)
+        XCTAssertThrowsError(try store.load(format: .pdf, slug: slug, expectedImportId: v1Id)) {
+            XCTAssertEqual($0 as? AnnotationStoreError, .corruptSidecar)
+        }
+        XCTAssertEqual(try Data(contentsOf: sidecarURL), overflowSidecar)
+
+        let stagedV2 = try repo.stageImport(from: pdfURL)
+        try repo.commitImport(stagedV2)
+        XCTAssertThrowsError(try store.load(format: .pdf, slug: slug, expectedImportId: v1Id)) {
+            XCTAssertEqual($0 as? AnnotationStoreError, .revisionMismatch)
+        }
+        try repo.deleteBook(slug: slug, expectedImportId: stagedV2.book.importId)
+        XCTAssertThrowsError(try store.upsertHighlight(
+            format: .pdf, slug: slug, expectedImportId: stagedV2.book.importId, locator: loc
+        )) { XCTAssertEqual($0 as? AnnotationStoreError, .bookNotFound) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pdfsRoot.appendingPathComponent(slug).path))
+    }
+
+    func testPDFHighlightRangeExtractionAndCrossPageRejection() throws {
+        let pdfURL = tempDir.appendingPathComponent("ranges.pdf")
+        try PDFTestBuilder.writePDF(
+            to: pdfURL,
+            title: "Range Test",
+            pages: ["hello world hello again", "second page text"]
+        )
+        let doc = try XCTUnwrap(PDFDocument(url: pdfURL))
+        let page0 = try XCTUnwrap(doc.page(at: 0))
+        let page1 = try XCTUnwrap(doc.page(at: 1))
+        let page0Text = try XCTUnwrap(page0.string as NSString?)
+        let firstRange = page0Text.range(of: "hello")
+        let secondRange = page0Text.range(
+            of: "hello",
+            options: [],
+            range: NSRange(location: NSMaxRange(firstRange), length: page0Text.length - NSMaxRange(firstRange))
+        )
+        XCTAssertNotEqual(firstRange.location, secondRange.location)
+
+        let firstSel = try XCTUnwrap(page0.selection(for: firstRange))
+        let secondSel = try XCTUnwrap(page0.selection(for: secondRange))
+        XCTAssertFalse(PDFHighlightMath.matchesProgrammaticSelection(secondSel, firstSel))
+        XCTAssertTrue(try PDFHighlightMath.matchesProgrammaticSelection(
+            firstSel,
+            XCTUnwrap(page0.selection(for: firstRange))
+        ))
+
+        let outcome = PDFHighlightMath.extractSelection(from: secondSel, in: doc)
+        guard case let .valid(pageIndex, text, locator) = outcome else {
+            return XCTFail("Expected .valid outcome, got \(outcome)")
+        }
+        XCTAssertEqual(pageIndex, 0)
+        XCTAssertEqual(text, "hello")
+        XCTAssertEqual(locator.utf16Start, secondRange.location)
+        XCTAssertEqual(locator.utf16Length, secondRange.length)
+        XCTAssertEqual(locator.witness, "hello")
+
+        let crossPage = try XCTUnwrap(doc.selection(from: page0, atCharacterIndex: 0, to: page1, atCharacterIndex: 5))
+        XCTAssertEqual(PDFHighlightMath.extractSelection(from: crossPage, in: doc), .crossPage)
+    }
+
+    func testSavedFutureHighlightWithNoteRespectsSpoilerGuardWithoutLeakingDraft() async throws {
+        let pdfURL = tempDir.appendingPathComponent("notes-guard.pdf")
+        try PDFTestBuilder.writePDF(
+            to: pdfURL, title: "Notes", pages: ["Trang 1 mở đầu.", "Trang 2 tiết lộ cốt truyện."], outlineTitles: []
+        )
+        let pdfRepo = FilePDFRepository(root: pdfsRoot)
+        let staged = try pdfRepo.stageImport(from: pdfURL)
+        try pdfRepo.commitImport(staged)
+
+        let center = NotificationCenter()
+        let settingsStore = SettingsStore(userDefaults: defaults, notificationCenter: center)
+        let keyStore = InMemoryAPIKeyStore()
+        _ = settingsStore.addManualModel("gpt-test", toProviderId: "openai")
+        settingsStore.setActiveModel(ActiveModelSelection(providerId: "openai", modelId: "gpt-test"))
+        try keyStore.saveKey("sk-test", forProvider: "openai")
+        if let provider = settingsStore.provider(withId: "openai") {
+            settingsStore.recordConsent(forProvider: provider)
+        }
+
+        let coordinator = GatedStudyCoordinator()
+        let vm = AIStudyViewModel(
+            format: .pdf, slug: staged.book.id, importId: staged.book.importId.uuidString, bookTitle: "Notes",
+            committedSpoilerUnitProvider: { 0 },
+            coordinator: coordinator, settingsStore: settingsStore, keyStore: keyStore,
+            pdfRepository: pdfRepo, notificationCenter: center
+        )
+        let futureWithNote = PassageSelection(
+            bookKey: staged.book.bookKey,
+            importId: staged.book.importId.uuidString,
+            unitIndex: 1,
+            text: "Trang 2 tiết lộ cốt truyện.",
+            noteText: "Ghi chú bí mật không được lộ"
+        )
+        vm.requestAskAI(passage: futureWithNote)
+        XCTAssertNil(vm.attachedPassage)
+        XCTAssertEqual(vm.pendingSpoilerPassage, futureWithNote)
+        XCTAssertEqual(vm.draftText, "")
+
+        await vm.sendDraft()
+        XCTAssertEqual(coordinator.sendTurnCalls, 0)
+        XCTAssertNil(coordinator.lastSentText)
+
+        await vm.confirmUnlockSpoilerForPassage()
+        XCTAssertEqual(vm.attachedPassage, futureWithNote)
+        XCTAssertNil(vm.pendingSpoilerPassage)
+
+        await vm.sendDraft()
+        XCTAssertEqual(coordinator.sendTurnCalls, 1)
+        let sent = try XCTUnwrap(coordinator.lastSentText)
+        XCTAssertTrue(sent.contains("Trang 2 tiết lộ cốt truyện."))
+        XCTAssertTrue(sent.contains("Ghi chú bí mật không được lộ"))
+    }
+}

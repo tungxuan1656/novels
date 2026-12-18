@@ -18,11 +18,13 @@ extension AIStudyViewModel {
         guard passage.bookKey == bookKey, passage.importId == currentImportId else { return }
         let trimmed = passage.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let trimmedNote = passage.noteText?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleaned = PassageSelection(
             bookKey: passage.bookKey,
             importId: passage.importId,
             unitIndex: passage.unitIndex,
-            text: trimmed
+            text: trimmed,
+            noteText: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
         )
 
         let contexts = makeTurnContexts()

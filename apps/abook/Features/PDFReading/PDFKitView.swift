@@ -13,10 +13,12 @@ struct PDFKitView {
     let chromeBackgroundColor: Color
     let initialRestoreAnchor: (pageIndex: Int, verticalOffset: Double)?
     let navigationCommand: PDFNavigationCommand?
+    var highlights: [PDFHighlightPaintItem] = []
+    var clearSelectionTrigger = 0
     let onRestoreCompleted: () -> Void
     let onViewportChanged: (Int, Double) -> Void
     let onSamplerChange: ((() -> (pageIndex: Int, verticalOffset: Double)?)?) -> Void
-    var onSelectionChange: ((Int, String) -> Void)?
+    var onSelectionOutcome: ((PDFSelectionOutcome) -> Void)?
 }
 
 @MainActor
@@ -24,18 +26,22 @@ final class PDFKitViewCoordinator: NSObject {
     weak var pdfView: PDFView?
     var onRestoreCompleted: () -> Void
     var onViewportChanged: (Int, Double) -> Void
-    var onSelectionChange: ((Int, String) -> Void)?
+    var onSelectionOutcome: ((PDFSelectionOutcome) -> Void)?
     var didPerformInitialRestore = false
     var pendingRestoreAnchor: (pageIndex: Int, verticalOffset: Double)?
     var lastHandledCommandID: UUID?
+    var lastClearSelectionTrigger = 0
+    var appliedHighlightDocumentId: ObjectIdentifier?
+    var appliedHighlightItems: [PDFHighlightPaintItem] = []
+    var appliedHighlightAnnotations: [(PDFPage, PDFAnnotation)] = []
     private(set) var lastObservedViewSize: CGSize = .zero
     private(set) var preservedAnchor: (pageIndex: Int, verticalOffset: Double)?
     private var isPreservingResize = false
     private var anchorLockedUntilUserScroll = false
     private var settledScrollY: CGFloat?
     private var resizeGeneration = 0
-    private var suppressNotifications = false
-    private weak var programmaticSearchSelection: PDFSelection?
+    var suppressNotifications = false
+    weak var programmaticSearchSelection: PDFSelection?
     private var observers: [NSObjectProtocol] = []
     private var hasAttachedScrollObserver = false
     #if os(iOS)
@@ -172,11 +178,11 @@ final class PDFKitViewCoordinator: NSObject {
             case let .anchor(pageIndex, verticalOffset):
                 programmaticSearchSelection = nil
                 pdfView.currentSelection = nil
-                onSelectionChange?(-1, "")
+                onSelectionOutcome?(.empty)
                 preservedAnchor = (pageIndex, verticalOffset)
                 jumpToAnchor(pageIndex: pageIndex, verticalOffset: verticalOffset, in: pdfView)
             case let .searchMatch(pageIndex, utf16Start, utf16Length):
-                onSelectionChange?(-1, "")
+                onSelectionOutcome?(.empty)
                 jumpToSearchMatch(pageIndex: pageIndex, utf16Start: utf16Start, utf16Length: utf16Length, in: pdfView)
                 if let landed = sampleRawAnchor(in: pdfView) {
                     preservedAnchor = landed
@@ -351,39 +357,17 @@ private extension PDFKitViewCoordinator {
     func emitUserSelectionIfValid() {
         guard !suppressNotifications, let pdfView, let document = pdfView.document else { return }
         guard let selection = pdfView.currentSelection else {
-            onSelectionChange?(-1, "")
+            onSelectionOutcome?(.empty)
             return
         }
-        // Ignore programmatic search-match highlights (including PDFView copies) and reject multi-page selections.
-        if let programmatic = programmaticSearchSelection, Self.matchesProgrammaticSelection(selection, programmatic) {
+        // Ignore programmatic search-match highlights (including PDFView copies).
+        if let programmatic = programmaticSearchSelection,
+           PDFHighlightMath.matchesProgrammaticSelection(selection, programmatic)
+        { // swiftlint:disable:this opening_brace
             return
         }
         programmaticSearchSelection = nil
-        guard selection.pages.count == 1, let page = selection.pages.first else {
-            onSelectionChange?(-1, "")
-            return
-        }
-        let pageIndex = document.index(for: page)
-        guard pageIndex != NSNotFound else {
-            onSelectionChange?(-1, "")
-            return
-        }
-        let trimmed = (selection.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let capped = trimmed.count > 2000 ? String(trimmed.prefix(2000)) : trimmed
-        onSelectionChange?(pageIndex, capped)
-    }
-
-    static func matchesProgrammaticSelection(_ candidate: PDFSelection, _ programmatic: PDFSelection) -> Bool {
-        if candidate === programmatic {
-            return true
-        }
-        guard candidate.pages.count == programmatic.pages.count,
-              candidate.pages.count == 1,
-              candidate.pages.first === programmatic.pages.first
-        else {
-            return false
-        }
-        return candidate.string == programmatic.string
+        onSelectionOutcome?(PDFHighlightMath.extractSelection(from: selection, in: document))
     }
 }
 
@@ -394,7 +378,7 @@ extension PDFKitView: UIViewRepresentable {
             onRestoreCompleted: onRestoreCompleted,
             onViewportChanged: onViewportChanged
         )
-        coordinator.onSelectionChange = onSelectionChange
+        coordinator.onSelectionOutcome = onSelectionOutcome
         return coordinator
     }
 
@@ -408,6 +392,7 @@ extension PDFKitView: UIViewRepresentable {
         view.document = document
         context.coordinator.pendingRestoreAnchor = initialRestoreAnchor
         context.coordinator.attach(to: view)
+        context.coordinator.syncHighlights(highlights, clearSelectionTrigger: clearSelectionTrigger, in: view)
         onSamplerChange { [weak coordinator = context.coordinator] in coordinator?.sampleCurrentAnchor() }
         DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         return view
@@ -416,9 +401,10 @@ extension PDFKitView: UIViewRepresentable {
     func updateUIView(_ uiView: PDFView, context: Context) {
         context.coordinator.onRestoreCompleted = onRestoreCompleted
         context.coordinator.onViewportChanged = onViewportChanged
-        context.coordinator.onSelectionChange = onSelectionChange
+        context.coordinator.onSelectionOutcome = onSelectionOutcome
         uiView.backgroundColor = UIColor(chromeBackgroundColor)
         if uiView.document !== document {
+            context.coordinator.removeAllAppHighlights()
             uiView.document = document
         }
         if !context.coordinator.didPerformInitialRestore {
@@ -427,9 +413,11 @@ extension PDFKitView: UIViewRepresentable {
             context.coordinator.handleViewSizeChangeIfNeeded()
         }
         context.coordinator.applyCommandIfNeeded(navigationCommand, in: uiView)
+        context.coordinator.syncHighlights(highlights, clearSelectionTrigger: clearSelectionTrigger, in: uiView)
     }
 
     static func dismantleUIView(_ uiView: PDFView, coordinator: PDFKitViewCoordinator) {
+        coordinator.removeAllAppHighlights()
         uiView.document = nil
     }
 }
@@ -440,7 +428,7 @@ extension PDFKitView: NSViewRepresentable {
             onRestoreCompleted: onRestoreCompleted,
             onViewportChanged: onViewportChanged
         )
-        coordinator.onSelectionChange = onSelectionChange
+        coordinator.onSelectionOutcome = onSelectionOutcome
         return coordinator
     }
 
@@ -454,6 +442,7 @@ extension PDFKitView: NSViewRepresentable {
         view.document = document
         context.coordinator.pendingRestoreAnchor = initialRestoreAnchor
         context.coordinator.attach(to: view)
+        context.coordinator.syncHighlights(highlights, clearSelectionTrigger: clearSelectionTrigger, in: view)
         onSamplerChange { [weak coordinator = context.coordinator] in coordinator?.sampleCurrentAnchor() }
         DispatchQueue.main.async { context.coordinator.applyInitialRestoreIfReady() }
         return view
@@ -462,9 +451,10 @@ extension PDFKitView: NSViewRepresentable {
     func updateNSView(_ nsView: PDFView, context: Context) {
         context.coordinator.onRestoreCompleted = onRestoreCompleted
         context.coordinator.onViewportChanged = onViewportChanged
-        context.coordinator.onSelectionChange = onSelectionChange
+        context.coordinator.onSelectionOutcome = onSelectionOutcome
         nsView.backgroundColor = NSColor(chromeBackgroundColor)
         if nsView.document !== document {
+            context.coordinator.removeAllAppHighlights()
             nsView.document = document
         }
         if !context.coordinator.didPerformInitialRestore {
@@ -473,9 +463,11 @@ extension PDFKitView: NSViewRepresentable {
             context.coordinator.handleViewSizeChangeIfNeeded()
         }
         context.coordinator.applyCommandIfNeeded(navigationCommand, in: nsView)
+        context.coordinator.syncHighlights(highlights, clearSelectionTrigger: clearSelectionTrigger, in: nsView)
     }
 
     static func dismantleNSView(_ nsView: PDFView, coordinator: PDFKitViewCoordinator) {
+        coordinator.removeAllAppHighlights()
         nsView.document = nil
     }
 }

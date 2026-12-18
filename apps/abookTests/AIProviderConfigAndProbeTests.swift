@@ -331,6 +331,7 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     var isTurnActive = false
     var sessions: [StudySessionSummary] = []
     var sendTurnCalls = 0
+    var lastSentText: String?
     var lastSentContexts: [TurnBookContext] = []
     var lastSentUserSources: [StudySourceReference] = []
     var listCalls = 0
@@ -461,6 +462,7 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         providers: [AIProviderConfig], thinkingLevel: AIThinkingLevel
     ) async throws -> PiTurnResult {
         sendTurnCalls += 1
+        lastSentText = text
         lastSentContexts = contexts
         lastSentUserSources = userSources
         return PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)

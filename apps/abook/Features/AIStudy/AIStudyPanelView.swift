@@ -384,6 +384,12 @@ private extension AIStudyPanelView {
                             .font(.caption)
                             .lineLimit(2)
                             .foregroundStyle(.secondary)
+                        if let note = passage.noteText, !note.isEmpty {
+                            Text(note)
+                                .font(.caption2)
+                                .lineLimit(1)
+                                .foregroundStyle(.primary)
+                        }
                     }
                     Spacer()
                     Button {
