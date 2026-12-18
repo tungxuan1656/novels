@@ -23,10 +23,10 @@ ABook is a local-first Apple study reader for EPUB and PDF books with an embedde
 
 **Out (deferred or excluded):**
 - No remote book catalog or ZIP novel format.
-- No chapter rewrite/bilingual prefetch pipeline or sentence TTS.
 - No multi-user accounts, hosted backend, or cloud sync of books, sessions, or API keys in v1.
+- Planned post-v1 follow-ups (tracked in `tasks/task-abook-post-v1-roadmap.md`): build-time bundled `pi-mobile` extensions, Text-to-Speech, Translation, and GitHub feedback link.
 - Deferred beyond v1: session fork UI, structured model-graded short-answer cards (plain chat covers open-ended recall), automatic study memory / notes tools, filesystem Markdown skill loader, one-tap citation jumps, PDF page color inversion, and scanned-PDF OCR.
-- Permanently excluded: dynamic JS extension downloading, `esbuild-wasm`, and `Vendor/` shell/Python/local-LLM binaries.
+- Permanently excluded: dynamic internet JS extension downloading, `esbuild-wasm`, and `Vendor/` shell/Python/local-LLM binaries.
 - No shared Swift code package across monorepo apps.
 
 ## Delivery Phases

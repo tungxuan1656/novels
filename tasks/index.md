@@ -10,6 +10,8 @@ Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split 
 - PR 2 (Phase 2): [ABook native PDFKit reader & unified offline search](task-abook-pdf-reader.md).
 - PR 3 (Phase 3a): [ABook embedded `pi-mobile` static bridge proof](task-abook-pi-mobile-bridge.md).
 - PR 4 (Phase 3b): [ABook adaptive AI Study UI, Settings, `"Hỏi AI"`, book-delete cleanup, and docs cleanup](task-abook-ai-study-ui.md).
+- PR #58–#63: [Display names (`Truyện`/`Sách`), OpenAI-compatible provider config, Thinking/Effort & Settings redesign](task-abook-settings-and-display-names.md).
+- Backlog (`todo`): [ABook post-v1 follow-ups (build-time `pi` extensions, TTS, Translation, GitHub Feedback)](task-abook-post-v1-roadmap.md).
 
 ## Novels — Platforms and Sync
 

@@ -51,9 +51,10 @@ Instead of a filesystem Markdown skill loader, ABook provides **3 fixed editable
 
 ## 4. Models & Providers (OpenAI-Compatible BYOK + Self-Hosted)
 
-- Powered by `@earendil-works/pi-ai` (`openai-completions`): supports unified **OpenAI-compatible** providers via quick presets (OpenAI, DeepSeek, Ollama, LM Studio, OpenRouter, SiliconFlow, Moonshot, 智谱 GLM, 阿里云通义, Custom), Keychain-backed API keys, optional `Use exact request URL` mode, native `Fetch Models` (`GET /models`), native `Test Connection`, manual model management, and **Thinking / Effort** (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`) configured in Settings or the Study Panel.
+- Powered by `@earendil-works/pi-ai` (`openai-completions`): supports unified **OpenAI-compatible** providers with two templates (**OpenAI** and **Custom**), user-editable provider names (enabling multiple accounts/keys), Keychain-backed API keys, optional `Use exact request URL` mode, native `Fetch Models` (`GET /models`), native `Test Connection`, manual model entry, and **Thinking / Effort** (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`).
+- **No pre-populated default models:** providers start with an empty model list (`models: []`); models are loaded from `GET /models` (or entered manually when using exact request URLs). When no providers are configured, both model and Thinking / Effort pickers are hidden in Settings.
 - **Launch bar (Accepted):** Verify at least **one cloud OpenAI-compatible provider** (e.g., OpenAI or OpenRouter) plus **one keyless/custom local OpenAI-compatible server** end-to-end on iPhone and Mac, with replay-idempotent MCQ quiz cards (`study_present_quiz`) and open-ended Q&A in chat.
-- Users can switch active model and Thinking / Effort level between turns. No network request ever fires automatically without an explicit user Send, Retry, Fetch Models, or Test Connection action.
+- Users can switch active provider, active model, and Thinking / Effort level between turns. No network request ever fires automatically without an explicit user Send, Retry, Fetch Models, or Test Connection action.
 
 ## 5. Error Handling, Cancellation & Recovery
 

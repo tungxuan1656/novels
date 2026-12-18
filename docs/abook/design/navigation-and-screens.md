@@ -28,8 +28,10 @@ Reader --TOC--> Contents / Outline (pushed navigation route)
 Reader --appearance--> Reading Appearance Sheet (themes, typography, EPUB alignment)
 AI Study Panel --sessions--> Session Picker (switch / new / delete; read-only badge for older book revisions)
 AI Study Panel --preset--> Prompt Preset Picker (Q&A Tutor / Chapter Analysis / MCQ Quiz)
-Settings ──► AI Providers & Models
-Settings ──► Study Prompt Presets (edit 3 built-in presets + reset to default)
+AI Study Panel --settings--> AI Configuration (direct sheet)
+Settings (General Hub) ──► AI Configuration ──► Provider Detail
+Settings (General Hub) ──► Study Configuration (edit 3 built-in presets + reset to default)
+Settings (General Hub) ──► About ("Sách" overview & version footer)
 ```
 
 ## 3. Screen Inventory
@@ -40,7 +42,9 @@ Settings ──► Study Prompt Presets (edit 3 built-in presets + reset to defa
 | **Reader (EPUB / PDF)** | Distraction-free offline reading | Top bar (Back, title/progress, Search, AI toggle, TOC, Appearance), EPUB `WKWebView` or `PDFView` (original PDF pages), Kindle return bar while peeking | Loading, Reading, Error |
 | **Book Search** | Whole-book offline search | Pill query field, `ăá` diacritic toggle, live progress/count, 500-match cap notice, snippets | Prompt, Scanning, Results, No-match |
 | **AI Study Panel** | Chat, analyze, MCQ quiz with `pi-mobile` | Session picker, Spoiler Guard toggle, 3-preset selector, first-send data disclosure, streaming transcript with plain Markdown + interactive MCQ `QuizCard`s, input bar + Stop/Retry | Unconfigured, Idle, Streaming, Interrupted, Read-Only Revision, Error |
-| **Settings** | Configure AI providers & prompt presets | Provider list (Keychain API keys + custom OpenAI-compatible servers), default model, 3 editable prompt presets with reset-to-default | Content, Editing Provider, Editing Preset |
+| **Settings (`Cài đặt`)** | General settings hub & app info | Main section (no header): AI Configuration (active summary), Text-to-Speech (*coming soon*), Translation (*coming soon*), Study Configuration (`StudySettingsView`). `Khác` section: Feedback (*coming soon*, reserved for GitHub link), About (`AboutView`). Footer: display name (`Sách`) & version/build | Hub, Navigating |
+| **AI Configuration (`Cấu hình AI`)** | Select active provider/model/effort & manage providers | Top `Đang sử dụng` section (cascading Provider → Model → Thinking/Effort; pickers hidden when no providers exist). `Nhà cung cấp AI` list (`NavigationLink` rows with status dot, custom name, `Đang dùng` badge, host/model count, swipe-to-delete) + direct `+ Thêm nhà cung cấp` button | Empty, Configured |
+| **Provider Detail (`AIProviderDetailView`)** | Configure one OpenAI-compatible provider | Native inset-grouped `Form`: `OpenAI \| Custom` segmented picker, editable Name, Base URL, Keychain API Key (with eye toggle), `Use exact request URL`, Final Request URL preview + Copy, Test Model + `Kiểm tra kết nối`, `Tải mô hình từ /models` + manual add + collapsible models list, dedicated red `Xóa nhà cung cấp` section | Editing, Fetching, Testing, Error |
 
 ## 4. Visual Tokens & Themes
 
