@@ -286,6 +286,54 @@ extension ReadAloudPlaybackTests {
         await fixture.speech.complete(3)
     }
 
+    @Test(arguments: [true, false])
+    func hardBufferCapRefillsAfterConsumption(limitByBytes: Bool) async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: (0 ..< 12).map(String.init), clipDuration: 1)
+        defer { player.stop() }
+        let cap = limitByBytes ? 4 : 8
+        let bytes = limitByBytes ? VieNeuClient.maxSpeechBytes : 1
+        player.play(using: fixture.synthesis)
+        for index in 0 ... cap {
+            try await fixture.speech.waitForCalls(index + 1)
+            await fixture.speech.complete(index, bytes: bytes)
+        }
+        try await wait { fixture.durationReads >= cap }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(await fixture.speech.calls.count == cap + 1)
+        fixture.clips[0].finish()
+        try await fixture.speech.waitForCalls(cap + 2)
+        #expect(await fixture.speech.calls.last == String(cap + 1))
+        await fixture.speech.complete(cap + 1, bytes: bytes)
+    }
+
+    @Test func selectsNextChapterBeforeItsFirstAudioArrives() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["Last sentence"]) { index in
+            index == 0 ? .init(index: 2, title: "Next chapter", rows: ["First sentence"]) : nil
+        }
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await fixture.speech.waitForCalls(2)
+        fixture.clips[0].finish()
+        #expect(player.chapter.index == 2)
+        #expect(player.index == 0)
+        #expect(player.phase == .loading)
+        #expect(player.playStartCount == 1 && player.systemPlaybackRate == 1)
+        player.resumeFromSystem()
+        player.pause()
+        #expect(player.systemPlaybackRate == 0)
+        player.stop()
+        await fixture.speech.complete(1)
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(3)
+        #expect(await fixture.speech.calls == ["Last sentence", "First sentence", "First sentence"])
+        await fixture.speech.complete(2)
+        try await wait { player.phase == .playing }
+    }
+
     @Test func invalidatedSourceClearsPendingBufferHandoff() async throws {
         let fixture = PlaybackFixture()
         let player = fixture.player(rows: ["First", "Second"])
@@ -369,12 +417,12 @@ private actor ControlledSpeech {
         return try await withCheckedThrowingContinuation { pending[index] = $0 }
     }
 
-    func complete(_ index: Int, failingWith error: VieNeuError? = nil) {
+    func complete(_ index: Int, failingWith error: VieNeuError? = nil, bytes: Int = 1) {
         let request = pending.removeValue(forKey: index)
         if let error {
             request?.resume(throwing: error)
         } else {
-            request?.resume(returning: Data([1]))
+            request?.resume(returning: Data(repeating: 1, count: bytes))
         }
     }
 

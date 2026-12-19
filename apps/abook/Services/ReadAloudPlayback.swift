@@ -62,6 +62,7 @@ final class ReadAloudPlayback {
     @ObservationIgnored private var lookahead: Task<Void, Never>?
     @ObservationIgnored private var buffered: [BufferedClip] = []
     @ObservationIgnored private var bufferEnd: BufferEnd?
+    @ObservationIgnored private var pendingPosition: BufferPosition?
     @ObservationIgnored private var waitingForBuffer = false
     private let durationOf: (Data) -> TimeInterval
     private var audio: (any ReadAloudAudio)?
@@ -273,6 +274,7 @@ private extension ReadAloudPlayback {
         lookahead = nil
         buffered.removeAll()
         bufferEnd = nil
+        pendingPosition = nil
         waitingForBuffer = false
     }
 
@@ -297,6 +299,8 @@ private extension ReadAloudPlayback {
                     guard self?.canContinuePrefetch(isCurrent) == true else { return }
                     guard let next, !next.rows.isEmpty else { self?.completePrefetch(end: .finished); return }
                     position = BufferPosition(chapter: next, index: 0)
+                    self?.pendingPosition = position
+                    self?.selectPendingChapter()
                 }
             } catch {
                 guard self?.canContinuePrefetch(isCurrent) == true else { return }
@@ -328,6 +332,7 @@ private extension ReadAloudPlayback {
 
     func completePrefetch(end: BufferEnd? = nil) {
         lookahead = nil
+        pendingPosition = nil
         bufferEnd = end
         if waitingForBuffer {
             continueBufferedPlayback()
@@ -362,10 +367,18 @@ private extension ReadAloudPlayback {
                 }
             case nil:
                 waitingForBuffer = true
+                selectPendingChapter()
                 phase = waitingForChapter ? .loadingChapter : .loading
                 beginBackgroundLoad()
         }
         // swiftlint:enable switch_case_alignment
+    }
+
+    func selectPendingChapter() {
+        guard waitingForBuffer, waitingForChapter, let pendingPosition else { return }
+        moveTo(pendingPosition)
+        waitingForBuffer = true
+        phase = .loading
     }
 
     func moveTo(_ position: BufferPosition) {
@@ -432,6 +445,10 @@ private extension ReadAloudPlayback {
 extension ReadAloudPlayback {
     var ownsSystemPlayback: Bool {
         Self.owner === self
+    }
+
+    var systemPlaybackRate: Float {
+        isActive ? rate : 0
     }
 
     func resumeFromSystem() {

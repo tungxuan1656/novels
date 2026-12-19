@@ -15,13 +15,16 @@ final class ReadAloudNowPlaying {
             guard playback.phase == .playing else { return }
             register(for: playback)
         }
-        // A chapter is synthesized incrementally; its duration isn't known.
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = playback.phase == .paused
+        center.pauseCommand.isEnabled = playback.isActive
+        // Keep Pause available during buffering; the user has not paused playback.
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: bookTitle,
             MPMediaItemPropertyArtist: playback.chapter.title,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
             // swiftlint:disable:next trailing_comma
-            MPNowPlayingInfoPropertyPlaybackRate: playback.phase == .playing ? playback.rate : 0,
+            MPNowPlayingInfoPropertyPlaybackRate: playback.systemPlaybackRate,
         ]
     }
 
@@ -38,6 +41,7 @@ final class ReadAloudNowPlaying {
         let center = MPRemoteCommandCenter.shared()
         bind(center.playCommand, to: playback) { $0.resumeFromSystem() }
         bind(center.pauseCommand, to: playback) { $0.pause() }
+        center.togglePlayPauseCommand.isEnabled = true
         bind(center.togglePlayPauseCommand, to: playback) {
             if $0.isActive {
                 $0.pause()
@@ -52,7 +56,6 @@ final class ReadAloudNowPlaying {
         to playback: ReadAloudPlayback,
         action: @escaping @MainActor @Sendable (ReadAloudPlayback) -> Void
     ) {
-        command.isEnabled = true
         let target = command.addTarget { [weak playback] _ in
             Task { @MainActor in
                 guard let playback, playback.ownsSystemPlayback else { return }
