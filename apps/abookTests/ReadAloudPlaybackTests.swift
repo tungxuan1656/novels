@@ -116,6 +116,39 @@ struct ReadAloudPlaybackTests {
         await fixture.speech.complete(2)
     }
 
+    @Test func staleFailureIsDiscarded() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["First"])
+        defer { player.stop() }
+        var sourceAvailable = true
+        player.play(whileValid: { sourceAvailable }, using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        sourceAvailable = false
+        await fixture.speech.complete(0, failingWith: .temporarilyUnavailable)
+        try await wait { player.phase == .ready }
+        #expect(fixture.clips.isEmpty)
+    }
+
+    @Test func failedLookaheadDoesNotInterruptAndRetriesSelectedRow() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["First", "Second"])
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await fixture.speech.waitForCalls(2)
+        await fixture.speech.complete(1, failingWith: .temporarilyUnavailable)
+        #expect(player.phase == .playing)
+        fixture.clips[0].finish()
+        try await wait { player.phase == .failed(.temporarilyUnavailable) }
+        #expect(player.index == 1)
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(3)
+        #expect(await fixture.speech.calls == ["First", "Second", "Second"])
+        await fixture.speech.complete(2)
+        try await wait { player.phase == .playing }
+    }
+
     private func wait(for condition: () -> Bool) async throws {
         for _ in 0 ..< 200 {
             if condition() {
@@ -131,16 +164,21 @@ private enum FixtureTimeout: Error { case notReached }
 
 private actor ControlledSpeech {
     private(set) var calls: [String] = []
-    private var pending: [Int: CheckedContinuation<Data, Never>] = [:]
+    private var pending: [Int: CheckedContinuation<Data, any Error>] = [:]
 
-    func synthesize(_ text: String) async -> Data {
+    func synthesize(_ text: String) async throws -> Data {
         let index = calls.count
         calls.append(text)
-        return await withCheckedContinuation { pending[index] = $0 }
+        return try await withCheckedThrowingContinuation { pending[index] = $0 }
     }
 
-    func complete(_ index: Int) {
-        pending.removeValue(forKey: index)?.resume(returning: Data([1]))
+    func complete(_ index: Int, failingWith error: VieNeuError? = nil) {
+        let request = pending.removeValue(forKey: index)
+        if let error {
+            request?.resume(throwing: error)
+        } else {
+            request?.resume(returning: Data([1]))
+        }
     }
 
     func waitForCalls(_ count: Int) async throws {
@@ -187,7 +225,7 @@ private final class PlaybackFixture {
 
     var synthesis: ReadAloudPlayback.Synthesis {
         let speech = speech
-        return { await speech.synthesize($0) }
+        return { try await speech.synthesize($0) }
     }
 
     private(set) var clips: [Clip] = []

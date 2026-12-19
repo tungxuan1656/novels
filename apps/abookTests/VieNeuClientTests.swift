@@ -65,6 +65,9 @@ struct VieNeuClientTests {
         await #expect(throws: VieNeuError.invalidResponse) {
             try await client.voices(at: VieNeuDestination("http://100.64.1.4:18190"), key: nil)
         }
+        await #expect(throws: VieNeuError.responseTooLarge) {
+            try await client.voices(at: VieNeuDestination("http://100.64.1.7:18190"), key: nil)
+        }
         await #expect(throws: VieNeuError.invalidResponse) {
             try await client.speech(
                 "Xin chao.",
@@ -91,6 +94,17 @@ private final nonisolated class VieNeuFixtureProtocol: URLProtocol, @unchecked S
         let fixture: (Int, Data)
         // swiftlint:disable switch_case_alignment
         switch (url.host(), url.path, request.httpMethod, key) {
+            case ("100.64.1.7", "/v1/voices", "GET", nil):
+                guard let response = HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil
+                ) else { return }
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                let chunk = Data(repeating: 32, count: 128 * 1024)
+                client?.urlProtocol(self, didLoad: chunk)
+                client?.urlProtocol(self, didLoad: chunk)
+                client?.urlProtocol(self, didLoad: Data([32]))
+                client?.urlProtocolDidFinishLoading(self)
+                return
             case ("100.64.1.3", "/v1/voices", "GET", nil):
                 fixture = (200, Data(repeating: 32, count: 256 * 1024 + 1))
             case ("100.64.1.4", "/v1/voices", "GET", nil):

@@ -213,6 +213,7 @@ final class ReadAloudPlayback {
                 self?.startAudio(data)
             } catch {
                 guard !Task.isCancelled else { return }
+                guard isCurrent(), !(error is CancellationError) else { self?.stop(); return }
                 self?.fail(error)
             }
         }

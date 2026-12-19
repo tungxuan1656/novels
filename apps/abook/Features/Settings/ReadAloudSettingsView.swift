@@ -96,6 +96,9 @@ struct ReadAloudSettingsView: View {
             }
         }
         .onChange(of: replaceKey) {
+            if !replaceKey {
+                key = ""
+            }
             if hasDraftEdits {
                 cancelProbe()
             }

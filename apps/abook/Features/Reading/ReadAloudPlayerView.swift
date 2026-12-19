@@ -147,6 +147,14 @@ struct ReadAloudPlayerView: View {
                     center(playback.index, using: proxy)
                 }
             }
+            .onChange(of: playback.phase) { previous, phase in
+                guard previous == .loading else { return }
+                if case .failed = phase {
+                    center(playback.index, using: proxy)
+                } else if phase == .paused {
+                    center(playback.index, using: proxy)
+                }
+            }
             .onChange(of: playback.playStartCount) {
                 center(playback.index, using: proxy)
             }
@@ -330,7 +338,10 @@ private extension ReadAloudPlayerView {
             startError = nil
             let revision = settings.configurationRevision
             let settings = settings
-            playback.play(whileValid: { settings.configurationRevision == revision }, using: { text in
+            let sourceIsCurrent = isSourceCurrent
+            playback.play(whileValid: {
+                settings.configurationRevision == revision && sourceIsCurrent()
+            }, using: { text in
                 try await VieNeuClient.shared.speech(text, at: destination, voice: voice, key: key)
             })
         } catch {

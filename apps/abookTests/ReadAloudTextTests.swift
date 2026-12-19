@@ -24,6 +24,21 @@ struct ReadAloudTextTests {
         #expect(try ReadAloudText.rows(from: "!\n\n...\n") == [])
     }
 
+    @Test func unbrokenTextSplitsWithoutLosingGraphemes() throws {
+        let text = String(repeating: "a\u{0323}\u{0301}", count: ReadAloudText.maxClipBytes)
+        let rows = try ReadAloudText.rows(from: text)
+        #expect(rows.count > 1)
+        #expect(rows.allSatisfy { $0.utf8.count <= ReadAloudText.maxClipBytes && $0.first == text.first })
+        #expect(rows.joined() == text)
+    }
+
+    @Test func imageOnlyChapterHasNoSpeechAndRepeatedRowsArePreserved() throws {
+        let raw = Data(#"<p><img src="cover.png" alt="Cover"></p>"#.utf8)
+        let blocks = EPUBTextProjection.projectPreparedHTML(raw, preserveBlocks: true)
+        #expect(try ReadAloudText.rows(from: blocks).isEmpty)
+        #expect(try ReadAloudText.rows(from: "Repeat.\nRepeat.") == ["Repeat.", "Repeat."])
+    }
+
     @Test func oversizedChapterIsRejected() {
         let text = String(repeating: "a", count: ReadAloudText.maxTextBytes + 1)
         #expect(throws: ReadAloudText.PreparationError.tooLarge) {
