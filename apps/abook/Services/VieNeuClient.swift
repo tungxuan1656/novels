@@ -61,6 +61,7 @@ nonisolated struct VieNeuClient: Sendable {
     private let session: URLSession
     private let allowsDirectConnection: @Sendable (URL) -> Bool
     static let shared = VieNeuClient()
+    static let maxSpeechBytes = 8 * 1024 * 1024
 
     init(
         configuration: URLSessionConfiguration = .ephemeral,
@@ -100,7 +101,7 @@ nonisolated struct VieNeuClient: Sendable {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         request.httpBody = try encoder.encode(SpeechBody(input: text, voice: voice))
-        let data = try await receive(request, maxBytes: 8 * 1024 * 1024)
+        let data = try await receive(request, maxBytes: Self.maxSpeechBytes)
         guard data.count >= 12, data.prefix(4).elementsEqual("RIFF".utf8),
               data.dropFirst(8).prefix(4).elementsEqual("WAVE".utf8) else { throw VieNeuError.invalidAudio }
         return data
