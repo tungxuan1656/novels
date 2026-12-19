@@ -177,7 +177,10 @@ extension EPUBReaderView {
                 importId: book.importId,
                 unitTitleProvider: { epubUnitTitle(for: $0) },
                 onOpenSourceUnit: { openEPUBStudySource(unitIndex: $0) },
-                onStartGuidedAI: { openEPUBGuidedAI() },
+                onStartGuidedAI: {
+                    startsGuidedLearnOnDismiss = true
+                    showStudyLoop = false
+                },
                 onClose: { showStudyLoop = false }
             )
         }
@@ -220,7 +223,6 @@ extension EPUBReaderView {
 
     func openEPUBGuidedAI(passage: PassageSelection? = nil) {
         guard let book = viewModel.book else { return }
-        showStudyLoop = false
         let unitIndex = passage?.unitIndex ?? viewModel.spineIndex
         let unit = unitIndex > viewModel.committedSpoilerUnit
             ? String(localized: "ai.sources.chapter", defaultValue: "Chương \(unitIndex + 1)")

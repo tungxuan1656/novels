@@ -6,11 +6,13 @@ struct ConversationDetailView: View {
     let pdfRepository: any PDFBookRepository
     let progressStore: EPUBProgressStore
     let settingsStore: SettingsStore
+    let showsCloseButton: Bool
     let onDeleted: () -> Void
     let readerGoal: LearnReaderGoal?
     let onDiscardReaderGoal: () -> Void
 
-    @Environment(\.openStudySource) private var openStudySource
+    @Environment(\.dismiss) private var dismiss
+    @State private var activeSource: StudySourcePeekRequest?
     @State private var studyViewModel: AIStudyViewModel
 
     init(
@@ -22,6 +24,7 @@ struct ConversationDetailView: View {
         pdfRepository: any PDFBookRepository,
         progressStore: EPUBProgressStore,
         settingsStore: SettingsStore,
+        showsCloseButton: Bool = false,
         onDeleted: @escaping () -> Void
     ) {
         self.sessionId = sessionId
@@ -31,6 +34,7 @@ struct ConversationDetailView: View {
         self.pdfRepository = pdfRepository
         self.progressStore = progressStore
         self.settingsStore = settingsStore
+        self.showsCloseButton = showsCloseButton
         self.onDeleted = onDeleted
         _studyViewModel = State(wrappedValue: AIStudyViewModel(
             pinnedSessionId: sessionId,
@@ -46,11 +50,11 @@ struct ConversationDetailView: View {
         AIStudyPanelView(
             viewModel: studyViewModel,
             settingsStore: settingsStore,
-            showsCloseButton: false,
+            showsCloseButton: showsCloseButton,
             readerGoal: readerGoal,
             onDiscardReaderGoal: onDiscardReaderGoal,
-            onOpenSource: openStudySource,
-            onClose: onDeleted
+            onOpenSource: { activeSource = $0 },
+            onClose: { dismiss() }
         )
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -59,6 +63,15 @@ struct ConversationDetailView: View {
             if deleted {
                 onDeleted()
             }
+        }
+        .sheet(item: $activeSource) { request in
+            StudySourcePreviewSheet(
+                request: request,
+                epubRepository: epubRepository,
+                pdfRepository: pdfRepository,
+                settingsStore: settingsStore,
+                onClose: { activeSource = nil }
+            )
         }
         .onAppear { studyViewModel.ensureBound() }
         .onDisappear {

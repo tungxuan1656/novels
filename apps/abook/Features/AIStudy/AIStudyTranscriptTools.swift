@@ -9,6 +9,7 @@ extension AIStudyTranscriptListView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(items) { toolTranscriptRow($0, showsSources: false) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } label: {
                 Label {
                     Text(String(localized: "ai.tool.activity", defaultValue: "Hoạt động công cụ (\(items.count))"))

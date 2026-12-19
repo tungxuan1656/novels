@@ -16,11 +16,17 @@ struct AIStudySourcesSheet: View {
                                 systemImage: "eye.slash"
                             )
                         }
+                        .padding(DesignTokens.spacing12)
+                        .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusLarge))
                         .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
                         .accessibilityIdentifier("aiSpoilerGuardToggle")
                     } else if viewModel.attachmentStatuses.isEmpty {
                         Text(String(localized: "ai.attachment.empty", defaultValue: "Chưa đính kèm sách."))
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(DesignTokens.spacing12)
+                            .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusLarge))
                     } else {
                         attachedBooksStrip
                     }
@@ -39,8 +45,16 @@ struct AIStudySourcesSheet: View {
                                 String(localized: "ai.attachment.addShort", defaultValue: "Thêm sách"),
                                 systemImage: "plus"
                             )
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(
+                                DesignTokens.accent.opacity(0.1),
+                                in: .rect(cornerRadius: DesignTokens.radiusLarge)
+                            )
+                            .contentShape(.rect)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(DesignTokens.accent)
                         .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
                         .accessibilityIdentifier("aiAddBookButton")
                     }
@@ -48,6 +62,7 @@ struct AIStudySourcesSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(DesignTokens.sidePadding)
             }
+            .background(DesignTokens.backgroundWhite)
             .navigationTitle(String(localized: "ai.attachment.sources", defaultValue: "Nguồn"))
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -144,7 +159,7 @@ struct AIStudySourcesSheet: View {
     }
 
     private var attachedBooksStrip: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: DesignTokens.spacing8) {
             ForEach(viewModel.attachmentStatuses, id: \.attachment?.alias) { status in
                 if let att = status.attachment {
                     attachedBookRow(status: status, attachment: att)
@@ -155,20 +170,30 @@ struct AIStudySourcesSheet: View {
 
     private func attachedBookRow(status: StudyAttachmentStatus, attachment: BookAttachment) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing4) {
-            Label(
-                status.displayTitle.isEmpty ? attachment.alias : status.displayTitle,
-                systemImage: attachment.format == .pdf ? "doc.richtext" : "book.closed"
-            )
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(status.isReadOnly ? .secondary : .primary)
-            HStack {
+            HStack(spacing: DesignTokens.spacing8) {
+                Image(systemName: attachment.format == .pdf ? "doc.richtext" : "book.closed")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(DesignTokens.accent)
+                    .frame(width: 32, height: 32)
+                    .background(DesignTokens.accent.opacity(0.1), in: .rect(cornerRadius: DesignTokens.radiusSmall))
+                    .accessibilityHidden(true)
+                Text(status.displayTitle.isEmpty ? attachment.alias : status.displayTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(status.isReadOnly ? .secondary : .primary)
+            }
+            HStack(spacing: DesignTokens.spacing8) {
                 attachmentRowTrailingControls(status: status, attachment: attachment)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, DesignTokens.spacing12)
         .padding(.vertical, DesignTokens.spacing8)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusLarge))
+        .overlay {
+            RoundedRectangle(cornerRadius: DesignTokens.radiusLarge)
+                .strokeBorder(.primary.opacity(0.08))
+                .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder
@@ -190,8 +215,8 @@ struct AIStudySourcesSheet: View {
                 )
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(attachment.spoilerGuardEnabled ? DesignTokens.accent : .secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
+                .padding(.horizontal, DesignTokens.spacing8)
+                .padding(.vertical, DesignTokens.spacing4)
                 .background(
                     (attachment.spoilerGuardEnabled ? DesignTokens.accent : Color.secondary).opacity(0.12),
                     in: Capsule()
@@ -232,9 +257,11 @@ struct AIStudySourcesSheet: View {
         Button {
             viewModel.requestDetachBook(attachment)
         } label: {
-            Image(systemName: "xmark.circle.fill")
-                .font(.body)
+            Image(systemName: "xmark")
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .background(.primary.opacity(0.06), in: .circle)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }

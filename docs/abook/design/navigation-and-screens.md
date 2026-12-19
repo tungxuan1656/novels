@@ -27,9 +27,9 @@ Teaching Timeline ──► Plan sheet / Question dock / Contextual follow-up
 Library --import--> System File Picker (.epub / .pdf)
 Reader --search / ⌘F--> Book Search (sheet)
 Reader --notes--> Annotations Sheet (highlights & notes list, edit/delete, peek jump, Markdown export, Ask AI)
-Reader --study--> Resume exact-book Learn session, or create an attached session
+Reader --study--> Resume exact-book Learn session in a sheet, or create an attached session
 Reader --long-press / secondary click on Learn (saved practice only)--> Saved Offline Lessons (`Lộ trình` | `Ôn luyện`)
-Reader --study current unit / selection--> Learn Detail with editable goal
+Reader --study current unit / selection--> Learn sheet with editable goal
 Study Loop Sheet --write answer--> Answer Composer (pushed route)
 Reader --AI / ⌘\--> AI Study Panel (conversations attached to open book; split inspector on regular iPad/Mac; sheet on compact)
 AI Study Panel --source chip--> Transient Source Preview Sheet (`StudySourcePreviewSheet`, exact revision/unit; never writes progress or activeSession)
@@ -42,7 +42,7 @@ Settings (General Hub) ──► AI Configuration ──► Provider Detail
 Settings (General Hub) ──► About ("Sách" overview & version footer)
 ```
 
-On iOS and iPadOS the tab bar is for root screens only. Reader, Chat Detail, and Learn Detail hide it, including lessons opened from the Reader.
+On iOS and iPadOS tab bar visibility follows the active tab's navigation path: visible at its root and hidden on pushed screens. Reader lessons open in a sheet without switching tabs or changing the Reader's navigation stack; closing the sheet returns to the same Reader.
 
 ## 3. Screen Inventory
 
@@ -61,7 +61,7 @@ On iOS and iPadOS the tab bar is for root screens only. Reader, Chat Detail, and
 | **AI Configuration (`Cấu hình AI`)** | Select active provider/model/effort & manage providers | Top `Đang sử dụng` section (cascading Provider → Model → Thinking/Effort; pickers hidden when no providers exist). `Nhà cung cấp AI` list (`NavigationLink` rows with status dot, custom name, `Đang dùng` badge, host/model count, swipe-to-delete) + direct `+ Thêm nhà cung cấp` button | Empty, Configured |
 | **Provider Detail (`AIProviderDetailView`)** | Configure one OpenAI-compatible provider | Native inset-grouped `Form`: `OpenAI \| Custom` segmented picker, editable Name, Base URL, Keychain API Key (with eye toggle), `Use exact request URL`, Final Request URL preview + Copy, `Tải mô hình từ /models` + manual add + collapsible models list, then Test Model + `Kiểm tra kết nối` (requires a saved model; Auto tests the first saved model), dedicated red `Xóa nhà cung cấp` section | Editing, Fetching, Testing, Error |
 
-Chat scrolls to the latest message when the composer takes focus; tapping the transcript dismisses the keyboard. Chat shows the sent message while the reply streams and replaces it with the saved message when the transcript reloads. Consecutive tool actions (including `codemode`) are collapsed by default; verified sources and legacy study cards stay visible. The expanded Learn question separates the prompt from lettered answer rows. Confidence and optional reasoning are collapsed by default in a rounded inset. Submit stays outside the scrolling choices. The dock gives way to a compact progress state once the answer is sent. Thinking level is in AI Configuration only.
+Chat scrolls to the latest message when the composer takes focus; tapping the transcript dismisses the keyboard. Chat shows the sent message while the reply streams and replaces it with the saved message when the transcript reloads. Consecutive tool actions (including `codemode`) are collapsed by default, with left-aligned activity when expanded; verified sources and legacy study cards stay visible. The expanded Learn question bounds the scrolling prompt, choices and optional details to part of the available height. Confidence and optional reasoning are collapsed by default in a rounded inset. Submit stays outside the scrolling content. The dock gives way to a compact progress state once the answer is sent. Thinking level is in AI Configuration only.
 
 The EPUB header speaker opens a dedicated [Read Aloud player](../product/epub-read-aloud.md). It contains the chapter transcript, sentence count, and previous/play-pause/next actions. At limited widths, annotations and font settings share an overflow menu; the speaker and chapter navigation stay visible. The PDF reader and standalone study-source previews have no read-aloud controls. Settings has a separate Read Aloud form for the private VieNeu URL, optional API key, connection check, and voice selection.
 

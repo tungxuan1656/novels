@@ -12,12 +12,17 @@ struct AppRoot: View {
     @State private var conversationsPath: [Int] = []
     @State private var learnPath: [Int] = []
     @State private var learnReaderGoals: [Int: LearnReaderGoal] = [:]
+    @State private var readerLesson: ReaderLesson?
     @State private var isStartingReaderLesson = false
     @State private var showsLearnSettings = false
     @State private var router: Router
     @State private var libraryViewModel: LibraryViewModel
     @State private var settingsStore: SettingsStore
     @State private var activeSourcePeek: StudySourcePeekRequest?
+
+    private struct ReaderLesson: Identifiable {
+        let id: Int
+    }
 
     init() {
         let router = Router()
@@ -68,6 +73,14 @@ struct AppRoot: View {
             activeSourcePeek = request
         }
         .toast(center: router.toast)
+        .sheet(item: $readerLesson) { lesson in
+            conversationDetail(sessionId: lesson.id, kind: .learn, showsCloseButton: true) {
+                readerLesson = nil
+            }
+            #if os(macOS)
+            .frame(minWidth: 520, minHeight: 560)
+            #endif
+        }
         .sheet(isPresented: $showsLearnSettings) { SettingsView(settingsStore: settingsStore) }
         .sheet(item: $activeSourcePeek) { request in
             StudySourcePreviewSheet(
@@ -116,10 +129,12 @@ struct AppRoot: View {
                     }
                     #else
                     destination(for: route)
-                        .toolbarVisibility(.hidden, for: .tabBar)
                     #endif
                 }
         }
+        #if os(iOS)
+        .toolbarVisibility(router.path.isEmpty ? .visible : .hidden, for: .tabBar)
+        #endif
     }
 
     private func conversationsTabContent(path: Binding<[Int]>, kind: StudySessionKind) -> some View {
@@ -133,38 +148,22 @@ struct AppRoot: View {
                 settingsStore: settingsStore
             )
             .navigationDestination(for: Int.self) { sessionId in
-                ConversationDetailView(
-                    sessionId: sessionId,
-                    kind: kind,
-                    readerGoal: learnReaderGoals[sessionId],
-                    onDiscardReaderGoal: { learnReaderGoals.removeValue(forKey: sessionId) },
-                    epubRepository: router.epubRepository,
-                    pdfRepository: router.pdfRepository,
-                    progressStore: router.epubProgressStore,
-                    settingsStore: settingsStore,
-                    onDeleted: {
-                        learnReaderGoals.removeValue(forKey: sessionId)
-                        path.wrappedValue.removeAll { $0 == sessionId }
-                    }
-                )
+                conversationDetail(sessionId: sessionId, kind: kind) {
+                    path.wrappedValue.removeAll { $0 == sessionId }
+                }
                 .id(sessionId)
-                #if os(iOS)
-                    .toolbarVisibility(.hidden, for: .tabBar)
-                #endif
             }
         }
+        #if os(iOS)
+        .toolbarVisibility(path.wrappedValue.isEmpty ? .visible : .hidden, for: .tabBar)
+        #endif
     }
 
     private func startLearningFromReader(_ item: LibraryItem, goal: LearnReaderGoal?) async -> Bool {
-        if goal != nil {
-            guard !isStartingReaderLesson else { return false }
-            isStartingReaderLesson = true
-        }
-        defer {
-            if goal != nil {
-                isStartingReaderLesson = false
-            }
-        }
+        guard !isStartingReaderLesson, readerLesson == nil else { return false }
+        let readerPath = router.path
+        isStartingReaderLesson = true
+        defer { isStartingReaderLesson = false }
         let model = ConversationsListViewModel(
             sessionKind: .learn,
             settingsStore: settingsStore,
@@ -177,14 +176,14 @@ struct AppRoot: View {
         } else {
             await model.openReaderLearn(attachedTo: item).value
         }
+        if case let .opened(sessionId) = result, let goal {
+            learnReaderGoals[sessionId] = goal
+        }
+        guard selectedTab == .library, router.path == readerPath else { return false }
         // swiftlint:disable switch_case_alignment
         switch result {
             case let .opened(sessionId):
-                if let goal {
-                    learnReaderGoals[sessionId] = goal
-                }
-                learnPath = [sessionId]
-                selectedTab = .learn
+                readerLesson = ReaderLesson(id: sessionId)
                 return true
             case .needsSettings:
                 showsLearnSettings = true
@@ -314,5 +313,30 @@ struct AppRoot: View {
         Task {
             await libraryViewModel.importBook(from: url)
         }
+    }
+}
+
+private extension AppRoot {
+    func conversationDetail(
+        sessionId: Int,
+        kind: StudySessionKind,
+        showsCloseButton: Bool = false,
+        onDeleted: @escaping () -> Void
+    ) -> some View {
+        ConversationDetailView(
+            sessionId: sessionId,
+            kind: kind,
+            readerGoal: learnReaderGoals[sessionId],
+            onDiscardReaderGoal: { learnReaderGoals.removeValue(forKey: sessionId) },
+            epubRepository: router.epubRepository,
+            pdfRepository: router.pdfRepository,
+            progressStore: router.epubProgressStore,
+            settingsStore: settingsStore,
+            showsCloseButton: showsCloseButton,
+            onDeleted: {
+                learnReaderGoals.removeValue(forKey: sessionId)
+                onDeleted()
+            }
+        )
     }
 }

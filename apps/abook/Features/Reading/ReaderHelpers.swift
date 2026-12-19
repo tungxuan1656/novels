@@ -104,13 +104,16 @@ struct ReaderPillButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: isNavigation ? 10 : 12, weight: isNavigation ? .bold : .semibold))
+                .font(.system(
+                    size: axis == .vertical ? 14 : isNavigation ? 10 : 12,
+                    weight: isNavigation ? .bold : .semibold
+                ))
                 .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
             #if os(iOS)
                 .offset(x: axis == .horizontal ? glyphShift : 0, y: axis == .vertical ? glyphShift : 0)
                 .a11yHitTarget()
             #else
-                .frame(width: axis == .vertical ? 34 : 22, height: axis == .vertical ? 22 : 28)
+                .frame(width: axis == .vertical ? 36 : 20, height: axis == .vertical ? 24 : 28)
                 .contentShape(Rectangle())
             #endif
         }
@@ -122,12 +125,12 @@ enum ReaderHeaderLayout {
     #if os(iOS)
     // Seven 44-point targets plus gaps must fit the 320-point zoomed width.
     static let spacing: CGFloat = 0
-    static let actionSpacing: CGFloat = 2
+    static let actionSpacing: CGFloat = 0
     static let pairSpacing: CGFloat = 0
     static let sidePadding: CGFloat = 3
     #else
     static let spacing: CGFloat? = nil
-    static let actionSpacing: CGFloat = 4
+    static let actionSpacing: CGFloat = 2
     static let pairSpacing: CGFloat = 0
     static let sidePadding: CGFloat = 8
     #endif
@@ -140,7 +143,7 @@ extension View {
             Capsule()
                 .fill(theme.chipBackground)
                 .frame(height: 28)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 7)
         }
         #else
         padding(.horizontal, 2)
@@ -187,14 +190,14 @@ struct ReaderBottomFloatingBar: View {
                     .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
             }
             #if os(macOS)
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
             #endif
             .background {
                 Capsule()
                     .fill(theme.chipBackground)
-                    .frame(width: 34)
+                    .frame(width: 36)
                 #if os(iOS)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 5)
                 #endif
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

@@ -17,6 +17,7 @@ struct EPUBReaderView: View {
     @State var viewModel: EPUBReaderViewModel
     @State var showAnnotations = false
     @State var showStudyLoop = false
+    @State var startsGuidedLearnOnDismiss = false
     @State var showAIPanel = false
     @State var studyViewModel: AIStudyViewModel?
     @State var settingsStore: SettingsStore
@@ -167,9 +168,15 @@ struct EPUBReaderView: View {
             .sheet(isPresented: $showAnnotations) {
                 epubAnnotationsSheet
             }
-            .sheet(isPresented: $showStudyLoop) {
-                epubStudyLoopSheet
-            }
+            .sheet(
+                isPresented: $showStudyLoop,
+                onDismiss: {
+                    guard startsGuidedLearnOnDismiss else { return }
+                    startsGuidedLearnOnDismiss = false
+                    openEPUBGuidedAI()
+                },
+                content: { epubStudyLoopSheet }
+            )
             .sheet(
                 isPresented: Binding(
                     get: { !showAnnotations && annotationsModel.isNoteEditorPresented },

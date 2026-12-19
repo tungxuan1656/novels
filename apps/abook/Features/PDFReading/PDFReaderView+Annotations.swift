@@ -200,7 +200,10 @@ extension PDFReaderView {
                 importId: book.importId,
                 unitTitleProvider: { pdfUnitTitle(for: $0) },
                 onOpenSourceUnit: { openPDFStudySource(unitIndex: $0) },
-                onStartGuidedAI: { openPDFGuidedAI() },
+                onStartGuidedAI: {
+                    startsGuidedLearnOnDismiss = true
+                    showStudyLoop = false
+                },
                 onClose: { showStudyLoop = false }
             )
         }
@@ -243,7 +246,6 @@ extension PDFReaderView {
 
     func openPDFGuidedAI(passage: PassageSelection? = nil) {
         guard let book = viewModel.book else { return }
-        showStudyLoop = false
         let unitIndex = passage?.unitIndex ?? viewModel.currentPageIndex
         let unit = pdfUnitTitle(for: unitIndex)
         let goal = passage == nil

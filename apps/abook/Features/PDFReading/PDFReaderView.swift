@@ -21,6 +21,7 @@ struct PDFReaderView: View {
     @State private var showSearch = false
     @State var showAnnotations = false
     @State var showStudyLoop = false
+    @State var startsGuidedLearnOnDismiss = false
     @State var showAIPanel = false
     @State var studyViewModel: AIStudyViewModel?
     @State var annotationsModel = BookAnnotationsModel()
@@ -135,9 +136,15 @@ struct PDFReaderView: View {
             .sheet(isPresented: $showAnnotations) {
                 pdfAnnotationsSheet
             }
-            .sheet(isPresented: $showStudyLoop) {
-                pdfStudyLoopSheet
-            }
+            .sheet(
+                isPresented: $showStudyLoop,
+                onDismiss: {
+                    guard startsGuidedLearnOnDismiss else { return }
+                    startsGuidedLearnOnDismiss = false
+                    openPDFGuidedAI()
+                },
+                content: { pdfStudyLoopSheet }
+            )
             .sheet(
                 isPresented: Binding(
                     get: { !showAnnotations && annotationsModel.isNoteEditorPresented },
@@ -282,7 +289,7 @@ private extension PDFReaderView {
 
                 HStack(spacing: ReaderHeaderLayout.actionSpacing) {
                     HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "note.text", theme: theme, glyphShift: 4) {
+                        ReaderPillButton(symbol: "note.text", theme: theme, glyphShift: 6) {
                             loadAnnotationsIfReady()
                             showAnnotations = true
                         }
@@ -290,7 +297,7 @@ private extension PDFReaderView {
                         .accessibilityIdentifier("pdfAnnotationsButton")
                         .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
 
-                        ReaderPillButton(symbol: "magnifyingglass", theme: theme, glyphShift: -4) {
+                        ReaderPillButton(symbol: "magnifyingglass", theme: theme, glyphShift: -6) {
                             showSearch = true
                         }
                         .disabled(viewModel.book == nil)
@@ -308,14 +315,14 @@ private extension PDFReaderView {
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
                     HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true, glyphShift: 4) {
+                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true, glyphShift: 6) {
                             viewModel.goPrevPage()
                         }
                         .disabled(!viewModel.canGoPrev)
                         .accessibilityIdentifier("pdfPrevPageButton")
                         .accessibilityLabel(String(localized: "pdf.previousPage", defaultValue: "Trang trước"))
 
-                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true, glyphShift: -4) {
+                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true, glyphShift: -6) {
                             viewModel.goNextPage()
                         }
                         .disabled(!viewModel.canGoNext)

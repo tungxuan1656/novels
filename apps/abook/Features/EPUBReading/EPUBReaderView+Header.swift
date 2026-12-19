@@ -42,7 +42,7 @@ extension EPUBReaderView {
                 if !usesOverflow {
                     annotationsHeaderButton
                 }
-                ReaderPillButton(symbol: "magnifyingglass", theme: theme, glyphShift: usesOverflow ? 4 : -4) {
+                ReaderPillButton(symbol: "magnifyingglass", theme: theme, glyphShift: usesOverflow ? 6 : -6) {
                     showSearch = true
                 }
                 .disabled(viewModel.book == nil)
@@ -59,7 +59,7 @@ extension EPUBReaderView {
                 headerOverflowMenu
             } else {
                 HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                    ReaderPillButton(symbol: "textformat.size", theme: theme, glyphShift: 4) { showSheet = true }
+                    ReaderPillButton(symbol: "textformat.size", theme: theme, glyphShift: 6) { showSheet = true }
                         .disabled(viewModel.book == nil)
                         .accessibilityIdentifier("epubTypographyButton")
                         .accessibilityLabel(String(
@@ -72,14 +72,14 @@ extension EPUBReaderView {
             }
 
             HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true, glyphShift: 4) {
+                ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true, glyphShift: 6) {
                     viewModel.goPrev()
                 }
                 .disabled(!viewModel.canGoPrev)
                 .accessibilityIdentifier("epubPrevButton")
                 .accessibilityLabel(String(localized: "reader.previousChapter", defaultValue: "Chương trước"))
 
-                ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true, glyphShift: -4) {
+                ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true, glyphShift: -6) {
                     viewModel.goNext()
                 }
                 .disabled(!viewModel.canGoNext)
@@ -98,14 +98,14 @@ extension EPUBReaderView {
     }
 
     private var annotationsHeaderButton: some View {
-        ReaderPillButton(symbol: "note.text", theme: theme, glyphShift: 4, action: openAnnotationsFromHeader)
+        ReaderPillButton(symbol: "note.text", theme: theme, glyphShift: 6, action: openAnnotationsFromHeader)
             .disabled(viewModel.book == nil)
             .accessibilityIdentifier("epubAnnotationsButton")
             .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
     }
 
     private var readAloudHeaderButton: some View {
-        ReaderPillButton(symbol: "speaker.wave.2", theme: theme, glyphShift: -4) {
+        ReaderPillButton(symbol: "speaker.wave.2", theme: theme, glyphShift: -6) {
             readAloudSource = viewModel.readAloudSource()
         }
         .disabled(!viewModel.canReadAloud)

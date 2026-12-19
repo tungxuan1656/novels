@@ -9,6 +9,7 @@ struct LearningAnswerDraft {
 struct LearningQuestionDock: View {
     let question: LearningState.Question
     let canSubmit: Bool
+    let maxOptionsHeight: CGFloat
     let submit: (LearnAnswer) -> Void
 
     @Binding var draft: LearningAnswerDraft
@@ -18,11 +19,13 @@ struct LearningQuestionDock: View {
         question: LearningState.Question,
         draft: Binding<LearningAnswerDraft>,
         canSubmit: Bool,
+        maxOptionsHeight: CGFloat,
         submit: @escaping (LearnAnswer) -> Void
     ) {
         self.question = question
         _draft = draft
         self.canSubmit = canSubmit
+        self.maxOptionsHeight = maxOptionsHeight
         self.submit = submit
         _isExpanded = State(initialValue: question.stage == .probe || question.stage == .prediction)
     }
@@ -35,12 +38,13 @@ struct LearningQuestionDock: View {
                     ScrollView { answerOptions }
                         .scrollDismissesKeyboard(.interactively)
                 }
+                .frame(maxHeight: maxOptionsHeight)
                 submitButton
             }
             .padding(.top, DesignTokens.spacing8)
         } label: {
             Label(title, systemImage: "questionmark.circle")
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
         }
         .padding(DesignTokens.spacing12)
         .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusSheet))
@@ -57,7 +61,9 @@ struct LearningQuestionDock: View {
     private var answerOptions: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing4) {
             Text(question.prompt)
-                .font(.system(.headline, design: .serif))
+                .font(.system(.subheadline, design: .serif).weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, DesignTokens.spacing8)
             ForEach(question.options.indices, id: \.self) { index in
@@ -72,7 +78,7 @@ struct LearningQuestionDock: View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
                 Text(String(localized: "learn.confidence", defaultValue: "Độ tự tin: \(Int(draft.confidence))%"))
-                    .font(.subheadline)
+                    .font(.footnote)
                 Slider(value: $draft.confidence, in: 0 ... 100, step: 5) {
                     Text(String(localized: "learn.confidence.label", defaultValue: "Độ tự tin"))
                 }
@@ -82,6 +88,7 @@ struct LearningQuestionDock: View {
                     axis: .vertical
                 )
                 .textFieldStyle(.plain)
+                .font(.footnote)
                 .lineLimit(2 ... 4)
                 .padding(DesignTokens.spacing8)
                 .background(DesignTokens.backgroundWhite, in: .rect(cornerRadius: DesignTokens.radiusSmall))
@@ -89,7 +96,7 @@ struct LearningQuestionDock: View {
             .padding(.bottom, DesignTokens.spacing8)
         } label: {
             Text(String(localized: "learn.answerDetails", defaultValue: "Độ tự tin và giải thích"))
-                .font(.subheadline.weight(.medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(.primary)
                 .frame(minHeight: 44)
         }
@@ -108,6 +115,7 @@ struct LearningQuestionDock: View {
             ))
         } label: {
             Text(String(localized: "learn.submit", defaultValue: "Nộp câu trả lời"))
+                .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 32)
         }
         .buttonStyle(.borderedProminent)
@@ -132,14 +140,14 @@ struct LearningQuestionDock: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spacing8) {
                 Text(verbatim: badge)
-                    .font(.subheadline.monospaced().weight(.semibold))
+                    .font(.footnote.monospaced().weight(.semibold))
                     .foregroundStyle(selected ? Color.white : Color.secondary)
                     .padding(.horizontal, DesignTokens.spacing8)
                     .padding(.vertical, DesignTokens.spacing4)
                     .background(selected ? DesignTokens.accent : .primary.opacity(0.07), in: .capsule)
                     .accessibilityHidden(true)
                 Text(label)
-                    .font(.subheadline)
+                    .font(.footnote)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -25,7 +25,7 @@ struct AIStudyPanelView: View {
     var body: some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
-                mainPanel
+                mainPanel(height: geometry.size.height)
                 if showsCompanion, let followUp {
                     Divider()
                     followUpPanel(followUp)
@@ -48,7 +48,8 @@ struct AIStudyPanelView: View {
         }
         .onDisappear { closeFollowUp() }
         .background(DesignTokens.backgroundWhite)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(viewModel.sessionKind == .learn || dynamicTypeSize.isAccessibilitySize
+            ? [.large] : [.medium, .large])
         .task {
             viewModel.ensureBound()
             await viewModel.onPanelOpened()
@@ -155,7 +156,7 @@ struct AIStudyPanelView: View {
 }
 
 private extension AIStudyPanelView {
-    var mainPanel: some View {
+    func mainPanel(height: CGFloat) -> some View {
         let pendingQuestion = viewModel.selectedSession?.learning?.pendingQuestion
         return VStack(spacing: 0) {
             ViewThatFits(in: .vertical) {
@@ -182,7 +183,8 @@ private extension AIStudyPanelView {
                 LearningQuestionDock(
                     question: question,
                     draft: $answerDraft,
-                    canSubmit: !viewModel.isBusyForTurn && !viewModel.isSelectedSessionReadOnly
+                    canSubmit: !viewModel.isBusyForTurn && !viewModel.isSelectedSessionReadOnly,
+                    maxOptionsHeight: height * 0.5
                 ) { answer in
                     Task { await viewModel.submitLearnAnswer(answer) }
                 }
