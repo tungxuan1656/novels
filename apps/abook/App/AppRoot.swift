@@ -3,12 +3,17 @@ import SwiftUI
 enum AppTab: Hashable {
     case library
     case conversations
+    case learn
 }
 
 struct AppRoot: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .library
     @State private var conversationsPath: [Int] = []
+    @State private var learnPath: [Int] = []
+    @State private var learnReaderGoals: [Int: LearnReaderGoal] = [:]
+    @State private var isStartingReaderLesson = false
+    @State private var showsLearnSettings = false
     @State private var router: Router
     @State private var libraryViewModel: LibraryViewModel
     @State private var settingsStore: SettingsStore
@@ -41,17 +46,29 @@ struct AppRoot: View {
                 systemImage: "bubble.left.and.bubble.right",
                 value: AppTab.conversations
             ) {
-                conversationsTabContent
+                conversationsTabContent(path: $conversationsPath, kind: .chat)
+            }
+
+            Tab(
+                String(localized: "learn.title", defaultValue: "Học cùng sách"),
+                systemImage: "graduationcap",
+                value: AppTab.learn
+            ) {
+                conversationsTabContent(path: $learnPath, kind: .learn)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .environment(router)
         .environment(router.toast)
         .environment(settingsStore)
+        .environment(\.startLearningFromReader) { item, goal in
+            await startLearningFromReader(item, goal: goal)
+        }
         .environment(\.openStudySource) { request in
             activeSourcePeek = request
         }
         .toast(center: router.toast)
+        .sheet(isPresented: $showsLearnSettings) { SettingsView(settingsStore: settingsStore) }
         .sheet(item: $activeSourcePeek) { request in
             StudySourcePreviewSheet(
                 request: request,
@@ -105,10 +122,11 @@ struct AppRoot: View {
         }
     }
 
-    private var conversationsTabContent: some View {
-        NavigationStack(path: $conversationsPath) {
+    private func conversationsTabContent(path: Binding<[Int]>, kind: StudySessionKind) -> some View {
+        NavigationStack(path: path) {
             ConversationsListView(
-                navigationPath: $conversationsPath,
+                navigationPath: path,
+                kind: kind,
                 epubRepository: router.epubRepository,
                 pdfRepository: router.pdfRepository,
                 progressStore: router.epubProgressStore,
@@ -117,16 +135,52 @@ struct AppRoot: View {
             .navigationDestination(for: Int.self) { sessionId in
                 ConversationDetailView(
                     sessionId: sessionId,
+                    kind: kind,
+                    readerGoal: learnReaderGoals[sessionId],
+                    onDiscardReaderGoal: { learnReaderGoals.removeValue(forKey: sessionId) },
                     epubRepository: router.epubRepository,
                     pdfRepository: router.pdfRepository,
                     progressStore: router.epubProgressStore,
                     settingsStore: settingsStore,
                     onDeleted: {
-                        conversationsPath.removeAll { $0 == sessionId }
+                        learnReaderGoals.removeValue(forKey: sessionId)
+                        path.wrappedValue.removeAll { $0 == sessionId }
                     }
                 )
+                .id(sessionId)
             }
         }
+    }
+
+    private func startLearningFromReader(_ item: LibraryItem, goal: LearnReaderGoal) async -> Bool {
+        guard !isStartingReaderLesson else { return false }
+        isStartingReaderLesson = true
+        defer { isStartingReaderLesson = false }
+        let model = ConversationsListViewModel(
+            sessionKind: .learn,
+            settingsStore: settingsStore,
+            epubRepository: router.epubRepository,
+            pdfRepository: router.pdfRepository,
+            progressStore: router.epubProgressStore
+        )
+        guard let session = await model.createConversation(attachedTo: item) else {
+            if model.showSettingsSheet {
+                showsLearnSettings = true
+                return false
+            }
+            router.toast.show(
+                model.errorMessage ?? String(
+                    localized: "learn.startError",
+                    defaultValue: "Không thể tạo bài học. Kiểm tra cấu hình AI."
+                ),
+                type: .error
+            )
+            return false
+        }
+        learnReaderGoals[session.id] = goal
+        learnPath = [session.id]
+        selectedTab = .learn
+        return true
     }
 
     @ViewBuilder

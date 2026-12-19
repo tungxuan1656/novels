@@ -63,8 +63,18 @@ extension PiEngine {
             presetId: dict["presetId"] as? String ?? StudyPromptPresetID.qaTutor.rawValue,
             modelProvider: provider,
             modelId: modelId,
-            interruptedTurn: interrupted
+            interruptedTurn: interrupted,
+            kind: StudySessionKind(rawValue: dict["kind"] as? String ?? "") ?? .chat,
+            learning: decodeMetadata(dict["learning"], as: LearningState.self),
+            followUp: decodeMetadata(dict["followUp"], as: LearnFollowUpReference.self)
         )
+    }
+
+    private static func decodeMetadata<T: Decodable>(_ raw: Any?, as type: T.Type) -> T? {
+        guard let payload = raw as? [String: Any],
+              let encoded = try? JSONSerialization.data(withJSONObject: payload)
+        else { return nil }
+        return try? JSONDecoder().decode(type, from: encoded)
     }
 
     static func parseTranscriptItems(_ raw: Any?) -> [StudyTranscriptItem] {
@@ -93,6 +103,7 @@ extension PiEngine {
                 lessonProposalId: dict["lessonProposalId"] as? String,
                 lessonPresented: dict["lessonPresented"] as? Bool ?? false,
                 lessonDuplicate: dict["lessonDuplicate"] as? Bool ?? false,
+                learnAnswerId: dict["toolName"] as? String == "learn_answer" ? dict["toolCallId"] as? String : nil,
                 sources: parseSources(dict["sources"])
             )
         }

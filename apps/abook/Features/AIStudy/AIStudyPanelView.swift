@@ -4,32 +4,69 @@ struct AIStudyPanelView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var isComposerFocused: Bool
+    @State private var showsLearningPlan = false
+    @State private var followUp: AIStudyViewModel?
+    @State private var showsCompanion = false
+    @State private var showsReaderUnitUnlock = false
     @Bindable var viewModel: AIStudyViewModel
     let settingsStore: SettingsStore
     var showsCloseButton = true
+    var readerGoal: LearnReaderGoal?
+    var onDiscardReaderGoal: (() -> Void)?
     var onOpenSource: ((StudySourcePeekRequest) -> Void)?
     let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ViewThatFits(in: .vertical) {
-                panelChrome.fixedSize(horizontal: false, vertical: true)
-                ScrollView { panelChrome }
-                    .scrollDismissesKeyboard(.never)
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                mainPanel
+                if showsCompanion, let followUp {
+                    Divider()
+                    followUpPanel(followUp)
+                        .frame(width: min(420, geometry.size.width * 0.43))
+                }
             }
-            AIStudyTranscriptListView(viewModel: viewModel, onOpenSource: onOpenSource)
-                .frame(minHeight: 72)
-            composerArea
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 850 } action: { showsCompanion = $0 }
+        .sheet(isPresented: Binding(
+            get: { !showsCompanion && followUp != nil },
+            set: {
+                if !$0, !showsCompanion {
+                    closeFollowUp()
+                }
+            }
+        )) {
+            if let followUp {
+                followUpPanel(followUp).modifier(LearnFollowUpSheetSize())
+            }
+        }
+        .onDisappear { closeFollowUp() }
         .background(DesignTokens.backgroundWhite)
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .task {
+            viewModel.ensureBound()
             await viewModel.onPanelOpened()
+        }
+        .modifier(LearnReaderUnitUnlock(
+            isPresented: $showsReaderUnitUnlock, goal: readerGoal, viewModel: viewModel, discard: onDiscardReaderGoal
+        ))
+        .onChange(of: viewModel.isSelectedSessionTranscriptReady, initial: true) { _, ready in
+            guard ready else { return }
+            if viewModel.selectedSession?.learning?.started == true {
+                onDiscardReaderGoal?()
+            } else if let readerGoal {
+                showsReaderUnitUnlock = viewModel.applyReaderGoal(readerGoal)
+            }
         }
         .sheet(isPresented: $viewModel.showSettingsSheet) {
             viewModel.refreshConfigurationState()
         } content: {
             AIConfigurationSheetView(settingsStore: settingsStore)
+        }
+        .sheet(isPresented: $showsLearningPlan) {
+            if let plan = viewModel.selectedSession?.learning?.plan {
+                LearningPlanView(plan: plan)
+            }
         }
         .sheet(isPresented: $viewModel.showAttachBookSheet) {
             BookAttachmentPickerSheet(
@@ -100,15 +137,23 @@ struct AIStudyPanelView: View {
                         viewModel.cancelUnlockSpoilerForPassage()
                     }
                 }
-            )
-        ) {
+            ),
+            presenting: viewModel.pendingSpoilerPassage
+        ) { passage in
             Button(String(localized: "ai.spoiler.unlockConfirm", defaultValue: "Bật chế độ Cả quyển sách")) {
-                Task { await viewModel.confirmUnlockSpoilerForPassage() }
+                let sessionId = viewModel.selectedSessionId
+                Task {
+                    guard sessionId == viewModel.selectedSessionId else { return }
+                    await viewModel.confirmUnlockSpoilerForPassage(passage)
+                }
             }
             Button(String(localized: "common.cancel", defaultValue: "Hủy"), role: .cancel) {
                 viewModel.cancelUnlockSpoilerForPassage()
+                if readerGoal?.passage != nil {
+                    onDiscardReaderGoal?()
+                }
             }
-        } message: {
+        } message: { _ in
             Text(
                 String(
                     localized: "ai.spoiler.unlockMessage",
@@ -137,6 +182,88 @@ struct AIStudyPanelView: View {
 }
 
 private extension AIStudyPanelView {
+    var mainPanel: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .vertical) {
+                panelChrome.fixedSize(horizontal: false, vertical: true)
+                ScrollView { panelChrome }
+                    .scrollDismissesKeyboard(.never)
+            }
+            AIStudyTranscriptListView(
+                viewModel: viewModel,
+                onOpenSource: onOpenSource,
+                onFollowUp: { entryId in
+                    Task {
+                        if let session = await viewModel.openLearnFollowUp(entryId: entryId) {
+                            openFollowUp(session)
+                        }
+                    }
+                }
+            )
+            .frame(minHeight: 72)
+            if let question = viewModel.selectedSession?.learning?.pendingQuestion {
+                Divider()
+                LearningQuestionDock(
+                    question: question,
+                    canSubmit: !viewModel.isBusyForTurn && !viewModel.isSelectedSessionReadOnly
+                        && viewModel.isSelectedSessionTranscriptReady
+                ) { answer in
+                    Task { await viewModel.submitLearnAnswer(answer) }
+                }
+                .id(question.id)
+                if viewModel.isStreaming {
+                    stopButton.padding(.bottom, DesignTokens.spacing8)
+                }
+            } else {
+                composerArea
+            }
+        }
+    }
+
+    func openFollowUp(_ session: StudySessionSummary) {
+        guard followUp?.selectedSessionId != session.id else { return }
+        closeFollowUp()
+        followUp = AIStudyViewModel(
+            pinnedSessionId: session.id,
+            sessionKind: .followUp,
+            settingsStore: settingsStore,
+            epubRepository: viewModel.epubRepository,
+            pdfRepository: viewModel.pdfRepository,
+            progressStore: viewModel.progressStore
+        )
+    }
+
+    func closeFollowUp() {
+        followUp?.teardown()
+        followUp = nil
+    }
+
+    func followUpPanel(_ companion: AIStudyViewModel) -> AnyView {
+        AnyView(VStack(spacing: 0) {
+            HStack {
+                Text(String(localized: "learn.followUp", defaultValue: "Hỏi thêm về đoạn này"))
+                    .font(.headline)
+                Spacer()
+                Button(String(localized: "common.close", defaultValue: "Đóng"), action: closeFollowUp)
+                    .buttonStyle(.borderless)
+            }
+            .padding(DesignTokens.spacing12)
+            Divider()
+            AIStudyPanelView(
+                viewModel: companion,
+                settingsStore: settingsStore,
+                showsCloseButton: false,
+                onClose: closeFollowUp
+            )
+            .onChange(of: companion.didDeletePinnedSession) { _, deleted in
+                if deleted {
+                    closeFollowUp()
+                }
+            }
+            .id(companion.ownerId)
+        })
+    }
+
     var panelChrome: some View {
         VStack(spacing: 0) {
             VStack(spacing: DesignTokens.spacing8) {
@@ -251,152 +378,36 @@ private extension AIStudyPanelView {
                 attachedBooksStrip
             }
 
-            if dynamicTypeSize.isAccessibilitySize {
-                presetPicker.pickerStyle(.menu)
-            } else {
-                presetPicker.pickerStyle(.segmented)
+            if let plan = viewModel.selectedSession?.learning?.plan {
+                Button {
+                    showsLearningPlan = true
+                } label: {
+                    Label(
+                        String(
+                            localized: "learn.plan.position",
+                            defaultValue: "Kế hoạch học · \(plan.current + 1)/\(plan.topics.count)"
+                        ),
+                        systemImage: "list.bullet.rectangle"
+                    )
+                    .font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.borderless)
             }
         }
     }
 
-    var presetPicker: some View {
-        Picker(
-            String(localized: "ai.preset.label", defaultValue: "Chế độ học"),
-            selection: $viewModel.selectedPreset
-        ) {
-            ForEach(StudyPromptPresetID.allCases) { preset in
-                Text(preset.shortName).tag(preset)
-            }
-        }
-        .disabled(viewModel.isStreaming || viewModel.isSelectedSessionReadOnly)
-        .accessibilityIdentifier("aiPresetPicker")
-    }
-
-    @ViewBuilder
-    var bannersSection: some View {
-        if !viewModel.isProviderConfigured {
-            HStack(spacing: 8) {
-                Image(systemName: "key.fill")
-                    .foregroundStyle(.orange)
-                Text(
-                    String(
-                        localized: "ai.unconfigured.banner",
-                        defaultValue: "Chưa cấu hình API key hoặc máy chủ AI."
-                    )
+    var composerPlaceholder: String {
+        if viewModel.sessionKind == .learn {
+            return viewModel.selectedSession?.learning?.started == true
+                ? String(localized: "learn.continue.placeholder", defaultValue: "Bạn muốn học tiếp phần nào?")
+                : String(
+                    localized: "learn.goal.placeholder",
+                    defaultValue: "Bạn muốn học gì? Nêu chương, trang hoặc chủ đề…"
                 )
-                .font(.caption)
-                Spacer()
-                Button(String(localized: "ai.unconfigured.configure", defaultValue: "Cài đặt")) {
-                    viewModel.showSettingsSheet = true
-                }
-                .font(.caption.weight(.semibold))
-            }
-            .modifier(StudyBannerStyle(color: .orange))
-            .accessibilityIdentifier("aiUnconfiguredBanner")
         }
-
-        if let missingAtt = viewModel.attachmentStatuses.compactMap({ status -> BookAttachment? in
-            if case let .missingBook(att) = status {
-                return att
-            }
-            return nil
-        }).first {
-            HStack(spacing: 8) {
-                Image(systemName: "book.closed")
-                    .foregroundStyle(.secondary)
-                Text(
-                    String(
-                        localized: "ai.missingBook.banner",
-                        defaultValue: "Sách không còn trên máy (chỉ xem)."
-                    )
-                )
-                .font(.caption)
-                Spacer()
-                Button(String(localized: "ai.attachment.detachShort", defaultValue: "Gỡ đính kèm")) {
-                    viewModel.requestDetachBook(missingAtt)
-                }
-                .font(.caption.weight(.semibold))
-                .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
-            }
-            .modifier(StudyBannerStyle(color: .secondary))
-            .accessibilityIdentifier("aiMissingBookBanner")
-        } else if viewModel.isSelectedSessionReadOnly {
-            HStack(spacing: 8) {
-                Image(systemName: "lock.doc")
-                    .foregroundStyle(.secondary)
-                Text(
-                    !viewModel.isStandaloneMode && viewModel.isBookRevisionStale
-                        ? String(
-                            localized: "ai.readOnly.staleReaderBanner",
-                            defaultValue: """
-                            Sách đã cập nhật bản mới — mở lại sách từ Thư viện hoặc tiếp tục ở tab Hội thoại.
-                            """
-                        )
-                        : String(
-                            localized: "ai.readOnly.banner",
-                            defaultValue: "Phiên thuộc bản sách cũ (chỉ xem)."
-                        )
-                )
-                .font(.caption)
-                Spacer()
-                if viewModel.canUpgradeStaleAttachmentInPlace {
-                    Button(String(localized: "ai.attachment.upgrade", defaultValue: "Cập nhật bản mới")) {
-                        viewModel.requestUpgradeAttachment()
-                    }
-                    .font(.caption.weight(.semibold))
-                    .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
-                }
-                if !viewModel.isStandaloneMode, !viewModel.isBookDeleted {
-                    Button(String(localized: "ai.session.new", defaultValue: "Phiên mới")) {
-                        Task { await viewModel.createNewSession() }
-                    }
-                    .font(.caption.weight(.semibold))
-                }
-            }
-            .modifier(StudyBannerStyle(color: .secondary))
-            .accessibilityIdentifier("aiReadOnlyBanner")
-        }
-
-        if viewModel.isSessionInterrupted, !viewModel.isStreaming, !viewModel.isSelectedSessionReadOnly {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.arrow.trianglehead.counterclockwise")
-                    .foregroundStyle(.orange)
-                Text(
-                    String(
-                        localized: "ai.interrupted.banner",
-                        defaultValue: "Lượt trước bị gián đoạn."
-                    )
-                )
-                .font(.caption)
-                Spacer()
-                Button(String(localized: "common.retry", defaultValue: "Thử lại")) {
-                    Task { await viewModel.retryInterruptedTurn() }
-                }
-                .font(.caption.weight(.semibold))
-                Button(String(localized: "ai.interrupted.dismiss", defaultValue: "Bỏ qua")) {
-                    viewModel.dismissInterruptedBanner()
-                }
-                .font(.caption)
-            }
-            .modifier(StudyBannerStyle(color: .orange))
-            .accessibilityIdentifier("aiInterruptedBanner")
-        }
-
-        if let error = viewModel.errorMessage {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                Text(error)
-                    .font(.caption)
-                    .lineLimit(3)
-                Spacer()
-                Button(String(localized: "common.close", defaultValue: "Đóng")) {
-                    viewModel.errorMessage = nil
-                }
-                .font(.caption)
-            }
-            .modifier(StudyBannerStyle(color: .red))
-        }
+        return viewModel.hasActiveBookAttachment
+            ? String(localized: "ai.composer.placeholder", defaultValue: "Hỏi AI về cuốn sách...")
+            : String(localized: "ai.composer.standalonePlaceholder", defaultValue: "Nhập câu hỏi cho AI...")
     }
 
     var composerArea: some View {
@@ -423,6 +434,9 @@ private extension AIStudyPanelView {
                     Spacer()
                     Button {
                         viewModel.removeAttachedPassage()
+                        if readerGoal?.passage != nil {
+                            onDiscardReaderGoal?()
+                        }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -435,12 +449,7 @@ private extension AIStudyPanelView {
 
             HStack(alignment: .bottom, spacing: DesignTokens.spacing4) {
                 TextField(
-                    viewModel.hasActiveBookAttachment
-                        ? String(localized: "ai.composer.placeholder", defaultValue: "Hỏi AI về cuốn sách...")
-                        : String(
-                            localized: "ai.composer.standalonePlaceholder",
-                            defaultValue: "Nhập câu hỏi cho AI..."
-                        ),
+                    composerPlaceholder,
                     text: $viewModel.draftText,
                     axis: .vertical
                 )
@@ -455,14 +464,7 @@ private extension AIStudyPanelView {
                 .accessibilityIdentifier("aiComposerTextField")
 
                 if viewModel.isStreaming {
-                    Button {
-                        Task { await viewModel.stopStreaming() }
-                    } label: {
-                        panelActionIcon("stop.fill", background: DesignTokens.error, foreground: .white)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "ai.composer.stop", defaultValue: "Dừng"))
-                    .accessibilityIdentifier("aiStopButton")
+                    stopButton
                 } else {
                     Button {
                         Task { await viewModel.sendDraft() }

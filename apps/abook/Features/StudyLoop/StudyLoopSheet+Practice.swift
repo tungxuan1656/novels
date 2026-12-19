@@ -10,7 +10,7 @@ extension StudyLoopSheet {
                     localized: "studyLoop.practice.emptySubtitle",
                     defaultValue: "Mỗi lộ trình học bạn lưu sẽ kèm sẵn 1 câu hỏi vận dụng để ôn luyện ngoại tuyến."
                 ),
-                ctaTitle: String(localized: "studyLoop.empty.openAI", defaultValue: "Mở AI Học chủ động")
+                ctaTitle: String(localized: "studyLoop.empty.openAI", defaultValue: "Mở Học cùng sách")
             )
         } else {
             if let active = model.activePracticeCard {

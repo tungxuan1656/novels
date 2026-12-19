@@ -4,6 +4,7 @@ import SwiftUI
 struct AIStudyTranscriptListView: View {
     @Bindable var viewModel: AIStudyViewModel
     var onOpenSource: ((StudySourcePeekRequest) -> Void)?
+    var onFollowUp: ((Int) -> Void)?
     @State private var isPinnedToBottom = true
     @State private var hasUnreadStreamingOutput = false
 
@@ -47,8 +48,30 @@ struct AIStudyTranscriptListView: View {
                     }
 
                     ForEach(viewModel.transcriptItems) { item in
-                        transcriptRow(item)
-                            .id(item.id)
+                        if let answerId = item.learnAnswerId,
+                           let question = viewModel.selectedSession?.learning?.questions
+                           .first(where: { $0.id == answerId })
+                        { // swiftlint:disable:this opening_brace
+                            LearningAnswerCard(question: question).id(item.id)
+                        } else {
+                            transcriptRow(item).id(item.id)
+                        }
+                        if viewModel.sessionKind == .learn, item.kind == .assistant,
+                           !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           item.errorMessage == nil, let onFollowUp
+                        { // swiftlint:disable:this opening_brace
+                            Button {
+                                onFollowUp(item.id)
+                            } label: {
+                                Label(
+                                    String(localized: "learn.followUp", defaultValue: "Hỏi thêm về đoạn này"),
+                                    systemImage: "bubble.left.and.text.bubble.right"
+                                )
+                                .font(.subheadline)
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(viewModel.isStreaming || viewModel.isCreatingSession)
+                        }
                         if let anchoredQuiz = placement.anchoredByItemId[item.id] {
                             quizCard(anchoredQuiz)
                         }
@@ -222,22 +245,12 @@ private extension AIStudyTranscriptListView {
                 .frame(width: 40, height: 40)
                 .background(DesignTokens.accent.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
                 .accessibilityHidden(true)
-            Text(
-                String(
-                    localized: "ai.empty.title",
-                    defaultValue: "Hỏi đáp, phân tích chương hoặc tạo câu hỏi ôn tập"
-                )
-            )
-            .font(.system(.title3, design: .serif).weight(.semibold))
-            .accessibilityAddTraits(.isHeader)
-            Text(
-                String(
-                    localized: "ai.empty.subtitle",
-                    defaultValue: "Bôi đen đoạn văn trong sách để chọn “Hỏi AI” hoặc nhập câu hỏi bên dưới."
-                )
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            Text(viewModel.emptyPrompt.title)
+                .font(.system(.title3, design: .serif).weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(viewModel.emptyPrompt.subtitle)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .padding(DesignTokens.spacing16)
         .frame(maxWidth: 420, alignment: .leading)
@@ -369,6 +382,8 @@ private extension AIStudyTranscriptListView {
             case "book_read": String(localized: "ai.tool.read", defaultValue: "Đã đọc nội dung sách")
             case "book_search": String(localized: "ai.tool.search", defaultValue: "Đã tìm trong sách")
             case "codemode": String(localized: "ai.tool.codemode", defaultValue: "Đã chạy mã tổng hợp")
+            case "learn_ask_question": String(localized: "learn.check", defaultValue: "Kiểm tra hiểu bài")
+            case "learn_set_plan": String(localized: "learn.plan", defaultValue: "Kế hoạch học")
             case "study_present_quiz": String(localized: "ai.tool.quiz", defaultValue: "Đã tạo câu hỏi ôn tập")
             case "study_propose_lesson":
                 String(localized: "ai.tool.lessonProposal", defaultValue: "Đã đề xuất lộ trình học")

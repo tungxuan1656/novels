@@ -216,13 +216,27 @@ extension EPUBReaderView {
         }
     }
 
-    func openEPUBGuidedAI() {
+    func openEPUBGuidedAI(passage: PassageSelection? = nil) {
+        guard let book = viewModel.book else { return }
         showStudyLoop = false
-        guard let vm = ensureStudyViewModel() else { return }
-        vm.selectPresetForNextOpen(.guidedStudy)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            showAIPanel = true
+        let unitIndex = passage?.unitIndex ?? viewModel.spineIndex
+        let unit = unitIndex > viewModel.committedSpoilerUnit
+            ? String(localized: "ai.sources.chapter", defaultValue: "Chương \(unitIndex + 1)")
+            : epubUnitTitle(for: unitIndex)
+        let goal = passage == nil
+            ? String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
+            : String(localized: "learn.reader.selectionGoal", defaultValue: "Giúp tôi học đoạn trích này.")
+        Task {
+            let created = await startLearningFromReader?(
+                .epub(book),
+                LearnReaderGoal(
+                    bookKey: BookFormat.epub.bookKey(slug: book.id), importId: book.importId.uuidString,
+                    text: goal, passage: passage, unitIndex: unitIndex
+                )
+            )
+            if created == true, selectedPassage == passage {
+                clearEPUBSelection()
+            }
         }
     }
 }
