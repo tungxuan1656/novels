@@ -68,13 +68,7 @@ nonisolated struct VieNeuClient: Sendable {
     ) {
         self.allowsDirectConnection = allowsDirectConnection
         // Override inherited proxy settings as well as checking the current route before each request.
-        configuration.connectionProxyDictionary = [
-            kCFNetworkProxiesHTTPEnable as String: false,
-            kCFNetworkProxiesProxyAutoConfigEnable as String: false,
-            "ProxyAutoDiscoveryEnable": false,
-            // swiftlint:disable:next trailing_comma
-            "SOCKSEnable": false,
-        ]
+        configuration.connectionProxyDictionary = Dictionary(uniqueKeysWithValues: Self.proxyFlags.map { ($0, 0) })
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
@@ -129,10 +123,38 @@ nonisolated struct VieNeuClient: Sendable {
         return permitsDirectConnection(to: url, proxySettings: settings)
     }
 
+    private static let proxyFlags = [
+        "HTTPEnable",
+        "HTTPSEnable",
+        "SOCKSEnable",
+        "ProxyAutoConfigEnable",
+        // swiftlint:disable:next trailing_comma
+        "ProxyAutoDiscoveryEnable",
+    ]
+
+    private static func proxyPolicyIsClear(_ policy: [String: Any]) -> Bool {
+        for key in proxyFlags {
+            if let value = policy[key], (value as? NSNumber)?.doubleValue != 0 {
+                return false
+            }
+        }
+        if let scoped = policy["__SCOPED__"] {
+            guard let interfaces = scoped as? [String: [String: Any]],
+                  interfaces.values.allSatisfy(proxyPolicyIsClear) else { return false }
+        }
+        if let supplemental = policy["__SUPPLEMENTAL__"] {
+            guard let policies = supplemental as? [[String: Any]],
+                  policies.allSatisfy(proxyPolicyIsClear) else { return false }
+        }
+        return true
+    }
+
     static func permitsDirectConnection(to url: URL, proxySettings: CFDictionary) -> Bool {
-        guard let proxies = CFNetworkCopyProxiesForURL(url as CFURL, proxySettings)
-            .takeRetainedValue() as? [[String: Any]],
-            proxies.count == 1 else { return false }
+        // CFNetwork's per-URL result does not account for all automatic or interface-scoped settings.
+        guard let policy = proxySettings as? [String: Any], proxyPolicyIsClear(policy),
+              let proxies = CFNetworkCopyProxiesForURL(url as CFURL, proxySettings)
+              .takeRetainedValue() as? [[String: Any]],
+              proxies.count == 1 else { return false }
         return proxies[0][kCFProxyTypeKey as String] as? String == kCFProxyTypeNone as String
     }
 

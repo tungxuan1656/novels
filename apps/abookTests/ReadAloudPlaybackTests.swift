@@ -139,6 +139,22 @@ struct ReadAloudPlaybackTests {
         #expect(fixture.clips[0].starts == 1)
     }
 
+    @Test(arguments: [true, false])
+    func lastClipCompletingDuringInterruptionDoesNotDeactivateSession(success: Bool) async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["First"])
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await wait { player.phase == .playing }
+        player.pause(deactivateSession: false)
+        fixture.clips[0].finish(success: success)
+        #expect(player.phase == (success ? .finished : .failed(.invalidAudio)))
+        #expect(fixture.clips[0].stopped)
+        #expect(fixture.deactivations == 0)
+    }
+
     @Test func staleFailureIsDiscarded() async throws {
         let fixture = PlaybackFixture()
         let player = fixture.player(rows: ["First"])
@@ -239,8 +255,8 @@ private final class PlaybackFixture {
             stopped = true
         }
 
-        func finish() {
-            completion(true)
+        func finish(success: Bool = true) {
+            completion(success)
         }
     }
 
@@ -252,12 +268,13 @@ private final class PlaybackFixture {
     }
 
     private(set) var clips: [Clip] = []
+    private(set) var deactivations = 0
 
     func player(rows: [String]) -> ReadAloudPlayback {
         ReadAloudPlayback(rows: rows, makeAudio: { [weak self] _, completion in
             let clip = Clip(completion: completion)
             self?.clips.append(clip)
             return clip
-        }, deactivateAudio: {})
+        }, deactivateAudio: { [weak self] in self?.deactivations += 1 })
     }
 }

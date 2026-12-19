@@ -186,8 +186,8 @@ final class ReadAloudPlayback {
         audio = nil
     }
 
-    private func fail(_ error: any Error) {
-        stop()
+    private func fail(_ error: any Error, deactivateSession: Bool = true) {
+        stop(deactivateSession: deactivateSession)
         phase = .failed(error as? VieNeuError ?? .unreachable)
     }
 
@@ -250,8 +250,9 @@ final class ReadAloudPlayback {
 
     private func finishedAudio(id: UUID, success: Bool) {
         guard phase == .playing || phase == .paused, audioID == id else { return }
-        guard isCurrent?() == true else { stop(); return }
-        guard success else { fail(VieNeuError.invalidAudio); return }
+        let wasPlaying = phase == .playing
+        guard isCurrent?() == true else { stop(deactivateSession: wasPlaying); return }
+        guard success else { fail(VieNeuError.invalidAudio, deactivateSession: wasPlaying); return }
         clearAudio()
         if rows.indices.contains(index + 1) {
             index += 1
@@ -260,7 +261,7 @@ final class ReadAloudPlayback {
             lookahead = nil
             load(prefetched: next)
         } else {
-            stop()
+            stop(deactivateSession: wasPlaying)
             phase = .finished
         }
     }

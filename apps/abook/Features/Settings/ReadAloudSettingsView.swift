@@ -72,7 +72,9 @@ struct ReadAloudSettingsView: View {
                 if probe != nil {
                     ProgressView()
                 }
-                if let status {
+                if settings.values.obsoleteKeyAccount != nil {
+                    Text(verbatim: readAloudErrorMessage(VieNeuError.keyCleanupFailed)).foregroundStyle(Color.red)
+                } else if let status {
                     Text(verbatim: status).foregroundStyle(succeeded ? Color.secondary : Color.red)
                 }
                 if !voices.isEmpty {

@@ -61,14 +61,24 @@ struct VieNeuClientTests {
             "ProxyAutoConfigURLString": "http://proxy.example/route.pac",
         ] as [String: Any]
         #expect(VieNeuClient.permitsDirectConnection(to: endpoint.origin, proxySettings: direct))
-        #expect(!VieNeuClient.permitsDirectConnection(to: endpoint.origin, proxySettings: proxy as CFDictionary))
-        #expect(!VieNeuClient.permitsDirectConnection(to: endpoint.origin, proxySettings: pac as CFDictionary))
+        let policies: [[String: Any]] = [
+            proxy, pac, ["HTTPEnable": 1], ["SOCKSEnable": 1], ["ProxyAutoDiscoveryEnable": 1],
+            ["ProxyAutoConfigEnable": 1, "ProxyAutoConfigJavaScript": "return 'PROXY proxy.example:8080';"],
+            // swiftlint:disable:next trailing_comma
+            ["__SCOPED__": ["en0": proxy]], ["__SUPPLEMENTAL__": [pac]],
+        ]
+        for policy in policies {
+            #expect(!VieNeuClient.permitsDirectConnection(to: endpoint.origin, proxySettings: policy as CFDictionary))
+        }
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [VieNeuFixtureProtocol.self]
         let client = VieNeuClient(configuration: configuration, allowsDirectConnection: { _ in false })
+        #expect(configuration.connectionProxyDictionary?["ProxyAutoDiscoveryEnable"] as? Int == 0)
+        #expect(configuration.connectionProxyDictionary?["HTTPEnable"] as? Int == 0)
+        let blockedEndpoint = try VieNeuDestination("http://100.64.1.8:18190")
         await #expect(throws: VieNeuError.proxyBlocked) {
-            try await client.speech("Xin chao.", at: endpoint, voice: "fixture-id", key: "fixture-key")
+            try await client.speech("Xin chao.", at: blockedEndpoint, voice: "fixture-id", key: "fixture-key")
         }
     }
 
@@ -85,6 +95,11 @@ struct VieNeuClientTests {
         let restored = ReadAloudSettings(defaults: defaults, keys: keys)
         let account = try #require(restored.values.obsoleteKeyAccount)
         #expect(keys.hasKey(forProvider: account))
+        let other = try VieNeuDestination("http://100.64.1.3:18190")
+        #expect(throws: VieNeuError.keyCleanupFailed) { try restored.save(other, key: "replacement") }
+        #expect(restored.destination == endpoint)
+        #expect(!restored.values.usesKey)
+        #expect(restored.values.obsoleteKeyAccount == account)
         keys.allowDeletion.withLock { $0 = true }
         try restored.save(endpoint, key: nil)
         #expect(!keys.hasKey(forProvider: account))
@@ -154,6 +169,9 @@ private final nonisolated class VieNeuFixtureProtocol: URLProtocol, @unchecked S
 
     override func startLoading() {
         guard let url = request.url else { return }
+        if url.host() == "100.64.1.8" {
+            Issue.record("A proxy-blocked request reached transport")
+        }
         let key = request.value(forHTTPHeaderField: "Authorization")
         let fixture: (Int, Data)
         // swiftlint:disable switch_case_alignment
