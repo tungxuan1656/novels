@@ -1,3 +1,4 @@
+import CFNetwork
 import Foundation
 
 nonisolated struct VieNeuDestination: Equatable, Sendable {
@@ -43,6 +44,8 @@ nonisolated enum VieNeuError: Error, Equatable {
     case noVoices
     case invalidAudio
     case unreachable
+    case proxyBlocked
+    case keyCleanupFailed
 }
 
 nonisolated struct VieNeuClient: Sendable {
@@ -56,9 +59,22 @@ nonisolated struct VieNeuClient: Sendable {
     }
 
     private let session: URLSession
+    private let allowsDirectConnection: @Sendable (URL) -> Bool
     static let shared = VieNeuClient()
 
-    init(configuration: URLSessionConfiguration = .ephemeral) {
+    init(
+        configuration: URLSessionConfiguration = .ephemeral,
+        allowsDirectConnection: @escaping @Sendable (URL) -> Bool = VieNeuClient.systemAllowsDirectConnection
+    ) {
+        self.allowsDirectConnection = allowsDirectConnection
+        // Override inherited proxy settings as well as checking the current route before each request.
+        configuration.connectionProxyDictionary = [
+            kCFNetworkProxiesHTTPEnable as String: false,
+            kCFNetworkProxiesProxyAutoConfigEnable as String: false,
+            "ProxyAutoDiscoveryEnable": false,
+            // swiftlint:disable:next trailing_comma
+            "SOCKSEnable": false,
+        ]
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
@@ -108,9 +124,22 @@ nonisolated struct VieNeuClient: Sendable {
         return request
     }
 
+    private static func systemAllowsDirectConnection(to url: URL) -> Bool {
+        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() else { return false }
+        return permitsDirectConnection(to: url, proxySettings: settings)
+    }
+
+    static func permitsDirectConnection(to url: URL, proxySettings: CFDictionary) -> Bool {
+        guard let proxies = CFNetworkCopyProxiesForURL(url as CFURL, proxySettings)
+            .takeRetainedValue() as? [[String: Any]],
+            proxies.count == 1 else { return false }
+        return proxies[0][kCFProxyTypeKey as String] as? String == kCFProxyTypeNone as String
+    }
+
     private func receive(_ request: URLRequest, maxBytes: Int) async throws -> Data {
         do {
             try Task.checkCancellation()
+            guard let url = request.url, allowsDirectConnection(url) else { throw VieNeuError.proxyBlocked }
             let data = try await VieNeuResponse(maxBytes: maxBytes).receive(request, session: session)
             try Task.checkCancellation()
             return data

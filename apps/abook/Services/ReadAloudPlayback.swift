@@ -249,12 +249,13 @@ final class ReadAloudPlayback {
     }
 
     private func finishedAudio(id: UUID, success: Bool) {
-        guard phase == .playing, audioID == id else { return }
+        guard phase == .playing || phase == .paused, audioID == id else { return }
         guard isCurrent?() == true else { stop(); return }
         guard success else { fail(VieNeuError.invalidAudio); return }
         clearAudio()
         if rows.indices.contains(index + 1) {
             index += 1
+            guard phase == .playing else { return }
             let next = lookahead
             lookahead = nil
             load(prefetched: next)

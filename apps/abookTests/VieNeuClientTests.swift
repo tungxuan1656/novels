@@ -1,5 +1,7 @@
 @testable import abook
+import CFNetwork
 import Foundation
+import Synchronization
 import Testing
 
 @MainActor
@@ -49,10 +51,50 @@ struct VieNeuClientTests {
         #expect(try restored.credential() == nil)
     }
 
+    @Test func blocksProxyBeforeStartingTransport() async throws {
+        let endpoint = try VieNeuDestination("http://100.64.1.2:18190")
+        let direct = [:] as CFDictionary
+        let proxy = ["HTTPEnable": 1, "HTTPProxy": "proxy.example", "HTTPPort": 8080] as [String: Any]
+        let pac = [
+            "ProxyAutoConfigEnable": 1,
+            // swiftlint:disable:next trailing_comma
+            "ProxyAutoConfigURLString": "http://proxy.example/route.pac",
+        ] as [String: Any]
+        #expect(VieNeuClient.permitsDirectConnection(to: endpoint.origin, proxySettings: direct))
+        #expect(!VieNeuClient.permitsDirectConnection(to: endpoint.origin, proxySettings: proxy as CFDictionary))
+        #expect(!VieNeuClient.permitsDirectConnection(to: endpoint.origin, proxySettings: pac as CFDictionary))
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [VieNeuFixtureProtocol.self]
+        let client = VieNeuClient(configuration: configuration, allowsDirectConnection: { _ in false })
+        await #expect(throws: VieNeuError.proxyBlocked) {
+            try await client.speech("Xin chao.", at: endpoint, voice: "fixture-id", key: "fixture-key")
+        }
+    }
+
+    @Test func failedKeyDeletionCanBeRetriedAfterRelaunch() throws {
+        let suite = "abook.tests.tts.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keys = FailingDeletionKeyStore()
+        let endpoint = try VieNeuDestination("http://100.64.1.2:18190")
+        let settings = ReadAloudSettings(defaults: defaults, keys: keys)
+        try settings.save(endpoint, key: "fixture-key")
+        #expect(throws: VieNeuError.keyCleanupFailed) { try settings.save(endpoint, key: "") }
+        #expect(try settings.credential() == nil)
+        let restored = ReadAloudSettings(defaults: defaults, keys: keys)
+        let account = try #require(restored.values.obsoleteKeyAccount)
+        #expect(keys.hasKey(forProvider: account))
+        keys.allowDeletion.withLock { $0 = true }
+        try restored.save(endpoint, key: nil)
+        #expect(!keys.hasKey(forProvider: account))
+        #expect(restored.values.obsoleteKeyAccount == nil)
+    }
+
     @Test func exercisesWireContractAndBounds() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [VieNeuFixtureProtocol.self]
-        let client = VieNeuClient(configuration: configuration)
+        let client = VieNeuClient(configuration: configuration, allowsDirectConnection: { _ in true })
         let endpoint = try VieNeuDestination("http://100.64.1.2:18190/v1")
         try await client.checkHealth(at: endpoint)
         let voices = try await client.voices(at: endpoint, key: "fixture-key")
@@ -76,6 +118,28 @@ struct VieNeuClientTests {
                 key: "fixture-key"
             )
         }
+    }
+}
+
+private final nonisolated class FailingDeletionKeyStore: APIKeyStore {
+    let allowDeletion = Mutex(false)
+    private let store = InMemoryAPIKeyStore()
+
+    func saveKey(_ key: String, forProvider providerId: String) throws {
+        try store.saveKey(key, forProvider: providerId)
+    }
+
+    func readKey(forProvider providerId: String) throws -> String? {
+        try store.readKey(forProvider: providerId)
+    }
+
+    func hasKey(forProvider providerId: String) -> Bool {
+        store.hasKey(forProvider: providerId)
+    }
+
+    func deleteKey(forProvider providerId: String) throws {
+        guard allowDeletion.withLock({ $0 }) else { throw KeychainError.unexpectedStatus(-1) }
+        try store.deleteKey(forProvider: providerId)
     }
 }
 

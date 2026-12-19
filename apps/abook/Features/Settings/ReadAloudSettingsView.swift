@@ -191,6 +191,9 @@ struct ReadAloudSettingsView: View {
             resetDraft()
             discover(checkHealth: true)
         } catch {
+            if baselineRevision != settings.configurationRevision {
+                resetDraft()
+            }
             succeeded = false
             status = readAloudErrorMessage(error)
         }
@@ -291,6 +294,16 @@ func readAloudErrorMessage(_ error: any Error) -> String {
             String(
                 localized: "readAloud.error.response",
                 defaultValue: "Phản hồi VieNeu-TTS không hợp lệ hoặc quá lớn."
+            )
+        case .proxyBlocked:
+            String(
+                localized: "readAloud.error.proxy",
+                defaultValue: "VieNeu-TTS cần kết nối trực tiếp. Hãy kiểm tra cấu hình proxy và Tailscale."
+            )
+        case .keyCleanupFailed:
+            String(
+                localized: "readAloud.error.keyCleanup",
+                defaultValue: "Chưa xóa được API key cũ khỏi Keychain. Hãy bấm Kiểm tra kết nối để thử xóa lại."
             )
         case .unreachable:
             String(

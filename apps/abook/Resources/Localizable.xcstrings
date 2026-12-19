@@ -2434,12 +2434,32 @@
         }
       }
     },
+    "readAloud.error.keyCleanup" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa xóa được API key cũ khỏi Keychain. Hãy bấm Kiểm tra kết nối để thử xóa lại."
+          }
+        }
+      }
+    },
     "readAloud.error.noVoices" : {
       "localizations" : {
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Máy chủ không có giọng đọc. Hãy kiểm tra cấu hình VieNeu-TTS."
+          }
+        }
+      }
+    },
+    "readAloud.error.proxy" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VieNeu-TTS cần kết nối trực tiếp. Hãy kiểm tra cấu hình proxy và Tailscale."
           }
         }
       }

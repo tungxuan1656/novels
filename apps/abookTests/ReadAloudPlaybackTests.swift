@@ -116,6 +116,29 @@ struct ReadAloudPlaybackTests {
         await fixture.speech.complete(2)
     }
 
+    @Test func completionWhilePausedAdvancesWithoutStartingAnotherClip() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["First", "Second"])
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await fixture.speech.waitForCalls(2)
+        player.pause()
+        fixture.clips[0].finish()
+        await fixture.speech.complete(1)
+        #expect(player.phase == .paused)
+        #expect(player.index == 1)
+        #expect(player.playStartCount == 1)
+        #expect(await fixture.speech.calls == ["First", "Second"])
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(3)
+        #expect(await fixture.speech.calls == ["First", "Second", "Second"])
+        await fixture.speech.complete(2)
+        try await wait { player.phase == .playing }
+        #expect(fixture.clips[0].starts == 1)
+    }
+
     @Test func staleFailureIsDiscarded() async throws {
         let fixture = PlaybackFixture()
         let player = fixture.player(rows: ["First"])

@@ -9,6 +9,7 @@ final class ReadAloudSettings {
         var voiceID: String?
         var voiceName: String?
         var keyID: UUID?
+        var obsoleteKeyAccount: String?
         var keyConfirmed = false
         var textConfirmed = false
 
@@ -44,6 +45,7 @@ final class ReadAloudSettings {
     }
 
     func save(_ destination: VieNeuDestination, key replacement: String?) throws {
+        try cleanUpObsoleteKey()
         let oldDestination = self.destination
         let oldKeyID = values.keyID
         var next = oldDestination == destination ? values : Values(endpoint: destination.origin.absoluteString)
@@ -62,12 +64,25 @@ final class ReadAloudSettings {
             next.keyConfirmed = false
         }
         if next != values {
+            if let oldDestination, let oldKeyID, oldKeyID != next.keyID {
+                next.obsoleteKeyAccount = account(oldDestination, oldKeyID)
+            }
             persist(next)
             configurationRevision += 1
-            if let oldDestination, let oldKeyID, oldKeyID != next.keyID {
-                try? keys.deleteKey(forProvider: account(oldDestination, oldKeyID))
-            }
+            try cleanUpObsoleteKey()
         }
+    }
+
+    private func cleanUpObsoleteKey() throws {
+        guard let account = values.obsoleteKeyAccount else { return }
+        do {
+            try keys.deleteKey(forProvider: account)
+        } catch {
+            throw VieNeuError.keyCleanupFailed
+        }
+        var next = values
+        next.obsoleteKeyAccount = nil
+        persist(next)
     }
 
     func selectVoice(_ voice: VieNeuVoice?) {
