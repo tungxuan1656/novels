@@ -393,7 +393,9 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     func stopTurn(ownerId: UUID, sessionId: Int?) async {}
     func renameSession(sessionId: Int, title: String) async throws {}
 
-    func deleteSession(sessionId: Int) async throws {}
+    func deleteSession(sessionId: Int) async throws {
+        sessions.removeAll { $0.id == sessionId }
+    }
 
     func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {
         PiOpenSnapshot(sessions: sessions, interruptedIds: [], pendingPurgeIds: [])

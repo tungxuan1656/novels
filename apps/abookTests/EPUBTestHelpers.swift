@@ -152,8 +152,8 @@ enum EPUBTestZIPBuilder {
           </manifest>
           <spine>
             <itemref idref="ch1"/>
-            <itemref idref="ch2"/>
             \(notesSpine)
+            <itemref idref="ch2"/>
           </spine>
         </package>
         """

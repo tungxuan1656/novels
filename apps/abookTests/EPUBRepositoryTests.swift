@@ -123,6 +123,20 @@ final class EPUBRepositoryTests: XCTestCase {
         XCTAssertFalse(reader.isReadAloudSourceCurrent(source))
     }
 
+    func testReadAloudContinuationSkipsNonLinearSpineEntry() async throws {
+        let url = tempDir.appendingPathComponent("auxiliary.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: url, includeNonLinearNotes: true)
+        let repo = FileEPUBRepository(root: repoRoot)
+        let staged = try repo.stageImport(from: url)
+        try repo.commitImport(staged)
+        let book = staged.book
+        XCTAssertEqual(book.spine.map(\.linear), [true, false, true])
+        let archive = try EPUBArchive(url: repo.archiveURL(slug: book.id))
+        let source = EPUBReadAloudSource(book: book, archive: archive, spineIndex: 0, generation: 0, sectionTitle: "")
+        let next = try await source.nextChapter(after: 0)
+        XCTAssertEqual(try XCTUnwrap(next).index, 2)
+    }
+
     func testCommitAndDeleteRejectStaleRevisions() throws {
         let v1URL = tempDir.appendingPathComponent("v1.epub")
         let v2URL = tempDir.appendingPathComponent("v2.epub")

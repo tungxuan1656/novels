@@ -59,9 +59,12 @@ final class ReaderLearnRoutingTests: XCTestCase {
         fixture.coordinator.gateList = true
         let firstWindow = fixture.model()
         let secondWindow = fixture.model()
-        let first = firstWindow.openReaderLearn(attachedTo: fixture.item)
+        var firstWindowEpoch = UUID()
+        let openingEpoch = firstWindowEpoch
+        let first = firstWindow.openReaderLearn(attachedTo: fixture.item, while: { firstWindowEpoch == openingEpoch })
         await fixture.coordinator.waitForListStart()
         let second = secondWindow.openReaderLearn(attachedTo: fixture.item)
+        firstWindowEpoch = UUID()
         fixture.coordinator.gateList = false
         fixture.coordinator.releaseList()
 
@@ -79,6 +82,39 @@ final class ReaderLearnRoutingTests: XCTestCase {
         let explicit = await secondWindow.createReaderLearn(attachedTo: fixture.item)
         XCTAssertEqual(explicit, .opened(2))
         XCTAssertEqual(fixture.coordinator.sessions.count, 2)
+    }
+
+    func testLeavingAndReopeningSameBookDoesNotCreateForStaleReader() async throws {
+        let fixture = try Fixture()
+        fixture.configureModel()
+        let origin = Router.Route.pdfReading(bookId: fixture.book.id)
+        var activeRoute = origin
+        fixture.coordinator.gateList = true
+        let request = fixture.model().openReaderLearn(attachedTo: fixture.item, while: { activeRoute == origin })
+        await fixture.coordinator.waitForListStart()
+        activeRoute = .pdfReading(bookId: fixture.book.id)
+        XCTAssertNotEqual(activeRoute, origin)
+        fixture.coordinator.gateList = false
+        fixture.coordinator.releaseList()
+
+        let result = await request.value
+        XCTAssertEqual(result, .cancelled)
+        XCTAssertTrue(fixture.coordinator.sessions.isEmpty)
+    }
+
+    func testLeavingDuringCreateDiscardsTheUnclaimedSession() async throws {
+        let fixture = try Fixture()
+        fixture.configureModel()
+        var isCurrent = true
+        fixture.coordinator.gateCreate = true
+        let request = fixture.model().openReaderLearn(attachedTo: fixture.item, while: { isCurrent })
+        await fixture.coordinator.waitForCreateStart()
+        isCurrent = false
+        fixture.coordinator.releaseCreate()
+
+        let result = await request.value
+        XCTAssertEqual(result, .cancelled)
+        XCTAssertTrue(fixture.coordinator.sessions.isEmpty)
     }
 
     func testPinnedRevisionOverwrittenDuringLookupDoesNotResumeOrCreate() async throws {

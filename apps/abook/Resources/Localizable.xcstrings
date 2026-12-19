@@ -4243,6 +4243,16 @@
         }
       }
     },
+    "settings.ai.publicHTTPSRequired" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ AI công cộng phải dùng HTTPS. HTTP chỉ dành cho địa chỉ nội bộ."
+          }
+        }
+      }
+    },
     "settings.ai.providerDetailTitle" : {
       "localizations" : {
         "vi" : {

@@ -18,7 +18,7 @@ struct EPUBReadAloudSource: Identifiable {
     }
 
     func nextChapter(after index: Int) async throws -> ReadAloudPlayback.Chapter? {
-        for offset in book.spine.indices.dropFirst(index + 1) {
+        for offset in book.linearSpineIndices where offset > index {
             try Task.checkCancellation()
             let item = book.spine[offset]
             guard EPUBSchemeHandler.isHTMLResource(path: item.href, mediaType: item.mediaType) else { continue }
