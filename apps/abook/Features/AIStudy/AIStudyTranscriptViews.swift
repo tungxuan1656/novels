@@ -245,22 +245,12 @@ private extension AIStudyTranscriptListView {
                 .frame(width: 40, height: 40)
                 .background(DesignTokens.accent.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusMedium))
                 .accessibilityHidden(true)
-            Text(
-                String(
-                    localized: "ai.empty.title",
-                    defaultValue: "Hỏi, trao đổi hoặc tìm hiểu sâu hơn cùng AI"
-                )
-            )
-            .font(.system(.title3, design: .serif).weight(.semibold))
-            .accessibilityAddTraits(.isHeader)
-            Text(
-                String(
-                    localized: "ai.empty.subtitle",
-                    defaultValue: "Bôi đen đoạn văn trong sách để chọn “Hỏi AI” hoặc nhập câu hỏi bên dưới."
-                )
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            Text(viewModel.emptyPrompt.title)
+                .font(.system(.title3, design: .serif).weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(viewModel.emptyPrompt.subtitle)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .padding(DesignTokens.spacing16)
         .frame(maxWidth: 420, alignment: .leading)

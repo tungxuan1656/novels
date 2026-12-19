@@ -35,6 +35,7 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		() => sseText("Good work"),
 		() => sseText("Here is another explanation"),
 		() => new Response('{"error":{"message":"provider offline"}}', { status: 400 }),
+		() => sseText("Incomplete teaching", "length"),
 		() => sseText("Recovered after explicit retry"),
 	];
 	const open = async () => {
@@ -63,11 +64,11 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		assert.deepEqual((await rt.listSessions(undefined, "chat")).map(s => s.id), [chat.id]);
 		assert.deepEqual((await rt.listSessions(undefined, "learn")).map(s => s.id), [learn.id]);
 		await assert.rejects(turn(learn, { kind: "chat", text: "wrong mode" }), /kind does not match/);
-		const started = await turn(learn, { text: "Learn to count" });
+		const started = await turn(learn, { text: "Learn to count", requestId: "first-goal" });
 		assert.equal(started.status, "done");
 		assert.equal(requests.length, 1);
-		const admitted = await rt.getTranscript(learn.id);
-		assert.equal(typeof admitted.session.learnSubmissionId, "number");
+		const admitted = await rt.getTranscript(learn.id, { learnRequestId: "first-goal" });
+		assert.equal(admitted.admittedLearnRequest, true);
 		assert.equal(admitted.items.find(item => item.kind === "assistant" && item.text.includes("teaching excerpt")).thinking, "");
 		assert.ok(events.some(event => event.sessionId === learn.id && event.type === "text_delta"));
 		assert.ok(!events.some(event => event.sessionId === learn.id && event.type === "thinking_delta"));
@@ -79,7 +80,7 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		assert.equal(pending.stage, "probe");
 		assert.equal(pending.correctOption, undefined);
 		assert.doesNotMatch(JSON.stringify(snapshot), /Private explanation|The correct choice is Two/);
-		assert.equal(snapshot.session.learnSubmissionId, admitted.session.learnSubmissionId);
+		assert.equal((await rt.getTranscript(learn.id, { learnRequestId: "not-admitted" })).admittedLearnRequest, false);
 		await assert.rejects(turn(learn, { continueInterrupted: true }), /cannot be continued/);
 		const learnAnswer = { questionId: pending.id, option: 0, confidence: 95, reasoning: "I counted once" };
 		await assert.rejects(turn(learn, { learnAnswer: { ...learnAnswer, option: 22 } }), /Invalid learning answer/);
@@ -132,8 +133,17 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		assert.ok(attached.interruptedTurn);
 		await rt.updateAttachments({ sessionId: learn.id, expectedAliases: ["b1"], expectedNextAliasIndex: 2,
 			action: { type: "detach", alias: "b1" } });
+		const truncated = await turn(learn, { continueInterrupted: true });
+		assert.equal(truncated.status, "unanswered");
+		assert.match(truncated.error, /output limit/);
+		await rt.closeHarness();
+		rt = await open();
+		const afterTruncation = await rt.getTranscript(learn.id);
+		assert.equal(afterTruncation.interrupted, true);
+		assert.equal((await rt.getTranscript(learn.id, { learnRequestId: "first-goal" })).admittedLearnRequest, true);
+		assert.match(afterTruncation.items.find(item => item.text === "Incomplete teaching").error, /output limit/);
 		assert.equal((await turn(learn, { continueInterrupted: true })).status, "done");
-		assert.equal(requests.length, 6);
+		assert.equal(requests.length, 7);
 		assert.equal((await rt.getTranscript(learn.id)).interrupted, false);
 		await assert.rejects(turn(learn, { continueInterrupted: true }), /cannot be continued/);
 		assert.equal((await openFollowUp(reference)).id, side.id);

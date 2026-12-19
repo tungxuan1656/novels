@@ -50,6 +50,7 @@ nonisolated struct PiTranscriptSnapshot: Equatable, Sendable {
     let items: [StudyTranscriptItem]
     let quizzes: [StudyQuizPresentation]
     let lessonProposals: [StudyLessonProposal]
+    let admittedLearnRequest: Bool
     let interrupted: Bool
     let hasMoreOlder: Bool
     let oldestEntryId: Int?
@@ -60,6 +61,7 @@ nonisolated struct PiTranscriptSnapshot: Equatable, Sendable {
         quizzes: [StudyQuizPresentation],
         lessonProposals: [StudyLessonProposal] = [],
         interrupted: Bool,
+        admittedLearnRequest: Bool = false,
         hasMoreOlder: Bool = false,
         oldestEntryId: Int? = nil
     ) {
@@ -68,6 +70,7 @@ nonisolated struct PiTranscriptSnapshot: Equatable, Sendable {
         self.quizzes = quizzes
         self.lessonProposals = lessonProposals
         self.interrupted = interrupted
+        self.admittedLearnRequest = admittedLearnRequest
         self.hasMoreOlder = hasMoreOlder
         self.oldestEntryId = oldestEntryId
     }

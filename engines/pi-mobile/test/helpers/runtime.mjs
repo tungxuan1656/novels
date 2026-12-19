@@ -51,7 +51,7 @@ export function streamSSE(chunks) {
 	return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
-export function sseText(text) {
+export function sseText(text, finishReason = "stop") {
 	return streamSSE([
 		`data: ${JSON.stringify({
 			id: "chatcmpl-test",
@@ -65,7 +65,7 @@ export function sseText(text) {
 			object: "chat.completion.chunk",
 			created: 1700000000,
 			model: "mock-model",
-			choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+			choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
 		})}\n\n`,
 		"data: [DONE]\n\n",
 	]);

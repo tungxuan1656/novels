@@ -1,6 +1,31 @@
 import Foundation
 
 extension AIStudyViewModel {
+    var emptyPrompt: (title: String, subtitle: String) {
+        if sessionKind == .learn {
+            return (
+                String(localized: "learn.empty.title", defaultValue: "Chưa có bài học"),
+                String(
+                    localized: "learn.empty.description",
+                    defaultValue: "Chọn mục tiêu. AI sẽ hỏi từng câu và điều chỉnh theo câu trả lời."
+                )
+            )
+        }
+        if sessionKind == .followUp {
+            return (
+                String(localized: "learn.followUp.emptyTitle", defaultValue: "Hỏi thêm về bài học"),
+                String(localized: "learn.followUp.emptySubtitle", defaultValue: "Nhập câu hỏi về phần giải thích này.")
+            )
+        }
+        return (
+            String(localized: "ai.empty.title", defaultValue: "Hỏi, trao đổi hoặc tìm hiểu sâu hơn cùng AI"),
+            String(
+                localized: "ai.empty.subtitle",
+                defaultValue: "Bôi đen đoạn văn trong sách để chọn “Hỏi AI” hoặc nhập câu hỏi bên dưới."
+            )
+        )
+    }
+
     func applyReaderGoal(_ goal: LearnReaderGoal) -> Bool {
         guard isSelectedSessionTranscriptReady, draftText.isEmpty, pendingSpoilerPassage == nil else { return false }
         if let passage = goal.passage {
@@ -74,15 +99,15 @@ extension AIStudyViewModel {
         }
     }
 
-    func turnMode(for action: PendingAISendAction) -> StudyTurnMode? {
+    func turnMode(for action: PendingAISendAction, requestId: String) -> StudyTurnMode? {
         if sessionKind == .followUp {
             return .followUp
         }
         guard sessionKind == .learn else { return .chat }
         if case let .learnAnswer(answer) = action {
-            return .learn(answer)
+            return .learn(answer, requestId: requestId)
         }
-        return .learn(nil)
+        return .learn(nil, requestId: requestId)
     }
 
     func isProviderReady(_ provider: AIProviderConfig) -> Bool {

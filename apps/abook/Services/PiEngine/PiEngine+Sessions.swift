@@ -14,7 +14,8 @@ extension PiEngine {
     func transcript(
         sessionId: Int,
         limit: Int? = nil,
-        beforeEntryId: Int? = nil
+        beforeEntryId: Int? = nil,
+        learnRequestId: String? = nil
     ) async throws -> PiTranscriptSnapshot {
         var params: [String: Any] = ["sessionId": sessionId]
         if let limit {
@@ -23,6 +24,7 @@ extension PiEngine {
         if let beforeEntryId {
             params["beforeEntryId"] = beforeEntryId
         }
+        params["learnRequestId"] = learnRequestId
         let raw = try await sendCommand("session.transcript", params: params)
         let dict = raw as? [String: Any] ?? [:]
         let session = (dict["session"] as? [String: Any]).flatMap(Self.parseSession)
@@ -38,6 +40,7 @@ extension PiEngine {
             quizzes: quizzes,
             lessonProposals: lessonProposals,
             interrupted: interrupted,
+            admittedLearnRequest: dict["admittedLearnRequest"] as? Bool ?? false,
             hasMoreOlder: hasMoreOlder,
             oldestEntryId: oldestEntryId
         )

@@ -97,7 +97,9 @@ extension AIStudyPanelView {
             .accessibilityIdentifier("aiReadOnlyBanner")
         }
 
-        if viewModel.isSessionInterrupted, !viewModel.isStreaming, !viewModel.isSelectedSessionReadOnly {
+        if viewModel.isSessionInterrupted, !viewModel.isStreaming, !viewModel.isSelectedSessionReadOnly,
+           viewModel.isSelectedSessionTranscriptReady
+        { // swiftlint:disable:this opening_brace
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.arrow.trianglehead.counterclockwise")
                     .foregroundStyle(.orange)
@@ -130,10 +132,18 @@ extension AIStudyPanelView {
                     .font(.caption)
                     .lineLimit(3)
                 Spacer()
-                Button(String(localized: "common.close", defaultValue: "Đóng")) {
-                    viewModel.errorMessage = nil
+                if viewModel.sessionKind == .learn, !viewModel.isSelectedSessionTranscriptReady {
+                    Button(String(localized: "common.retry", defaultValue: "Thử lại")) {
+                        Task { await viewModel.reloadLearningTranscript() }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .disabled(viewModel.isBusyForTurn)
+                } else {
+                    Button(String(localized: "common.close", defaultValue: "Đóng")) {
+                        viewModel.errorMessage = nil
+                    }
+                    .font(.caption)
                 }
-                .font(.caption)
             }
             .modifier(StudyBannerStyle(color: .red))
         }

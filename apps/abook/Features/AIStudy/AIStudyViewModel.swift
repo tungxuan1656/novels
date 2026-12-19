@@ -7,6 +7,13 @@ enum PendingAISendAction: Equatable {
     case learnAnswer(LearnAnswer)
 }
 
+struct LearnDraftSubmission {
+    let sessionId: Int
+    let requestId: String
+    let text: String
+    let passage: PassageSelection?
+}
+
 @MainActor
 @Observable
 final class AIStudyViewModel {
@@ -61,7 +68,7 @@ final class AIStudyViewModel {
 
     var spoilerGuardEnabled = true
     var draftText = ""
-    var unresolvedLearnDraftAdmission: (sessionId: Int, previousSubmissionId: Int?)?
+    var unresolvedLearnDraftAdmission: LearnDraftSubmission?
     var attachedPassage: PassageSelection?
     var pendingSpoilerPassage: PassageSelection?
     var quizSelections: [String: Int] = [:]
@@ -250,6 +257,10 @@ final class AIStudyViewModel {
     var isSelectedSessionTranscriptReady: Bool {
         guard let selectedSessionId else { return true }
         return !isLoadingTranscript && loadedTranscriptSessionId == selectedSessionId
+    }
+
+    var isBusyForTurn: Bool {
+        isStreaming || isBooting || isCreatingSession || isUpdatingAttachment || isLoadingTranscript
     }
 
     var canSendDraft: Bool {

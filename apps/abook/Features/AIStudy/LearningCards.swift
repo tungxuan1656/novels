@@ -159,5 +159,18 @@ struct LearningPlanView: View {
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 320)
+        #endif
+    }
+}
+
+struct LearnFollowUpSheetSize: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.frame(minWidth: 480, minHeight: 440)
+        #else
+        content.frame(minHeight: 440)
+        #endif
     }
 }

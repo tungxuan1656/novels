@@ -48,10 +48,11 @@ onCommand("session.list", (params?: { bookKey?: string; kind?: StudySessionKind 
 	requireRuntime().listSessions(params?.bookKey, params?.kind),
 );
 
-onCommand("session.transcript", (params: { sessionId: number; limit?: number; beforeEntryId?: number }) =>
+onCommand("session.transcript", (params: { sessionId: number; limit?: number; beforeEntryId?: number; learnRequestId?: string }) =>
 	requireRuntime().getTranscript(params.sessionId, {
 		limit: params.limit,
 		beforeEntryId: params.beforeEntryId,
+		learnRequestId: params.learnRequestId,
 	}),
 );
 

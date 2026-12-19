@@ -90,7 +90,6 @@ type RawStudySessionMeta = {
 };
 
 export type StudySessionMeta = {
-	learnSubmissionId?: SubmissionId;
 	id: number;
 	kind: StudySessionKind;
 	learning?: ReturnType<typeof learnerState>;
@@ -148,7 +147,6 @@ export function normalizeSessionMeta(raw: RawStudySessionMeta): StudySessionMeta
 		id: raw.id,
 		kind: raw.kind ?? "chat",
 		...(raw.kind === "learn" ? { learning: learnerState(raw.learnState) } : {}),
-		...(raw.learnSubmissionId !== undefined ? { learnSubmissionId: raw.learnSubmissionId } : {}),
 		...(raw.followUp ? { followUp: { ...raw.followUp } } : {}),
 		bookKey: primary?.bookKey ?? "",
 		importId: primary?.importId ?? "",
@@ -286,12 +284,14 @@ export class StudyEngineRuntime {
 		this.models = createEngineModels(this.nativeFetch);
 		this.codemodeOptions = options.codemode;
 		if (options.providers?.length) {
-			syncProviders(this.models, this.registeredProviderIds, options.providers, this.nativeFetch);
+			syncProviders(this.models, this.registeredProviderIds, options.providers, this.nativeFetch, this.isLearningTurn);
 		}
 	}
 
+	private isLearningTurn = () => this.activeTurn?.kind === "learn";
+
 	setProviders(providers: CustomProvider[]): void {
-		syncProviders(this.models, this.registeredProviderIds, providers, this.nativeFetch);
+		syncProviders(this.models, this.registeredProviderIds, providers, this.nativeFetch, this.isLearningTurn);
 	}
 
 	/**
@@ -500,9 +500,10 @@ export class StudyEngineRuntime {
 
 	async getTranscript(
 		sessionId: number,
-		options?: { limit?: number; beforeEntryId?: number },
+		options?: { limit?: number; beforeEntryId?: number; learnRequestId?: string },
 	): Promise<{
 		session: StudySessionMeta | null;
+		admittedLearnRequest?: boolean;
 		items: TranscriptItem[];
 		interrupted: boolean;
 		hasMoreOlder: boolean;
@@ -521,13 +522,17 @@ export class StudyEngineRuntime {
 			const interrupted = (!lastQuestion || Boolean(lastQuestion.answer)) &&
 				(this.interruptedSessionIds.has(sessionId) || Boolean(session.interruptedTurn));
 
+			const admission = session.kind === "learn" && options?.learnRequestId !== undefined
+				? { admittedLearnRequest: await this.hasAdmittedLearnRequest(sessionId, options.learnRequestId) }
+				: {};
+
 			if (beforeEntryId !== undefined && beforeEntryId <= 1) {
-				return { session, items: [], interrupted, hasMoreOlder: false, oldestEntryId: null };
+				return { session, ...admission, items: [], interrupted, hasMoreOlder: false, oldestEntryId: null };
 			}
 
 			if (this.isReadOnly) {
 				if (!this.db) {
-					return { session, items: [], interrupted: false, hasMoreOlder: false, oldestEntryId: null };
+					return { session, ...admission, items: [], interrupted: false, hasMoreOlder: false, oldestEntryId: null };
 				}
 				const rows =
 					beforeEntryId !== undefined
@@ -554,6 +559,7 @@ export class StudyEngineRuntime {
 				);
 				return {
 					session,
+					...admission,
 					items: transcriptOf(entries, extraQuizIds, session.kind === "learn"),
 					interrupted,
 					hasMoreOlder,
@@ -564,7 +570,7 @@ export class StudyEngineRuntime {
 			const harness = this.requireHarness();
 			const conversation = await harness.conversation(sessionId as ConversationId, BG_CONTEXT);
 			if (!conversation) {
-				return { session, items: [], interrupted, hasMoreOlder: false, oldestEntryId: null };
+				return { session, ...admission, items: [], interrupted, hasMoreOlder: false, oldestEntryId: null };
 			}
 			const query =
 				beforeEntryId !== undefined
@@ -577,12 +583,23 @@ export class StudyEngineRuntime {
 			const extraQuizIds = await this.resolveLegacyQuizIdsAcrossPageWritable(conversation, entries, oldestEntryId);
 			return {
 				session,
+				...admission,
 				items: transcriptOf(entries, extraQuizIds, session.kind === "learn"),
 				interrupted,
 				hasMoreOlder,
 				oldestEntryId,
 			};
 		});
+	}
+
+	private async hasAdmittedLearnRequest(sessionId: number, requestId: string): Promise<boolean> {
+		if (!this.db) throw new Error("Learning history is unavailable");
+		// The indexed submission lookup works in both store modes and survives later turns in another window.
+		return (await this.db.get(
+			"SELECT id FROM submissions WHERE conversation_id = ? AND request_id = ? LIMIT 1",
+			sessionId,
+			requestId,
+		)) !== undefined;
 	}
 
 	async createSession(params: {

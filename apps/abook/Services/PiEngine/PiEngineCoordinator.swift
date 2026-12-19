@@ -137,10 +137,13 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
     func transcript(
         sessionId: Int,
         limit: Int? = nil,
-        beforeEntryId: Int? = nil
+        beforeEntryId: Int? = nil,
+        learnRequestId: String? = nil
     ) async throws -> PiTranscriptSnapshot {
         let activeEngine = try resolveOrCreateEngine()
-        return try await activeEngine.transcript(sessionId: sessionId, limit: limit, beforeEntryId: beforeEntryId)
+        return try await activeEngine.transcript(
+            sessionId: sessionId, limit: limit, beforeEntryId: beforeEntryId, learnRequestId: learnRequestId
+        )
     }
 
     func createSession(

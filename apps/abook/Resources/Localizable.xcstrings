@@ -1936,6 +1936,26 @@
         }
       }
     },
+    "learn.followUp.emptySubtitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập câu hỏi về phần giải thích này."
+          }
+        }
+      }
+    },
+    "learn.followUp.emptyTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hỏi thêm về bài học"
+          }
+        }
+      }
+    },
     "learn.goal.placeholder" : {
       "localizations" : {
         "vi" : {
@@ -2022,6 +2042,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Giúp tôi học nội dung của %@."
+          }
+        }
+      }
+    },
+    "learn.reader.unreadMessage" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chống tiết lộ đang chặn phần bạn chọn. Cho phép AI đọc cả sách?"
+          }
+        }
+      }
+    },
+    "learn.reader.unreadTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phần này chưa được đọc"
           }
         }
       }

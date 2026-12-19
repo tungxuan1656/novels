@@ -65,7 +65,7 @@ nonisolated struct LearnFollowUpReference: Codable, Equatable, Sendable {
 
 nonisolated enum StudyTurnMode: Sendable {
     case chat
-    case learn(LearnAnswer?)
+    case learn(LearnAnswer?, requestId: String)
     case followUp
 
     var kind: StudySessionKind {
@@ -80,8 +80,9 @@ nonisolated enum StudyTurnMode: Sendable {
 
     func apply(to params: inout [String: Any]) {
         params["kind"] = kind.rawValue
-        if case let .learn(answer) = self, let answer {
-            params["learnAnswer"] = answer.enginePayload
+        if case let .learn(answer, requestId) = self {
+            params["requestId"] = requestId
+            params["learnAnswer"] = answer?.enginePayload
         }
     }
 }

@@ -174,12 +174,7 @@ extension AIStudyViewModel {
 
 private extension AIStudyViewModel {
     func submitAction(_ action: PendingAISendAction) async {
-        guard !isStreaming,
-              !isBooting,
-              !isCreatingSession,
-              !isUpdatingAttachment,
-              isSelectedSessionTranscriptReady
-        else { return }
+        guard !isBusyForTurn, isSelectedSessionTranscriptReady else { return }
         refreshAttachmentStatus()
         guard !isSelectedSessionReadOnly else {
             errorMessage = readOnlyStatusMessage
@@ -241,8 +236,11 @@ private extension AIStudyViewModel {
             model: model,
             provider: provider
         )
-        guard didSend || sessionKind == .learn, activeSendGeneration == attemptGen else { return }
+        guard didSend, activeSendGeneration == attemptGen else { return }
 
+        if sessionKind == .learn {
+            loadedTranscriptSessionId = nil
+        }
         // Refresh sessions separately so a post-send refresh error never restores an already-sent draft.
         do {
             try await refreshSessions(selectFirstIfNeeded: false)
@@ -264,6 +262,8 @@ private extension AIStudyViewModel {
         model: ActiveModelSelection,
         provider: AIProviderConfig
     ) async -> Bool {
+        var invokedSend = false
+        var learnDraft: LearnDraftSubmission?
         do {
             guard let prepared = try await prepareSendPayload(
                 action: action,
@@ -273,22 +273,23 @@ private extension AIStudyViewModel {
                 model: model,
                 provider: provider
             ) else { return false }
-            let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let userSources = makeUserSources(action: action, passage: previousPassage, contexts: prepared.contexts)
-            if action == .draft {
-                if sessionKind == .learn {
-                    unresolvedLearnDraftAdmission = (prepared.sessionId, selectedSession?.learnSubmissionId)
-                } else {
-                    draftText = ""
-                    attachedPassage = nil
-                }
+            let requestId = UUID().uuidString
+            if action == .draft, sessionKind == .learn {
+                learnDraft = LearnDraftSubmission(
+                    sessionId: prepared.sessionId, requestId: requestId, text: previousDraft, passage: previousPassage
+                )
+            } else if action == .draft {
+                draftText = ""
+                attachedPassage = nil
             }
+            invokedSend = true
             let result = try await coordinator.sendTurn(
                 ownerId: ownerId,
                 sessionId: prepared.sessionId,
                 contexts: prepared.contexts,
                 userSources: userSources,
-                text: composedText,
+                text: action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil,
                 continueInterrupted: action == .continueInterrupted,
                 presetId: .qaTutor,
                 presetPrompt: "",
@@ -296,14 +297,10 @@ private extension AIStudyViewModel {
                 provider: prepared.provider,
                 providers: prepared.providers,
                 thinkingLevel: settingsStore.aiThinkingLevel,
-                mode: turnMode(for: action)
+                mode: turnMode(for: action, requestId: requestId)
             )
-            if action == .draft, sessionKind == .learn {
-                unresolvedLearnDraftAdmission = nil
-                if result.reason != "pre_admission_aborted" {
-                    draftText = ""
-                    attachedPassage = nil
-                }
+            if let learnDraft, result.reason != "pre_admission_aborted" {
+                clearSubmittedLearnDraft(learnDraft)
             }
             handleCompletedSendResult(
                 result,
@@ -315,14 +312,11 @@ private extension AIStudyViewModel {
             return result.reason != "pre_admission_aborted"
         } catch {
             if activeSendGeneration == attemptGen {
+                unresolvedLearnDraftAdmission = learnDraft
                 restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
-                if sessionKind == .learn {
-                    // A bridge error may arrive after admission. Require a fresh snapshot before another send.
-                    loadedTranscriptSessionId = nil
-                }
                 errorMessage = error.localizedDescription
             }
-            return false
+            return invokedSend && sessionKind == .learn
         }
     }
 

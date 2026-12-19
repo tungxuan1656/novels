@@ -339,6 +339,9 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     var sessions: [StudySessionSummary] = []
     var sendTurnCalls = 0
     var lastSentText: String?
+    var admittedLearnRequestIds: Set<String> = []
+    var onSend: ((StudyTurnMode?) async throws -> Void)?
+    var listError: (any Error)?
     var turnResult = PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)
     var lastSentContexts: [TurnBookContext] = []
     var lastSentUserSources: [StudySourceReference] = []
@@ -394,6 +397,9 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     }
 
     func listSessions(bookKey: String?) async throws -> [StudySessionSummary] {
+        if let listError {
+            throw listError
+        }
         listCalls += 1
         if gateList {
             await withCheckedContinuation { cont in
@@ -406,9 +412,12 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         return sessions
     }
 
-    func transcript(sessionId: Int, limit: Int?, beforeEntryId: Int?) async throws -> PiTranscriptSnapshot {
+    func transcript(
+        sessionId: Int, limit: Int?, beforeEntryId: Int?, learnRequestId: String?
+    ) async throws -> PiTranscriptSnapshot {
         PiTranscriptSnapshot(
-            session: sessions.first { $0.id == sessionId }, items: [], quizzes: [], interrupted: false
+            session: sessions.first { $0.id == sessionId }, items: [], quizzes: [], interrupted: false,
+            admittedLearnRequest: learnRequestId.map(admittedLearnRequestIds.contains) ?? false
         )
     }
 
@@ -476,6 +485,7 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         lastSentText = text
         lastSentContexts = contexts
         lastSentUserSources = userSources
+        try await onSend?(mode)
         return turnResult
     }
 }

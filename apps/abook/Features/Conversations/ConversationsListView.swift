@@ -170,17 +170,21 @@ private extension ConversationsListView {
                     systemImage: "bubble.left.and.bubble.right"
                 )
             } description: {
-                Text(
-                    kind == .learn
-                        ? String(
-                            localized: "learn.empty.description",
-                            defaultValue: "Chọn mục tiêu. AI sẽ hỏi từng câu và điều chỉnh theo câu trả lời."
-                        )
-                        : String(
-                            localized: "chat.empty.description",
-                            defaultValue: "Trao đổi, nghiên cứu hoặc hỏi về sách cùng AI."
-                        )
-                )
+                if let error = viewModel.errorMessage {
+                    Text(error).foregroundStyle(.red)
+                } else {
+                    Text(
+                        kind == .learn
+                            ? String(
+                                localized: "learn.empty.description",
+                                defaultValue: "Chọn mục tiêu. AI sẽ hỏi từng câu và điều chỉnh theo câu trả lời."
+                            )
+                            : String(
+                                localized: "chat.empty.description",
+                                defaultValue: "Trao đổi, nghiên cứu hoặc hỏi về sách cùng AI."
+                            )
+                    )
+                }
             } actions: {
                 Button(standaloneTitle) {
                     Task {

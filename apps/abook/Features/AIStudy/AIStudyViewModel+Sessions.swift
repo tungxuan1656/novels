@@ -122,11 +122,13 @@ extension AIStudyViewModel {
                 isLoadingTranscript = false
             }
         }
+        let pending = unresolvedLearnDraftAdmission.flatMap { $0.sessionId == sessionId ? $0 : nil }
         do {
             let snap = try await coordinator.transcript(
                 sessionId: sessionId,
                 limit: Self.transcriptPageSize,
-                beforeEntryId: nil
+                beforeEntryId: nil,
+                learnRequestId: pending?.requestId
             )
             guard transcriptLoadGeneration == gen, selectedSessionId == sessionId else { return }
             guard let session = snap.session else {
@@ -159,7 +161,7 @@ extension AIStudyViewModel {
                 spoilerGuardEnabled = session.spoilerGuardEnabled
             }
             refreshAttachmentStatus()
-            reconcileLearnDraftAdmission(session)
+            reconcileLearnDraftAdmission(pending, admitted: snap.admittedLearnRequest)
             if attachmentsChanged, sessionKind == .learn {
                 _ = validateAttachedPassage(attachedPassage, contexts: makeTurnContexts())
             }
@@ -172,13 +174,26 @@ extension AIStudyViewModel {
         }
     }
 
-    private func reconcileLearnDraftAdmission(_ session: StudySessionSummary) {
-        guard let unresolved = unresolvedLearnDraftAdmission, unresolved.sessionId == session.id else { return }
-        if let admitted = session.learnSubmissionId, admitted != unresolved.previousSubmissionId {
+    func reloadLearningTranscript() async {
+        guard sessionKind == .learn, !isBusyForTurn else { return }
+        await onPanelOpened()
+    }
+
+    private func reconcileLearnDraftAdmission(_ checked: LearnDraftSubmission?, admitted: Bool) {
+        guard let checked, unresolvedLearnDraftAdmission?.requestId == checked.requestId else { return }
+        unresolvedLearnDraftAdmission = nil
+        if admitted {
+            clearSubmittedLearnDraft(checked)
+        }
+    }
+
+    func clearSubmittedLearnDraft(_ submitted: LearnDraftSubmission) {
+        if draftText == submitted.text {
             draftText = ""
+        }
+        if attachedPassage == submitted.passage {
             attachedPassage = nil
         }
-        unresolvedLearnDraftAdmission = nil
     }
 
     func createNewSession() async {

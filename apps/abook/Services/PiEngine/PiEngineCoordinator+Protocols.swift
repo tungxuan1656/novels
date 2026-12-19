@@ -51,7 +51,9 @@ protocol StudyEngineControlling: AnyObject {
     func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot
     func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async
     func listSessions(bookKey: String?) async throws -> [StudySessionSummary]
-    func transcript(sessionId: Int, limit: Int?, beforeEntryId: Int?) async throws -> PiTranscriptSnapshot
+    func transcript(
+        sessionId: Int, limit: Int?, beforeEntryId: Int?, learnRequestId: String?
+    ) async throws -> PiTranscriptSnapshot
     // swiftlint:disable:next function_parameter_count
     func createSession(
         context: TurnBookContext?,
@@ -90,8 +92,10 @@ protocol StudyEngineControlling: AnyObject {
 }
 
 extension StudyEngineControlling {
-    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
-        try await transcript(sessionId: sessionId, limit: nil, beforeEntryId: nil)
+    func transcript(
+        sessionId: Int, limit: Int? = nil, beforeEntryId: Int? = nil
+    ) async throws -> PiTranscriptSnapshot {
+        try await transcript(sessionId: sessionId, limit: limit, beforeEntryId: beforeEntryId, learnRequestId: nil)
     }
 
     func createSession(

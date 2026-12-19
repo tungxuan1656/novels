@@ -37,8 +37,7 @@ struct AIStudyPanelView: View {
             }
         )) {
             if let followUp {
-                followUpPanel(followUp)
-                    .frame(minHeight: 440)
+                followUpPanel(followUp).modifier(LearnFollowUpSheetSize())
             }
         }
         .onDisappear { closeFollowUp() }
@@ -47,18 +46,16 @@ struct AIStudyPanelView: View {
         .task {
             viewModel.ensureBound()
             await viewModel.onPanelOpened()
-            if viewModel.selectedSession?.learning?.started == true {
-                onDiscardReaderGoal?()
-            } else if let readerGoal {
-                showsReaderUnitUnlock = viewModel.applyReaderGoal(readerGoal)
-            }
         }
         .modifier(LearnReaderUnitUnlock(
             isPresented: $showsReaderUnitUnlock, goal: readerGoal, viewModel: viewModel, discard: onDiscardReaderGoal
         ))
-        .onChange(of: viewModel.selectedSession?.learning?.started) { _, started in
-            if started == true {
+        .onChange(of: viewModel.isSelectedSessionTranscriptReady, initial: true) { _, ready in
+            guard ready else { return }
+            if viewModel.selectedSession?.learning?.started == true {
                 onDiscardReaderGoal?()
+            } else if let readerGoal {
+                showsReaderUnitUnlock = viewModel.applyReaderGoal(readerGoal)
             }
         }
         .sheet(isPresented: $viewModel.showSettingsSheet) {
@@ -208,7 +205,7 @@ private extension AIStudyPanelView {
                 Divider()
                 LearningQuestionDock(
                     question: question,
-                    canSubmit: !viewModel.isStreaming && !viewModel.isSelectedSessionReadOnly
+                    canSubmit: !viewModel.isBusyForTurn && !viewModel.isSelectedSessionReadOnly
                         && viewModel.isSelectedSessionTranscriptReady
                 ) { answer in
                     Task { await viewModel.submitLearnAnswer(answer) }
