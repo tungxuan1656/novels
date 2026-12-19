@@ -188,6 +188,59 @@ struct ReadAloudPlaybackTests {
         try await wait { player.phase == .playing }
     }
 
+    @Test func naturalCompletionLoadsNextChapterAndKeepsSpeed() async throws {
+        let fixture = PlaybackFixture()
+        var requestedChapters: [Int] = []
+        let player = fixture.player(rows: ["Last sentence"]) { index in
+            requestedChapters.append(index)
+            return index == 0 ? .init(index: 2, title: "Next chapter", rows: ["First sentence"]) : nil
+        }
+        defer { player.stop() }
+        player.rate = 1.5
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await wait { player.phase == .playing }
+        #expect(fixture.clips[0].rate == 1.5)
+        player.rate = 2
+        #expect(fixture.clips[0].rate == 2)
+        #expect(requestedChapters.isEmpty)
+        fixture.clips[0].finish()
+        #expect(player.phase == .loadingChapter)
+        try await fixture.speech.waitForCalls(2)
+        #expect(player.chapter.index == 2)
+        #expect(player.index == 0)
+        #expect(await fixture.speech.calls == ["Last sentence", "First sentence"])
+        await fixture.speech.complete(1)
+        try await wait { player.phase == .playing }
+        #expect(fixture.clips[1].rate == 2)
+        fixture.clips[1].finish()
+        try await wait { player.phase == .finished }
+        #expect(requestedChapters == [0, 2])
+    }
+
+    @Test func stopDuringChapterLoadDiscardsLateResult() async throws {
+        let fixture = PlaybackFixture()
+        let chapterGate = ControlledSpeech()
+        let player = fixture.player(rows: ["Last sentence"]) { _ in
+            _ = try await chapterGate.synthesize("hold")
+            return .init(index: 1, title: "Next chapter", rows: ["Must not synthesize"])
+        }
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await wait { player.phase == .playing }
+        fixture.clips[0].finish()
+        try await chapterGate.waitForCalls(1)
+        player.stop()
+        await chapterGate.complete(0)
+        await Task.yield()
+        #expect(player.chapter.index == 0)
+        #expect(player.phase == .ready)
+        #expect(await fixture.speech.calls == ["Last sentence"])
+    }
+
     private func wait(for condition: () -> Bool) async throws {
         for _ in 0 ..< 200 {
             if condition() {
@@ -235,6 +288,7 @@ private actor ControlledSpeech {
 private final class PlaybackFixture {
     final class Clip: ReadAloudAudio {
         let completion: @MainActor @Sendable (Bool) -> Void
+        var rate: Float = 1
         private(set) var starts = 0
         private(set) var paused = false
         private(set) var stopped = false
@@ -270,11 +324,12 @@ private final class PlaybackFixture {
     private(set) var clips: [Clip] = []
     private(set) var deactivations = 0
 
-    func player(rows: [String]) -> ReadAloudPlayback {
-        ReadAloudPlayback(rows: rows, makeAudio: { [weak self] _, completion in
-            let clip = Clip(completion: completion)
-            self?.clips.append(clip)
-            return clip
-        }, deactivateAudio: { [weak self] in self?.deactivations += 1 })
+    func player(rows: [String], nextChapter: ReadAloudPlayback.NextChapter? = nil) -> ReadAloudPlayback {
+        ReadAloudPlayback(chapter: .init(index: 0, title: "First", rows: rows), nextChapter: nextChapter,
+                          makeAudio: { [weak self] _, completion in
+                              let clip = Clip(completion: completion)
+                              self?.clips.append(clip)
+                              return clip
+                          }, deactivateAudio: { [weak self] in self?.deactivations += 1 })
     }
 }

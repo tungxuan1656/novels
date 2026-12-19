@@ -22,6 +22,7 @@ Docs → [ABook overview](../docs/abook/product/overview.md) · [Monorepo split 
 - [Learn answer controls and session management](task-abook-learn-session-controls.md).
 - Post-v1 Roadmap (`active`): [Locked Phases 4a → 7 (independent multi-book conversations, `Drew on`, annotations, `LearnHarness` loop, reading aids)](task-abook-post-v1-roadmap.md).
 - Phase 7: [EPUB read aloud via VieNeu-TTS](task-abook-epub-read-aloud.md).
+- [Read Aloud player controls and chapter continuation](task-abook-read-aloud-player.md).
 
 ## Novels — Platforms and Sync
 

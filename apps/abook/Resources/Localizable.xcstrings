@@ -2677,12 +2677,42 @@
         }
       }
     },
+    "readAloud.bookComplete" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đọc đến cuối sách."
+          }
+        }
+      }
+    },
     "readAloud.cancel" : {
       "localizations" : {
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hủy"
+          }
+        }
+      }
+    },
+    "readAloud.chapterFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể mở chương tiếp theo."
+          }
+        }
+      }
+    },
+    "readAloud.chapterProgress" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiến độ chương"
           }
         }
       }
@@ -2907,6 +2937,16 @@
         }
       }
     },
+    "readAloud.nextChapter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang mở chương tiếp theo…"
+          }
+        }
+      }
+    },
     "readAloud.pause" : {
       "localizations" : {
         "vi" : {
@@ -2963,6 +3003,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld / %lld câu"
+          }
+        }
+      }
+    },
+    "readAloud.rate" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tốc độ"
           }
         }
       }
@@ -3143,6 +3193,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chương này đã thay đổi hoặc không còn trên máy."
+          }
+        }
+      }
+    },
+    "readAloud.stop" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng"
+          }
+        }
+      }
+    },
+    "readAloud.synthesizing" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tạo giọng đọc…"
           }
         }
       }

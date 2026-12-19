@@ -39,6 +39,13 @@ struct ReadAloudTextTests {
         #expect(try ReadAloudText.rows(from: "Repeat.\nRepeat.") == ["Repeat.", "Repeat."])
     }
 
+    @Test func shortSentencesMergeWithinButNotAcrossBlocks() throws {
+        let text = "Hello there. It is me.\nNext block. Another line."
+        #expect(try ReadAloudText.rows(from: text) == ["Hello there. It is me.", "Next block. Another line."])
+        let long = "This sentence has several words and is deliberately not especially short."
+        #expect(try ReadAloudText.rows(from: "\(long) \(long)") == [long, long])
+    }
+
     @Test func oversizedChapterIsRejected() {
         let text = String(repeating: "a", count: ReadAloudText.maxTextBytes + 1)
         #expect(throws: ReadAloudText.PreparationError.tooLarge) {

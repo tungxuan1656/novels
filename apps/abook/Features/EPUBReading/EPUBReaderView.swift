@@ -161,7 +161,7 @@ struct EPUBReaderView: View {
                 )
             })
             .sheet(item: $readAloudSource) { source in
-                ReadAloudPlayerView(theme: theme, load: source.load) {
+                ReadAloudPlayerView(theme: theme, source: source) {
                     viewModel.isReadAloudSourceCurrent(source)
                 }
             }
