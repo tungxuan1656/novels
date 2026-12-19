@@ -61,6 +61,7 @@ final class AIStudyViewModel {
 
     var spoilerGuardEnabled = true
     var draftText = ""
+    var unresolvedLearnDraftAdmission: (sessionId: Int, previousSubmissionId: Int?)?
     var attachedPassage: PassageSelection?
     var pendingSpoilerPassage: PassageSelection?
     var quizSelections: [String: Int] = [:]

@@ -1,12 +1,37 @@
 import Foundation
 
 extension AIStudyViewModel {
-    func applyReaderGoal(_ goal: LearnReaderGoal) {
-        guard isSelectedSessionTranscriptReady, draftText.isEmpty, pendingSpoilerPassage == nil else { return }
+    func applyReaderGoal(_ goal: LearnReaderGoal) -> Bool {
+        guard isSelectedSessionTranscriptReady, draftText.isEmpty, pendingSpoilerPassage == nil else { return false }
         if let passage = goal.passage {
             requestAskAI(passage: passage)
+            if attachedPassage != nil {
+                draftText = goal.text
+            }
+        } else {
+            guard let context = makeTurnContexts().first(where: {
+                $0.bookKey == goal.bookKey && $0.importId == goal.importId
+            }) else {
+                errorMessage = BookToolError.revisionMismatch.localizedDescription
+                return false
+            }
+            if context.spoilerGuardEnabled, goal.unitIndex > context.maxAllowedUnit {
+                return true
+            }
+            draftText = goal.text
         }
-        if goal.passage == nil || attachedPassage != nil {
+        return false
+    }
+
+    func unlockReaderUnit(_ goal: LearnReaderGoal) async {
+        guard let attachment = selectedSession?.attachments.first(where: goal.matches) else {
+            errorMessage = BookToolError.revisionMismatch.localizedDescription
+            return
+        }
+        if attachment.spoilerGuardEnabled {
+            guard await toggleSpoilerGuard(for: attachment, enabled: false) else { return }
+        }
+        if draftText.isEmpty {
             draftText = goal.text
         }
     }

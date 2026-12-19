@@ -23,8 +23,8 @@ Both can attach multiple library books. Attachments, history, drafts and progres
 
 ## Interaction and recovery
 
-- Keep past learning steps, questions, answers and feedback in the timeline. A single pending question occupies the bottom interaction area, with accessible options, an explicit "I don't know" action, confidence and optional reasoning. Reveal correctness only after submission; keep the explanation available from the answered card.
-- Persist the question, option order, and accepted answer with the session. On reopening, restore the plan and exact open question. Offer explicit Retry if the answer was saved but the AI reply did not finish; do not send a second answer or resume the request automatically.
+- Keep past learning steps, questions, answers and feedback in the timeline. A single pending question occupies the bottom interaction area, with accessible options, an explicit "I don't know" action, confidence and optional reasoning. Reveal correctness only after submission; keep the explanation available from the answered card. Do not show raw provider reasoning in Learn.
+- Persist the question, option order, and accepted answer with the session. On reopening, restore the plan and exact open question. Offer explicit Retry if a goal or answer was saved but the AI reply did not finish. Do not restore an admitted goal as a fresh draft, duplicate an answer, or retry automatically.
 - Put contextual Ask a follow-up actions on teaching steps. A saved companion exchange opens in a sheet on compact screens and beside the lesson when space permits. It uses only the quoted teaching step and its own messages, with no direct book tools. It must not answer a pending question, reveal its answer key, move the plan, or appear in Chat Agent history.
 - Keep Spoiler Guard per book, including when a learning goal names unread material. Explain access limits and offer the existing explicit unlock, never silently broaden access. Source previews do not move reading progress.
 

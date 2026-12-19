@@ -354,6 +354,7 @@ nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendab
     let id: Int
     let kind: StudySessionKind
     let learning: LearningState?
+    let learnSubmissionId: Int?
     let followUp: LearnFollowUpReference?
     let bookKey: String
     let importId: String
@@ -384,20 +385,15 @@ nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendab
         interruptedTurn: StudyInterruptedTurn?,
         kind: StudySessionKind = .chat,
         learning: LearningState? = nil,
+        learnSubmissionId: Int? = nil,
         followUp: LearnFollowUpReference? = nil
     ) {
         let resolvedAttachments: [BookAttachment] = if let attachments {
             attachments
         } else if !bookKey.isEmpty {
-            [
-                BookAttachment(
-                    alias: "b1",
-                    bookKey: bookKey,
-                    importId: importId,
-                    title: "",
-                    spoilerGuardEnabled: spoilerGuardEnabled
-                ),
-            ]
+            [BookAttachment(
+                alias: "b1", bookKey: bookKey, importId: importId, title: "", spoilerGuardEnabled: spoilerGuardEnabled
+            )]
         } else {
             []
         }
@@ -406,6 +402,7 @@ nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendab
         self.id = id
         self.kind = kind
         self.learning = learning
+        self.learnSubmissionId = learnSubmissionId
         self.followUp = followUp
         self.attachments = resolvedAttachments
         self.nextAttachmentAliasIndex = max(1, resolvedNextIndex)

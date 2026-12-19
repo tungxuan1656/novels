@@ -1,4 +1,4 @@
-import { type Context } from "@earendil-works/chord/context";
+import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, defineTask, defineTool, GenerationTask, hook, hookTask, type Tx } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 

@@ -242,14 +242,22 @@ extension PDFReaderView {
     func openPDFGuidedAI(passage: PassageSelection? = nil) {
         guard let book = viewModel.book else { return }
         showStudyLoop = false
-        clearPDFSelection()
-        let unit = pdfUnitTitle(for: passage?.unitIndex ?? min(
-            viewModel.currentPageIndex,
-            viewModel.committedSpoilerUnit
-        ))
+        let unitIndex = passage?.unitIndex ?? viewModel.currentPageIndex
+        let unit = pdfUnitTitle(for: unitIndex)
         let goal = passage == nil
             ? String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
             : String(localized: "learn.reader.selectionGoal", defaultValue: "Giúp tôi học đoạn trích này.")
-        startLearningFromReader?(.pdf(book), LearnReaderGoal(text: goal, passage: passage))
+        Task {
+            let created = await startLearningFromReader?(
+                .pdf(book),
+                LearnReaderGoal(
+                    bookKey: BookFormat.pdf.bookKey(slug: book.id), importId: book.importId.uuidString,
+                    text: goal, passage: passage, unitIndex: unitIndex
+                )
+            )
+            if created == true, selectedPassage == passage {
+                clearPDFSelection()
+            }
+        }
     }
 }

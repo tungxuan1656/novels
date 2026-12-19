@@ -90,6 +90,7 @@ type RawStudySessionMeta = {
 };
 
 export type StudySessionMeta = {
+	learnSubmissionId?: SubmissionId;
 	id: number;
 	kind: StudySessionKind;
 	learning?: ReturnType<typeof learnerState>;
@@ -147,6 +148,7 @@ export function normalizeSessionMeta(raw: RawStudySessionMeta): StudySessionMeta
 		id: raw.id,
 		kind: raw.kind ?? "chat",
 		...(raw.kind === "learn" ? { learning: learnerState(raw.learnState) } : {}),
+		...(raw.learnSubmissionId !== undefined ? { learnSubmissionId: raw.learnSubmissionId } : {}),
 		...(raw.followUp ? { followUp: { ...raw.followUp } } : {}),
 		bookKey: primary?.bookKey ?? "",
 		importId: primary?.importId ?? "",
@@ -552,7 +554,7 @@ export class StudyEngineRuntime {
 				);
 				return {
 					session,
-					items: transcriptOf(entries, extraQuizIds),
+					items: transcriptOf(entries, extraQuizIds, session.kind === "learn"),
 					interrupted,
 					hasMoreOlder,
 					oldestEntryId,
@@ -575,7 +577,7 @@ export class StudyEngineRuntime {
 			const extraQuizIds = await this.resolveLegacyQuizIdsAcrossPageWritable(conversation, entries, oldestEntryId);
 			return {
 				session,
-				items: transcriptOf(entries, extraQuizIds),
+				items: transcriptOf(entries, extraQuizIds, session.kind === "learn"),
 				interrupted,
 				hasMoreOlder,
 				oldestEntryId,
@@ -1068,7 +1070,7 @@ export class StudyEngineRuntime {
 
 			let lastStreamedText = "";
 			let lastStreamedThinking = "";
-			stopWatchLoop = this.pumpWatchDeltas(watchHandle, params.sessionId, params.turnId, () => ({
+			stopWatchLoop = this.pumpWatchDeltas(watchHandle, params.sessionId, params.turnId, session.kind === "learn", () => ({
 				get text() {
 					return lastStreamedText;
 				},
@@ -1580,6 +1582,7 @@ export class StudyEngineRuntime {
 		watch: Awaited<ReturnType<Conversation["watch"]>>,
 		sessionId: number,
 		turnId: string,
+		hideThinking: boolean,
 		state: () => { text: string; thinking: string },
 	): () => void {
 		let stopped = false;
@@ -1590,7 +1593,7 @@ export class StudyEngineRuntime {
 			const partial = live?.generation?.message;
 			if (!partial) return;
 			const text = extractText(partial.content);
-			const thinking = extractThinking(partial.content);
+			const thinking = hideThinking ? "" : extractThinking(partial.content);
 			if (text.length > acc.text.length && text.startsWith(acc.text)) {
 				const delta = text.slice(acc.text.length);
 				acc.text = text;
@@ -1726,6 +1729,7 @@ function findUnresolvedLegacyQuizCallIds(entries: readonly EntryRecord[]): Set<s
 export function transcriptOf(
 	entries: readonly EntryRecord[],
 	extraQuizIds?: ReadonlyMap<string, string>,
+	hideThinking = false,
 ): TranscriptItem[] {
 	const items: TranscriptItem[] = [];
 	const localQuizIds = extractQuizIdsFromAssistantEntries(entries);
@@ -1764,7 +1768,7 @@ export function transcriptOf(
 					kind: "assistant",
 					entryId: entry.id,
 					text: extractText(blocks),
-					thinking: extractThinking(blocks),
+					thinking: hideThinking ? "" : extractThinking(blocks),
 					toolCalls: blocks
 						.filter((b) => b.type === "toolCall" && b.name !== "learn_ask_question")
 						.map((b) => ({

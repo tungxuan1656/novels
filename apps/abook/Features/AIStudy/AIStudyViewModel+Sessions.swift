@@ -66,10 +66,14 @@ extension AIStudyViewModel {
         }
         sessions = [pinned]
         selectedSessionId = pinned.id
-        if hasAttachmentChanged(previous: previousSelected, updated: pinned) {
-            invalidatePendingConsentAndPassages()
+        let attachmentsChanged = hasAttachmentChanged(previous: previousSelected, updated: pinned)
+        if attachmentsChanged {
+            invalidatePendingConsentAndPassages(preserveLearnPassage: true)
         }
         refreshAttachmentStatus()
+        if attachmentsChanged, sessionKind == .learn {
+            _ = validateAttachedPassage(attachedPassage, contexts: makeTurnContexts())
+        }
         if shouldReloadTranscript(
             sessionId: pinned.id,
             changedSessionId: changedSessionId,
@@ -135,13 +139,11 @@ extension AIStudyViewModel {
                 clearLoadedSessionState(resetSpoiler: true)
                 return
             }
+            let attachmentsChanged = hasAttachmentChanged(previous: selectedSession, updated: session)
             if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
-                let previous = sessions[idx]
                 sessions[idx] = session
-                if previous.attachments != session.attachments
-                    || previous.nextAttachmentAliasIndex != session.nextAttachmentAliasIndex
-                { // swiftlint:disable:this opening_brace
-                    invalidatePendingConsentAndPassages()
+                if attachmentsChanged {
+                    invalidatePendingConsentAndPassages(preserveLearnPassage: true)
                 }
             }
             transcriptItems = snap.items
@@ -157,6 +159,10 @@ extension AIStudyViewModel {
                 spoilerGuardEnabled = session.spoilerGuardEnabled
             }
             refreshAttachmentStatus()
+            reconcileLearnDraftAdmission(session)
+            if attachmentsChanged, sessionKind == .learn {
+                _ = validateAttachedPassage(attachedPassage, contexts: makeTurnContexts())
+            }
             loadedTranscriptSessionId = sessionId
         } catch {
             guard transcriptLoadGeneration == gen else { return }
@@ -164,6 +170,15 @@ extension AIStudyViewModel {
             spoilerGuardEnabled = true
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func reconcileLearnDraftAdmission(_ session: StudySessionSummary) {
+        guard let unresolved = unresolvedLearnDraftAdmission, unresolved.sessionId == session.id else { return }
+        if let admitted = session.learnSubmissionId, admitted != unresolved.previousSubmissionId {
+            draftText = ""
+            attachedPassage = nil
+        }
+        unresolvedLearnDraftAdmission = nil
     }
 
     func createNewSession() async {
@@ -253,6 +268,7 @@ extension AIStudyViewModel {
     }
 
     func clearLoadedSessionState(resetSpoiler: Bool) {
+        unresolvedLearnDraftAdmission = nil
         loadedTranscriptSessionId = nil
         transcriptItems = []
         quizzes = []
@@ -334,7 +350,7 @@ extension AIStudyViewModel {
                     if matchesReaderBook {
                         self.isBookDeleted = true
                     }
-                    if self.attachedPassage?.bookKey == changedKey {
+                    if self.sessionKind != .learn, self.attachedPassage?.bookKey == changedKey {
                         self.attachedPassage = nil
                     }
                     if self.pendingSpoilerPassage?.bookKey == changedKey {
@@ -345,7 +361,7 @@ extension AIStudyViewModel {
                     if matchesReaderBook, newImportId == nil || newImportId != self.currentImportId {
                         self.isBookRevisionStale = true
                     }
-                    if let passage = self.attachedPassage,
+                    if self.sessionKind != .learn, let passage = self.attachedPassage,
                        passage.bookKey == changedKey,
                        newImportId == nil || newImportId != passage.importId
                     { // swiftlint:disable:this opening_brace
@@ -363,8 +379,10 @@ extension AIStudyViewModel {
         }
     }
 
-    func invalidatePendingConsentAndPassages() {
-        attachedPassage = nil
+    func invalidatePendingConsentAndPassages(preserveLearnPassage: Bool = false) {
+        if !preserveLearnPassage || sessionKind != .learn {
+            attachedPassage = nil
+        }
         pendingSpoilerPassage = nil
         pendingConsentAction = nil
         pendingConsentAttachmentSignature = nil

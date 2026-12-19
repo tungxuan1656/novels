@@ -66,6 +66,7 @@ extension PiEngine {
             interruptedTurn: interrupted,
             kind: StudySessionKind(rawValue: dict["kind"] as? String ?? "") ?? .chat,
             learning: decodeMetadata(dict["learning"], as: LearningState.self),
+            learnSubmissionId: dict["learnSubmissionId"] as? Int,
             followUp: decodeMetadata(dict["followUp"], as: LearnFollowUpReference.self)
         )
     }

@@ -62,7 +62,7 @@ struct AppRoot: View {
         .environment(router.toast)
         .environment(settingsStore)
         .environment(\.startLearningFromReader) { item, goal in
-            Task { await startLearningFromReader(item, goal: goal) }
+            await startLearningFromReader(item, goal: goal)
         }
         .environment(\.openStudySource) { request in
             activeSourcePeek = request
@@ -152,8 +152,8 @@ struct AppRoot: View {
         }
     }
 
-    private func startLearningFromReader(_ item: LibraryItem, goal: LearnReaderGoal) async {
-        guard !isStartingReaderLesson else { return }
+    private func startLearningFromReader(_ item: LibraryItem, goal: LearnReaderGoal) async -> Bool {
+        guard !isStartingReaderLesson else { return false }
         isStartingReaderLesson = true
         defer { isStartingReaderLesson = false }
         let model = ConversationsListViewModel(
@@ -166,7 +166,7 @@ struct AppRoot: View {
         guard let session = await model.createConversation(attachedTo: item) else {
             if model.showSettingsSheet {
                 showsLearnSettings = true
-                return
+                return false
             }
             router.toast.show(
                 model.errorMessage ?? String(
@@ -175,11 +175,12 @@ struct AppRoot: View {
                 ),
                 type: .error
             )
-            return
+            return false
         }
         learnReaderGoals[session.id] = goal
         learnPath = [session.id]
         selectedTab = .learn
+        return true
     }
 
     @ViewBuilder

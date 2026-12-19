@@ -339,6 +339,7 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     var sessions: [StudySessionSummary] = []
     var sendTurnCalls = 0
     var lastSentText: String?
+    var turnResult = PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)
     var lastSentContexts: [TurnBookContext] = []
     var lastSentUserSources: [StudySourceReference] = []
     var listCalls = 0
@@ -475,6 +476,6 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         lastSentText = text
         lastSentContexts = contexts
         lastSentUserSources = userSources
-        return PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)
+        return turnResult
     }
 }

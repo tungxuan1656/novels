@@ -71,7 +71,7 @@ export function sseText(text) {
 	]);
 }
 
-export function sseToolCalls(calls, text) {
+export function sseToolCalls(calls, text, thinking, afterFirstChunk) {
 	const chunks = calls.map((call, index) =>
 		`data: ${JSON.stringify({
 			id: "chatcmpl-tool",
@@ -84,6 +84,7 @@ export function sseToolCalls(calls, text) {
 					delta: {
 						role: index === 0 ? "assistant" : undefined,
 						content: index === 0 ? text : undefined,
+						reasoning_content: index === 0 ? thinking : undefined,
 						tool_calls: [{ index, id: call.id, type: "function", function: { name: call.name, arguments: call.argumentsJSON } }],
 					},
 					finish_reason: null,
@@ -101,7 +102,17 @@ export function sseToolCalls(calls, text) {
 		})}\n\n`,
 		"data: [DONE]\n\n",
 	);
-	return streamSSE(chunks);
+	if (!afterFirstChunk) return streamSSE(chunks);
+	const encoder = new TextEncoder();
+	const stream = new ReadableStream({
+		async start(controller) {
+			controller.enqueue(encoder.encode(chunks[0]));
+			await afterFirstChunk;
+			for (const chunk of chunks.slice(1)) controller.enqueue(encoder.encode(chunk));
+			controller.close();
+		},
+	});
+	return new Response(stream, { headers: { "content-type": "text/event-stream" } });
 }
 
 export function openSqliteWithMode(dbPath, mode) {

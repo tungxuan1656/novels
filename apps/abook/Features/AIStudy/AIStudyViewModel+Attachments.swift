@@ -305,7 +305,7 @@ extension AIStudyViewModel {
         _ updated: StudySessionSummary,
         preservePassage: Bool = false
     ) {
-        if !preservePassage {
+        if !preservePassage, sessionKind != .learn {
             attachedPassage = nil
         }
         pendingSpoilerPassage = nil
@@ -321,6 +321,51 @@ extension AIStudyViewModel {
             sessions.insert(updated, at: 0)
         }
         refreshAttachmentStatus()
+        if sessionKind == .learn {
+            _ = validateAttachedPassage(attachedPassage, contexts: makeTurnContexts())
+        }
+    }
+
+    func validateAttachedPassage(_ passage: PassageSelection?, contexts: [TurnBookContext]) -> Bool {
+        guard let passage else { return true }
+        guard let context = contexts.first(where: {
+            $0.bookKey == passage.bookKey && $0.importId == passage.importId
+        }) else {
+            if sessionKind != .learn {
+                attachedPassage = nil
+            }
+            errorMessage = BookToolError.revisionMismatch.localizedDescription
+            return false
+        }
+        let result = bookToolService.validatePassageSelection(
+            context: context,
+            unitIndex: passage.unitIndex,
+            selectedText: passage.text
+        )
+        // swiftlint:disable switch_case_alignment
+        switch result {
+            case .allowed:
+                return true
+            case .spoilerBlocked:
+                pendingSpoilerPassage = passage
+                return false
+            case .witnessMismatch:
+                if sessionKind != .learn {
+                    attachedPassage = nil
+                }
+                errorMessage = String(
+                    localized: "ai.error.passageMismatch",
+                    defaultValue: "Đoạn trích không khớp với nội dung chương/trang hiện tại."
+                )
+                return false
+            case .revisionMismatch:
+                if sessionKind != .learn {
+                    attachedPassage = nil
+                }
+                errorMessage = BookToolError.revisionMismatch.localizedDescription
+                return false
+        }
+        // swiftlint:enable switch_case_alignment
     }
 
     func makeTurnContexts(forSessionCreation: Bool = false) -> [TurnBookContext] {

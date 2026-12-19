@@ -203,42 +203,6 @@ private extension AIStudyViewModel {
         await executeSend(action: action, model: model, provider: provider)
     }
 
-    func validateAttachedPassage(_ passage: PassageSelection?, contexts: [TurnBookContext]) -> Bool {
-        guard let passage else { return true }
-        guard let context = contexts.first(where: {
-            $0.bookKey == passage.bookKey && $0.importId == passage.importId
-        }) else {
-            attachedPassage = nil
-            errorMessage = BookToolError.revisionMismatch.localizedDescription
-            return false
-        }
-        let result = bookToolService.validatePassageSelection(
-            context: context,
-            unitIndex: passage.unitIndex,
-            selectedText: passage.text
-        )
-        // swiftlint:disable switch_case_alignment
-        switch result {
-            case .allowed:
-                return true
-            case .spoilerBlocked:
-                pendingSpoilerPassage = passage
-                return false
-            case .witnessMismatch:
-                attachedPassage = nil
-                errorMessage = String(
-                    localized: "ai.error.passageMismatch",
-                    defaultValue: "Đoạn trích không khớp với nội dung chương/trang hiện tại."
-                )
-                return false
-            case .revisionMismatch:
-                attachedPassage = nil
-                errorMessage = BookToolError.revisionMismatch.localizedDescription
-                return false
-        }
-        // swiftlint:enable switch_case_alignment
-    }
-
     func executeSend(action: PendingAISendAction, model: ActiveModelSelection, provider: AIProviderConfig) async {
         errorMessage = nil
         let previousDraft = draftText
@@ -312,8 +276,12 @@ private extension AIStudyViewModel {
             let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let userSources = makeUserSources(action: action, passage: previousPassage, contexts: prepared.contexts)
             if action == .draft {
-                draftText = ""
-                attachedPassage = nil
+                if sessionKind == .learn {
+                    unresolvedLearnDraftAdmission = (prepared.sessionId, selectedSession?.learnSubmissionId)
+                } else {
+                    draftText = ""
+                    attachedPassage = nil
+                }
             }
             let result = try await coordinator.sendTurn(
                 ownerId: ownerId,
@@ -330,6 +298,13 @@ private extension AIStudyViewModel {
                 thinkingLevel: settingsStore.aiThinkingLevel,
                 mode: turnMode(for: action)
             )
+            if action == .draft, sessionKind == .learn {
+                unresolvedLearnDraftAdmission = nil
+                if result.reason != "pre_admission_aborted" {
+                    draftText = ""
+                    attachedPassage = nil
+                }
+            }
             handleCompletedSendResult(
                 result,
                 attemptGen: attemptGen,
@@ -341,6 +316,10 @@ private extension AIStudyViewModel {
         } catch {
             if activeSendGeneration == attemptGen {
                 restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
+                if sessionKind == .learn {
+                    // A bridge error may arrive after admission. Require a fresh snapshot before another send.
+                    loadedTranscriptSessionId = nil
+                }
                 errorMessage = error.localizedDescription
             }
             return false
@@ -450,7 +429,7 @@ private extension AIStudyViewModel {
         previousDraft: String,
         previousPassage: PassageSelection?
     ) {
-        guard action == .draft else { return }
+        guard action == .draft, sessionKind != .learn else { return }
         if draftText.isEmpty {
             draftText = previousDraft
         }

@@ -6,6 +6,7 @@ import test from "node:test";
 import { openSqliteWithMode, providerConfig, sseText, sseToolCalls, StudyEngineRuntime } from "./helpers/runtime.mjs";
 
 const model = { provider: "mock-local", modelId: "mock-model" };
+const answerLeak = "The correct choice is Two";
 const defaults = { presetId: "qa_tutor", presetPrompt: "", model };
 const question = (id, prompt, stage) => ({
 	id, name: "learn_ask_question", argumentsJSON: JSON.stringify({
@@ -17,8 +18,16 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 	const directory = await mkdtemp(join(tmpdir(), "abook-learn-"));
 	const db = join(directory, "sessions.sqlite");
 	const requests = [];
+	const events = [];
+	const streamedText = Promise.withResolvers();
+	globalThis.window = { webkit: { messageHandlers: { pi: { postMessage: async ({ params }) => {
+		events.push(params);
+		if (params.type === "text_delta") streamedText.resolve();
+	} } } } };
 	const responses = [
-		() => sseToolCalls([question("first", "Diagnostic")], "A teaching excerpt on counting."),
+		() => sseToolCalls([question("first", "Diagnostic")], "A teaching excerpt on counting.", answerLeak, Promise.race([
+			streamedText.promise, new Promise(resolve => setTimeout(resolve, 500)),
+		])),
 		() => sseToolCalls([
 			question("repair", "Try another example", "check"),
 			{ id: "plan", name: "learn_set_plan", argumentsJSON: '{"topics":["Counting"],"current":0}' },
@@ -57,6 +66,11 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		const started = await turn(learn, { text: "Learn to count" });
 		assert.equal(started.status, "done");
 		assert.equal(requests.length, 1);
+		const admitted = await rt.getTranscript(learn.id);
+		assert.equal(typeof admitted.session.learnSubmissionId, "number");
+		assert.equal(admitted.items.find(item => item.kind === "assistant" && item.text.includes("teaching excerpt")).thinking, "");
+		assert.ok(events.some(event => event.sessionId === learn.id && event.type === "text_delta"));
+		assert.ok(!events.some(event => event.sessionId === learn.id && event.type === "thinking_delta"));
 		await rt.closeHarness();
 		rt = await open();
 		const snapshot = await rt.getTranscript(learn.id);
@@ -64,7 +78,8 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		assert.equal(pending.prompt, "Diagnostic");
 		assert.equal(pending.stage, "probe");
 		assert.equal(pending.correctOption, undefined);
-		assert.doesNotMatch(JSON.stringify(snapshot), /Private explanation/);
+		assert.doesNotMatch(JSON.stringify(snapshot), /Private explanation|The correct choice is Two/);
+		assert.equal(snapshot.session.learnSubmissionId, admitted.session.learnSubmissionId);
 		await assert.rejects(turn(learn, { continueInterrupted: true }), /cannot be continued/);
 		const learnAnswer = { questionId: pending.id, option: 0, confidence: 95, reasoning: "I counted once" };
 		await assert.rejects(turn(learn, { learnAnswer: { ...learnAnswer, option: 22 } }), /Invalid learning answer/);
@@ -127,6 +142,7 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		assert.deepEqual((await rt.listSessions()).map(s => s.id), [chat.id]);
 	} finally {
 		await rt.closeHarness();
+		delete globalThis.window;
 		await rm(directory, { recursive: true, force: true });
 	}
 });

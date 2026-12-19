@@ -7,6 +7,7 @@ struct AIStudyPanelView: View {
     @State private var showsLearningPlan = false
     @State private var followUp: AIStudyViewModel?
     @State private var showsCompanion = false
+    @State private var showsReaderUnitUnlock = false
     @Bindable var viewModel: AIStudyViewModel
     let settingsStore: SettingsStore
     var showsCloseButton = true
@@ -49,9 +50,12 @@ struct AIStudyPanelView: View {
             if viewModel.selectedSession?.learning?.started == true {
                 onDiscardReaderGoal?()
             } else if let readerGoal {
-                viewModel.applyReaderGoal(readerGoal)
+                showsReaderUnitUnlock = viewModel.applyReaderGoal(readerGoal)
             }
         }
+        .modifier(LearnReaderUnitUnlock(
+            isPresented: $showsReaderUnitUnlock, goal: readerGoal, viewModel: viewModel, discard: onDiscardReaderGoal
+        ))
         .onChange(of: viewModel.selectedSession?.learning?.started) { _, started in
             if started == true {
                 onDiscardReaderGoal?()
