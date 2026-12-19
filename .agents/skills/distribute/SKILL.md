@@ -33,13 +33,13 @@ Build the selected app's iOS `Release` archive, export a signed IPA, and upload 
    ./scripts/distribute.sh novels
    ./scripts/distribute.sh abook
    ```
-   Or invoke Fastlane directly:
+   Or invoke Fastlane directly with Bundler:
    ```bash
-   fastlane ios distribute app:abook
-   # equivalent: APP=abook fastlane ios distribute
+   bundle exec fastlane ios distribute app:abook
+   # equivalent: APP=abook bundle exec fastlane ios distribute
    ```
    - Use `NotificationTimeoutSeconds: 600` (archiving + Diawi upload typically takes ~2–4 minutes).
-   - Do not use `bundle exec fastlane` unless Bundler gems are installed; system `fastlane` (`/opt/homebrew/bin/fastlane`) works directly in this repo.
+   - `scripts/distribute.sh` runs `bundle exec fastlane` against the committed `Gemfile.lock` (installing gems into `vendor/bundle/` on first run); system `fastlane` is not used.
    - Optional overrides: `export_method:...`, `output_name:...`, `path:...` (for example `./scripts/distribute.sh abook output_name:abook-prerelease.ipa`). `distribute` uploads the exact path Gym returns; standalone `upload` applies Gym's naming rules (`output_name:review-build` resolves to `review-build.ipa`, `output_name:review-build.IPA` to `review-build.IPA.ipa`).
    - Passing `path:<ipa>` skips the build and uploads that existing IPA. Relative paths resolve from the repo root (e.g. `path:build/ios/abook/app-release.ipa`), not from `fastlane/`.
    - Before uploading, the lane reads the IPA ZIP by exact path (no wildcard matching), requires exactly one app-level `Payload/<App>.app/Info.plist` even when ZIP entries share the same name, and aborts if `CFBundleIdentifier` does not match the selected app (`com.tungxuan.novels` or `com.tungxuan.abook`).

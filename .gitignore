@@ -38,6 +38,10 @@ Package.resolved
 *.env
 .env.*
 
+# Bundler (local gems installed by scripts/distribute.sh)
+.bundle/
+vendor/bundle/
+
 # Fastlane
 fastlane/report.xml
 fastlane/Preview.html

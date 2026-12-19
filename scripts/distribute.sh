@@ -12,7 +12,7 @@ usage() {
 Usage: ./scripts/distribute.sh <novels|abook> [fastlane options...]
 
 Builds the selected app's Release IPA and uploads it to Diawi via Fastlane.
-Under the hood: fastlane ios distribute app:<name>
+Under the hood: bundle exec fastlane ios distribute app:<name>
 
 Examples:
   ./scripts/distribute.sh novels
@@ -59,9 +59,18 @@ for arg in "$@"; do
   esac
 done
 
-if ! command -v fastlane >/dev/null 2>&1; then
-  echo "fastlane not found; install it (brew install fastlane or gem install fastlane)." >&2
+if ! command -v bundle >/dev/null 2>&1; then
+  echo "bundler not found; install Ruby with Bundler (gem install bundler)." >&2
   exit 1
 fi
 
-exec env APP="$APP" fastlane ios distribute app:"$APP" "$@"
+# Keep gems inside the repo so Bundler never writes to system gem directories.
+export BUNDLE_PATH="${BUNDLE_PATH:-$REPO_ROOT/vendor/bundle}"
+export BUNDLE_GEMFILE="$REPO_ROOT/Gemfile"
+
+if ! bundle check >/dev/null 2>&1; then
+  echo "Installing Fastlane gems with Bundler (bundle install)..." >&2
+  bundle install
+fi
+
+exec env APP="$APP" bundle exec fastlane ios distribute app:"$APP" "$@"
