@@ -29,7 +29,8 @@ final class EPUBReaderViewModel {
     var isLoading = true
     var errorMessage: String?
     var chapterLoadError: String?
-    @ObservationIgnored private(set) var isHorizontalSwipeBlocked = false
+    @ObservationIgnored private var hasActiveSelection = false
+    @ObservationIgnored private var selectionEndedAt: ContinuousClock.Instant?
     @ObservationIgnored var liveProgressSampler: EPUBProgressSampler?
 
     var isSearchPeeking: Bool {
@@ -282,7 +283,8 @@ final class EPUBReaderViewModel {
         latestScrollProgress = pendingRestoreProgress
         lastSavedProgress = nil
         hasUnsavedScrollProgress = false
-        isHorizontalSwipeBlocked = false
+        hasActiveSelection = false
+        selectionEndedAt = nil
     }
 
     func scheduleDebouncedSave() {
@@ -360,9 +362,19 @@ extension EPUBReaderViewModel {
         scheduleDebouncedSave()
     }
 
-    func handleBridgeSwipeBlocked(generation: Int, isBlocked: Bool) {
+    func handleSelectionActivity(
+        generation: Int, hasSelection: Bool, now: ContinuousClock.Instant = .now
+    ) {
         guard generation == loadGeneration else { return }
-        isHorizontalSwipeBlocked = isBlocked
+        if hasActiveSelection, !hasSelection {
+            selectionEndedAt = now
+        }
+        hasActiveSelection = hasSelection
+    }
+
+    func isSelectionPagingBlocked(now: ContinuousClock.Instant = .now) -> Bool {
+        // A drag can collapse a selection before UIKit delivers its end event.
+        hasActiveSelection || (selectionEndedAt.map { now - $0 < .milliseconds(350) } ?? false)
     }
 }
 

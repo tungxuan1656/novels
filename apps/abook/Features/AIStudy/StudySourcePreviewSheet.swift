@@ -44,10 +44,12 @@ struct StudySourcePreviewSheet: View {
             .navigationTitle(navigationTitleText)
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(DesignTokens.surface, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             #endif
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "common.close", defaultValue: "Đóng"), action: onClose)
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(role: .close, action: onClose)
                             .accessibilityIdentifier("studySourcePreviewCloseButton")
                     }
                 }
@@ -117,7 +119,7 @@ private struct EPUBSourcePreviewBody: View {
                     liveLandingRequest: nil,
                     onReady: { viewModel.handleBridgeReady(generation: $0, progress: $1) },
                     onScroll: { _, _ in },
-                    onSwipeBlockedChange: { _, _ in },
+                    onSelectionActivityChange: { _, _ in },
                     onNavigateInternal: { _, _ in },
                     onLoadFailed: { viewModel.handleChapterLoadFailure(generation: $0, message: $1) },
                     pagerDriver: nil

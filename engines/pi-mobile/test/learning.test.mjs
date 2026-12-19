@@ -147,6 +147,17 @@ test("learning pauses across reopen, accepts one answer, and uses it for the nex
 		assert.equal((await rt.getTranscript(learn.id)).interrupted, false);
 		await assert.rejects(turn(learn, { continueInterrupted: true }), /cannot be continued/);
 		assert.equal((await openFollowUp(reference)).id, side.id);
+		const titleBefore = await rt.getTranscript(learn.id);
+		await assert.rejects(rt.renameSession(learn.id, " \n "), /Invalid conversation title/);
+		await assert.rejects(rt.renameSession(learn.id, "x".repeat(121)), /Invalid conversation title/);
+		await assert.rejects(rt.renameSession(side.id, "Not allowed"), /Study session not found/);
+		await rt.renameSession(learn.id, "  Số\n đếm  ");
+		await rt.renameSession(chat.id, "Hội thoại thử");
+		await rt.closeHarness();
+		rt = await open();
+		const renamed = await rt.getTranscript(learn.id);
+		assert.deepEqual(renamed, { ...titleBefore, session: { ...titleBefore.session, title: "Số đếm" } });
+		assert.equal((await rt.listSessions()).find(session => session.id === chat.id).title, "Hội thoại thử");
 		const { purgedSessionIds } = await rt.deleteSession(learn.id);
 		assert.deepEqual(new Set(purgedSessionIds), new Set([learn.id, side.id]));
 		assert.deepEqual((await rt.listSessions()).map(s => s.id), [chat.id]);

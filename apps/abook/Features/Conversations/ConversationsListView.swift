@@ -9,6 +9,8 @@ struct ConversationsListView: View {
     let kind: StudySessionKind
 
     @State private var viewModel: ConversationsListViewModel
+    @State private var renameTarget: StudySessionSummary?
+    @State private var renameDraft = ""
 
     init(
         navigationPath: Binding<[Int]>,
@@ -106,7 +108,9 @@ struct ConversationsListView: View {
                 }
             }
             .alert(
-                String(localized: "ai.session.deleteTitle", defaultValue: "Xóa phiên học này?"),
+                kind == .learn
+                    ? String(localized: "ai.session.deleteTitle", defaultValue: "Xóa phiên học này?")
+                    : String(localized: "conversations.deleteTitle", defaultValue: "Xóa phiên hội thoại này?"),
                 isPresented: Binding(
                     get: { viewModel.pendingDeleteSession != nil },
                     set: {
@@ -131,6 +135,27 @@ struct ConversationsListView: View {
                     )
                 )
             }
+            .alert(
+                renameTitle,
+                isPresented: Binding(
+                    get: { renameTarget != nil },
+                    set: {
+                        if !$0 {
+                            renameTarget = nil
+                        }
+                    }
+                ),
+                presenting: renameTarget
+            ) { session in
+                TextField(renameTitle, text: $renameDraft)
+                Button(String(localized: "common.save", defaultValue: "Lưu")) {
+                    let title = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { await viewModel.renameSession(session, title: title) }
+                }
+                .disabled(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || renameDraft.utf16
+                    .count > 120)
+                Button(String(localized: "common.cancel", defaultValue: "Hủy"), role: .cancel) {}
+            }
             .task {
                 await viewModel.load()
             }
@@ -138,6 +163,10 @@ struct ConversationsListView: View {
 }
 
 private extension ConversationsListView {
+    var renameTitle: String {
+        String(localized: "ai.session.rename", defaultValue: "Đổi tên phiên")
+    }
+
     var listTitle: String {
         kind == .learn
             ? String(localized: "learn.title", defaultValue: "Học cùng sách")
@@ -247,30 +276,25 @@ private extension ConversationsListView {
         }
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) {
+            Button {
                 viewModel.pendingDeleteSession = row.session
             } label: {
                 Label(String(localized: "common.delete", defaultValue: "Xóa"), systemImage: "trash")
             }
             .tint(DesignTokens.error)
         }
-        #else
-        .contextMenu { rowContextMenu(row) }
         #endif
+        .contextMenu {
+            Button(renameTitle, systemImage: "pencil") {
+                renameDraft = row.session.title
+                renameTarget = row.session
+            }
+            Button(String(localized: "common.delete", defaultValue: "Xóa"), systemImage: "trash", role: .destructive) {
+                viewModel.pendingDeleteSession = row.session
+            }
+        }
         .accessibilityIdentifier("conversations.row.\(row.id)")
     }
-
-    #if os(macOS)
-    func rowContextMenu(_ row: ConversationsListViewModel.Row) -> some View {
-        Button(
-            String(localized: "common.delete", defaultValue: "Xóa"),
-            systemImage: "trash",
-            role: .destructive
-        ) {
-            viewModel.pendingDeleteSession = row.session
-        }
-    }
-    #endif
 
     @ViewBuilder
     func attachmentSubtitle(for row: ConversationsListViewModel.Row) -> some View {

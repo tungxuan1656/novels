@@ -21,11 +21,11 @@ struct PDFReaderView: View {
     @State private var showSearch = false
     @State var showAnnotations = false
     @State var showStudyLoop = false
+    @State var startsGuidedLearnOnDismiss = false
     @State var showAIPanel = false
     @State var studyViewModel: AIStudyViewModel?
     @State var annotationsModel = BookAnnotationsModel()
     @State var studyLoopModel = BookStudyLoopModel()
-    @State var selectedPassage: PassageSelection?
     @State var selectedLocator: AnnotationLocator?
     @State var selectionHint: String?
     @State var clearSelectionTrigger = 0
@@ -68,7 +68,7 @@ struct PDFReaderView: View {
             }
 
             if viewModel.book != nil,
-               viewModel.searchOrigin != nil || selectedPassage != nil || selectionHint != nil
+               viewModel.searchOrigin != nil || selectedLocator != nil || selectionHint != nil
             { // swiftlint:disable:this opening_brace
                 VStack(spacing: DesignTokens.spacing8) {
                     Spacer()
@@ -78,13 +78,11 @@ struct PDFReaderView: View {
                         }
                         .padding(.horizontal, DesignTokens.spacing16)
                     }
-                    if let passage = selectedPassage {
-                        AskAIPassagePill(
+                    if selectedLocator != nil {
+                        SelectionActionBar(
                             theme: theme,
-                            onHighlight: selectedLocator != nil ? { highlightSelectedPDFPassage() } : nil,
-                            onAddNote: selectedLocator != nil ? { beginNoteForSelectedPDFPassage() } : nil,
-                            onAskAI: { handleAskAI(passage: passage) },
-                            onLearn: { openPDFGuidedAI(passage: passage) },
+                            onHighlight: { highlightSelectedPDFPassage() },
+                            onAddNote: { beginNoteForSelectedPDFPassage() },
                             onDismiss: { clearPDFSelection() }
                         )
                         .padding(.horizontal, DesignTokens.spacing16)
@@ -103,20 +101,7 @@ struct PDFReaderView: View {
                 .padding(.bottom, DesignTokens.spacing8)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if viewModel.book != nil {
-                ReaderBottomFloatingBar(
-                    theme: theme,
-                    format: .pdf,
-                    isActive: isActive,
-                    onStudy: {
-                        loadStudyLoopIfReady()
-                        showStudyLoop = true
-                    },
-                    onAI: { toggleAIPanel() }
-                )
-            }
-        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomFloatingBar }
         .background(theme.background)
         .environment(\.colorScheme, theme.preferredColorScheme)
         .navigationBarBackButtonHidden(true)
@@ -148,9 +133,15 @@ struct PDFReaderView: View {
             .sheet(isPresented: $showAnnotations) {
                 pdfAnnotationsSheet
             }
-            .sheet(isPresented: $showStudyLoop) {
-                pdfStudyLoopSheet
-            }
+            .sheet(
+                isPresented: $showStudyLoop,
+                onDismiss: {
+                    guard startsGuidedLearnOnDismiss else { return }
+                    startsGuidedLearnOnDismiss = false
+                    openPDFGuidedAI()
+                },
+                content: { pdfStudyLoopSheet }
+            )
             .sheet(
                 isPresented: Binding(
                     get: { !showAnnotations && annotationsModel.isNoteEditorPresented },
@@ -175,6 +166,7 @@ struct PDFReaderView: View {
                 }
             }
             .onChange(of: viewModel.book?.importId) { _, newImportId in
+                loadStudyLoopIfReady()
                 if let newImportId {
                     studyViewModel?.updateCurrentImportId(newImportId.uuidString)
                     loadAnnotationsIfReady()
@@ -183,8 +175,19 @@ struct PDFReaderView: View {
             .onAppear {
                 viewModel.loadBookIfNeeded()
                 loadAnnotationsIfReady()
+                loadStudyLoopIfReady()
                 studyViewModel?.ensureBound()
                 applyPendingOutlineSelection()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .abookStudyLoopDidChange)) { notification in
+                guard let book = viewModel.book,
+                      notification.userInfo?["bookKey"] as? String == BookFormat.pdf.bookKey(slug: book.id),
+                      notification.userInfo?["importId"] as? String == book.importId.uuidString
+                else { return }
+                loadStudyLoopIfReady()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .abookLibraryDidChange)) { _ in
+                loadStudyLoopIfReady()
             }
             .onChange(of: selectedTarget) { _, _ in
                 applyPendingOutlineSelection()
@@ -195,7 +198,6 @@ struct PDFReaderView: View {
                 }
             }
             .onDisappear {
-                selectedPassage = nil
                 selectedLocator = nil
                 selectionHint = nil
                 studyViewModel?.teardown()
@@ -206,6 +208,20 @@ struct PDFReaderView: View {
 }
 
 private extension PDFReaderView {
+    @ViewBuilder var bottomFloatingBar: some View {
+        if let book = viewModel.book {
+            ReaderBottomFloatingBar(
+                theme: theme,
+                format: .pdf,
+                isActive: isActive,
+                hasSavedStudy: studyLoopModel.hasSavedStudyLoop,
+                onLearn: { Task { _ = await startLearningFromReader?(.pdf(book), nil) } },
+                onSavedStudy: openSavedStudyLoop,
+                onAI: { toggleAIPanel() }
+            )
+        }
+    }
+
     @ViewBuilder
     var contentBody: some View {
         if viewModel.isLoading {
@@ -269,7 +285,7 @@ private extension PDFReaderView {
 
                 HStack(spacing: ReaderHeaderLayout.actionSpacing) {
                     HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "note.text", theme: theme) {
+                        ReaderPillButton(symbol: "note.text", theme: theme, glyphShift: 6) {
                             loadAnnotationsIfReady()
                             showAnnotations = true
                         }
@@ -277,7 +293,7 @@ private extension PDFReaderView {
                         .accessibilityIdentifier("pdfAnnotationsButton")
                         .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
 
-                        ReaderPillButton(symbol: "magnifyingglass", theme: theme) {
+                        ReaderPillButton(symbol: "magnifyingglass", theme: theme, glyphShift: -6) {
                             showSearch = true
                         }
                         .disabled(viewModel.book == nil)
@@ -295,14 +311,14 @@ private extension PDFReaderView {
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
                     HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
+                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true, glyphShift: 6) {
                             viewModel.goPrevPage()
                         }
                         .disabled(!viewModel.canGoPrev)
                         .accessibilityIdentifier("pdfPrevPageButton")
                         .accessibilityLabel(String(localized: "pdf.previousPage", defaultValue: "Trang trước"))
 
-                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
+                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true, glyphShift: -6) {
                             viewModel.goNextPage()
                         }
                         .disabled(!viewModel.canGoNext)

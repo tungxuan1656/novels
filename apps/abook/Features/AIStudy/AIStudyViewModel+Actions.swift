@@ -1,17 +1,6 @@
 import Foundation
 
 extension AIStudyViewModel {
-    var thinkingLevel: AIThinkingLevel {
-        _ = configurationVersion
-        return settingsStore.aiThinkingLevel
-    }
-
-    func setThinkingLevel(_ level: AIThinkingLevel) {
-        settingsStore.aiThinkingLevel = level
-        settingsStore.save()
-        configurationVersion += 1
-    }
-
     func requestAskAI(passage: PassageSelection) {
         guard !isStreaming, !isStandaloneMode || sessionKind == .learn else { return }
         errorMessage = nil
@@ -125,7 +114,7 @@ extension AIStudyViewModel {
     }
 
     func submitLearnAnswer(_ answer: LearnAnswer) async {
-        guard sessionKind == .learn, selectedSession?.learning?.pendingQuestion?.id == answer.questionId else { return }
+        guard visibleLearnQuestion?.id == answer.questionId else { return }
         await submitAction(.learnAnswer(answer))
     }
 
@@ -216,6 +205,7 @@ private extension AIStudyViewModel {
         defer {
             if activeSendGeneration == attemptGen {
                 isStreaming = false
+                pendingChatMessage = nil
                 streamingText = ""
                 streamingThinking = ""
                 if pendingSessionRefresh {
@@ -274,12 +264,16 @@ private extension AIStudyViewModel {
                 provider: provider
             ) else { return false }
             let userSources = makeUserSources(action: action, passage: previousPassage, contexts: prepared.contexts)
+            let userText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let requestId = UUID().uuidString
             if action == .draft, sessionKind == .learn {
                 learnDraft = LearnDraftSubmission(
                     sessionId: prepared.sessionId, requestId: requestId, text: previousDraft, passage: previousPassage
                 )
             } else if action == .draft {
+                if let userText {
+                    pendingChatMessage = (userText, userSources)
+                }
                 draftText = ""
                 attachedPassage = nil
             }
@@ -289,7 +283,7 @@ private extension AIStudyViewModel {
                 sessionId: prepared.sessionId,
                 contexts: prepared.contexts,
                 userSources: userSources,
-                text: action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil,
+                text: userText,
                 continueInterrupted: action == .continueInterrupted,
                 presetId: .qaTutor,
                 presetPrompt: "",
@@ -445,7 +439,10 @@ private extension AIStudyViewModel {
         let created = try await coordinator.createSession(
             context: context,
             bookTitle: bookTitle,
-            title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
+            title: String(
+                localized: "conversations.defaultTitle",
+                defaultValue: "Phiên hội thoại \(sessions.count + 1)"
+            ),
             presetId: .qaTutor,
             model: model
         )

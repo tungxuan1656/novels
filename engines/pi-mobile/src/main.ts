@@ -81,6 +81,10 @@ onCommand(
 	}) => requireRuntime().updateAttachments(params),
 );
 
+onCommand("session.rename", async (params: { sessionId: number; title: string }) => {
+	await requireRuntime().renameSession(params.sessionId, params.title);
+	return { renamed: true };
+});
 onCommand("session.delete", (params: { sessionId: number; deferClearPending?: boolean }) =>
 	requireRuntime().deleteSession(params.sessionId, { deferClearPending: params.deferClearPending }),
 );

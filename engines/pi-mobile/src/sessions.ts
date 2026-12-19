@@ -699,6 +699,26 @@ export class StudyEngineRuntime {
 		return { ...reference, excerpt: item.text.slice(0, 6_000) };
 	}
 
+	async renameSession(sessionId: number, rawTitle: string): Promise<void> {
+		if (typeof rawTitle !== "string") throw new Error("Invalid conversation title");
+		const title = rawTitle.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
+		if (!title || title.length > 120) throw new Error("Invalid conversation title");
+		if (this.isDeleting) throw new Error("Cannot rename a conversation during deletion");
+		this.activeHarnessOps += 1;
+		try {
+			await this.ensureWritableAndRecovered();
+			const root = await this.requireHarness().root(BG_CONTEXT);
+			await root.commit(async (tx) => {
+				const doc = await tx.doc(StudySessionsDoc, root.id);
+				const session = doc.sessions.find((item) => item.id === sessionId && item.kind !== "followUp");
+				if (!session) throw new Error(`Study session not found: ${sessionId}`);
+				session.title = title;
+			}, BG_CONTEXT);
+		} finally {
+			this.activeHarnessOps -= 1;
+		}
+	}
+
 	async updateAttachments(params: {
 		sessionId: number;
 		expectedAliases: string[];

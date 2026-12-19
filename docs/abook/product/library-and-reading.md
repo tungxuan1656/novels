@@ -33,7 +33,7 @@ EPUB-only read aloud: [VieNeu-TTS settings, player, and release checks](./epub-r
 ### PDF Reader
 
 - Uses Apple native `PDFKit` (`PDFView` wrapped for SwiftUI on iOS/iPadOS and macOS) — zero third-party PDF dependencies.
-- Supports continuous vertical scroll and fit-width/pinch zoom, native text selection (with `"Hỏi AI"` action subject to Spoiler Guard), and native `PDFOutline` navigation (falling back to page numbers when no outline exists).
+- Supports continuous vertical scroll and fit-width/pinch zoom, native text selection for highlighting and notes, and native `PDFOutline` navigation (falling back to page numbers when no outline exists).
 - Keeps PDF page content in its **original rendering**; reading theme/dark mode darkens app chrome only (no PDF color inversion in v1).
 - Saves committed `ReadingPosition` `(pageIndex, verticalOffset)` bound to `importId`.
 
@@ -50,7 +50,7 @@ EPUB-only read aloud: [VieNeu-TTS settings, player, and release checks](./epub-r
 
 - **Single-color highlight + optional plain note** stored per book revision in `<epubs|pdfs>/<slug>/annotations.json` (serialized under the repository root lock with atomic writes; never modifies `.epub` or `.pdf` files).
 - **Selection actions:** Selecting text in either EPUB or PDF reveals `SelectionActionBar` (`"Đánh dấu"`, `"Ghi chú"`, `"Hỏi AI"`, `"Đóng"`):
-  - **EPUB:** Projects the ordered DOM `Range` against the chapter using `EPUBTextProjection`'s exact walker to record `(unitIndex, utf16Start, utf16Length, witness)` and paints non-overlapping text-node slices with `<mark class="abook-hl">`. Tapping an existing highlight opens its note/delete/Ask-AI sheet; exact duplicates open the existing item and partial overlaps are rejected with a toast.
+  - **EPUB:** Horizontal drags on the reading surface do not turn chapters. Use the chapter buttons or vertical swipes at the chapter boundaries on iOS; text selection suppresses vertical paging. Projects the ordered DOM `Range` against the chapter using `EPUBTextProjection`'s exact walker to record `(unitIndex, utf16Start, utf16Length, witness)` and paints non-overlapping text-node slices with `<mark class="abook-hl">`. Tapping an existing highlight opens its note/delete/Ask-AI sheet; exact duplicates open the existing item and partial overlaps are rejected with a toast.
   - **PDF:** Validates single-page contiguous UTF-16 ranges via `PDFSelection` + `page.selection(for:)` round-trip and renders highlights in-memory via per-line `PDFAnnotation(.highlight)` across all page rotations and cropBoxes. Cross-page or gapped selections clear the actionable selection and display a clear inline cue (`"Chỉ hỗ trợ đánh dấu trong cùng 1 trang"`).
 - **Annotations sheet (`Ghi chú & Đánh dấu`):** Opened from the Reader header (`note.text`), lists all highlights/notes sorted by `(unitIndex, utf16Start)`, supports peek jump (reusing the non-committing search peek path so jumping never advances Spoiler Guard), plain-note editing, deletion, `"Hỏi AI"` (attaching both quote and optional note inside `PassageSelection` so Spoiler Guard validates both before anything enters outbound text), and **Markdown export** (`ShareLink` + clipboard copy).
 

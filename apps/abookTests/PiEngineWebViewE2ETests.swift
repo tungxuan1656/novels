@@ -374,6 +374,9 @@ extension PiEngineWebViewE2ETests {
         let session = try await fixture.engine.createSession(
             context: fixture.context, title: "Phiên Học Chủ Động", presetId: .guidedStudy, model: fixture.model
         )
+        try await fixture.engine.renameSession(sessionId: session.id, title: "  Tên mới  ")
+        let renamed = try await fixture.engine.listSessions()
+        XCTAssertEqual(renamed.map(\.title), ["Tên mới"])
         enqueueQuizAndLessonTurn()
         let res = try await fixture.engine.sendTurn(
             sessionId: session.id, context: fixture.context, text: "Tạo quiz và lộ trình",

@@ -3,6 +3,7 @@ import Foundation
 
 nonisolated enum AIProviderURLValidationError: LocalizedError, Equatable, Sendable {
     case invalidURL
+    case publicHTTPRequiresHTTPS
     case unsafeURLComponents
     case modelsFetchUnavailableInExactMode
 
@@ -12,6 +13,11 @@ nonisolated enum AIProviderURLValidationError: LocalizedError, Equatable, Sendab
                 return String(
                     localized: "settings.ai.invalidURL",
                     defaultValue: "URL máy chủ phải bắt đầu bằng http:// hoặc https:// hợp lệ."
+                )
+            case .publicHTTPRequiresHTTPS:
+                return String(
+                    localized: "settings.ai.publicHTTPSRequired",
+                    defaultValue: "Máy chủ AI công cộng phải dùng HTTPS. HTTP chỉ dành cho địa chỉ nội bộ."
                 )
             case .unsafeURLComponents:
                 return String(
@@ -60,6 +66,10 @@ nonisolated enum AIProviderURLResolver {
               components.fragment == nil
         else {
             throw AIProviderURLValidationError.unsafeURLComponents
+        }
+
+        guard scheme == "https" || allowsLocalHTTP(host: components.percentEncodedHost?.lowercased()) else {
+            throw AIProviderURLValidationError.publicHTTPRequiresHTTPS
         }
 
         if useExactRequestURL {
@@ -112,6 +122,19 @@ nonisolated enum AIProviderURLResolver {
         }
         let port = components.port ?? (scheme == "https" ? 443 : 80)
         return "\(scheme)://\(host):\(port)"
+    }
+
+    private static func allowsLocalHTTP(host: String?) -> Bool {
+        guard let host else { return false }
+        if host == "localhost" || host == "[::1]" {
+            return true
+        }
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard octets.count == 4, octets.map({ String($0) }).joined(separator: ".") == host else { return false }
+        switch (octets[0], octets[1]) {
+            case (10, _), (127, _), (172, 16 ... 31), (192, 168): return true
+            default: return false
+        }
     }
 
     private static func standardBasePath(_ encodedPath: String) -> String {

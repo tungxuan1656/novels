@@ -325,8 +325,8 @@ final class EPUBWebViewCoordinator: NSObject, WKNavigationDelegate, WKScriptMess
             }
         } else if type == "scroll", let progress = body["progress"] as? Double {
             callbacks.onScroll(generation, progress)
-        } else if type == "touch", let blockSwipe = body["blockSwipe"] as? Bool {
-            callbacks.onSwipeBlockedChange(generation, blockSwipe)
+        } else if type == "selectionActivity", let selectionActive = body["selectionActive"] as? Bool {
+            callbacks.onSelectionActivityChange(generation, selectionActive)
         } else if type == "selection" {
             handleSelectionMessage(body, generation: generation)
         } else if type == "highlightTap", generation == readyGeneration,
@@ -430,7 +430,7 @@ struct EPUBWebView {
     var clearSelectionTrigger = 0
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
-    let onSwipeBlockedChange: (Int, Bool) -> Void
+    let onSelectionActivityChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
@@ -443,7 +443,7 @@ struct EPUBWebView {
         EPUBWebViewCoordinator(
             book: book, archive: archive, initialCSS: css,
             callbacks: EPUBWebCallbacks(
-                onReady: onReady, onScroll: onScroll, onSwipeBlockedChange: onSwipeBlockedChange,
+                onReady: onReady, onScroll: onScroll, onSelectionActivityChange: onSelectionActivityChange,
                 onNavigateInternal: onNavigateInternal, onLoadFailed: onLoadFailed,
                 onSamplerChange: onSamplerChange, onSearchLocatorFailed: onSearchLocatorFailed,
                 onSelectionChange: onSelectionChange, onHighlightTap: onHighlightTap

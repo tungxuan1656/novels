@@ -146,6 +146,17 @@
         }
       }
     },
+    "ai.attachment.empty" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa đính kèm sách."
+          }
+        }
+      }
+    },
     "ai.attachment.missingShort" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -153,6 +164,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Đã xóa"
+          }
+        }
+      }
+    },
+    "ai.attachment.sources" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nguồn"
           }
         }
       }
@@ -554,6 +576,7 @@
       }
     },
     "ai.preset.label" : {
+      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {
@@ -710,6 +733,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phiên mới"
+          }
+        }
+      }
+    },
+    "ai.session.rename" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đổi tên phiên"
           }
         }
       }
@@ -916,6 +949,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rất cao"
+          }
+        }
+      }
+    },
+    "ai.tool.activity" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoạt động công cụ (%lld)"
           }
         }
       }
@@ -1669,18 +1712,17 @@
         "vi" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Hội thoại %lld"
+            "value" : "Phiên hội thoại %lld"
           }
         }
       }
     },
-    "conversations.empty.description" : {
-      "extractionState" : "extracted_with_value",
+    "conversations.deleteTitle" : {
       "localizations" : {
         "vi" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Tạo hội thoại học tập độc lập hoặc đính kèm một cuốn sách để hỏi đáp cùng AI."
+            "state" : "translated",
+            "value" : "Xóa phiên hội thoại này?"
           }
         }
       }
@@ -1842,6 +1884,27 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kiểm tra hiểu bài"
+          }
+        }
+      }
+    },
+    "learn.answer.waiting" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đang xem câu trả lời…"
+          }
+        }
+      }
+    },
+    "learn.answerDetails" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Độ tự tin và giải thích"
           }
         }
       }
@@ -2072,6 +2135,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vì sao bạn chọn đáp án này? (không bắt buộc)"
+          }
+        }
+      }
+    },
+    "learn.reasoning.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giải thích thêm"
           }
         }
       }
@@ -2604,12 +2677,42 @@
         }
       }
     },
+    "readAloud.bookComplete" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đọc đến cuối sách."
+          }
+        }
+      }
+    },
     "readAloud.cancel" : {
       "localizations" : {
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hủy"
+          }
+        }
+      }
+    },
+    "readAloud.chapterFailed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể mở chương tiếp theo."
+          }
+        }
+      }
+    },
+    "readAloud.chapterProgress" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiến độ chương"
           }
         }
       }
@@ -2649,7 +2752,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Các câu sẽ tiếp tục được gửi qua HTTP tới %@ khi phát. Chỉ tiếp tục khi đã kết nối đúng mạng Tailscale."
+            "value" : "Khi phát, các câu sẽ được gửi qua HTTP tới %@. Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
           }
         }
       }
@@ -2659,7 +2762,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Các câu sẽ tiếp tục được gửi tới %@ khi phát. HTTP không bảo vệ văn bản hoặc API key ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+            "value" : "Khi phát, văn bản và API key sẽ được gửi qua HTTP tới %@. Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
           }
         }
       }
@@ -2729,7 +2832,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không kết nối được. Hãy kiểm tra Tailscale, địa chỉ và cổng máy chủ."
+            "value" : "Không kết nối được. Kiểm tra địa chỉ, cổng và mạng Tailscale nếu dùng máy chủ từ xa."
           }
         }
       }
@@ -2809,7 +2912,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nhập địa chỉ HTTP IPv4 của máy VieNeu-TTS trong mạng Tailscale."
+            "value" : "Nhập URL HTTP dùng localhost hoặc địa chỉ IPv4 Tailscale của máy chủ VieNeu-TTS."
           }
         }
       }
@@ -2830,6 +2933,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Câu sau"
+          }
+        }
+      }
+    },
+    "readAloud.nextChapter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang mở chương tiếp theo…"
           }
         }
       }
@@ -2890,6 +3003,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld / %lld câu"
+          }
+        }
+      }
+    },
+    "readAloud.rate" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tốc độ"
           }
         }
       }
@@ -2969,7 +3092,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "API key sẽ được gửi tới %@. HTTP không bảo vệ khóa ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+            "value" : "API key sẽ được gửi qua HTTP tới %@. Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
           }
         }
       }
@@ -3019,7 +3142,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kết nối đúng mạng Tailscale trước khi dùng VieNeu-TTS qua HTTP."
+            "value" : "Dùng localhost để thử trên thiết bị này hoặc Tailscale cho máy chủ từ xa."
           }
         }
       }
@@ -3070,6 +3193,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chương này đã thay đổi hoặc không còn trên máy."
+          }
+        }
+      }
+    },
+    "readAloud.stop" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng"
+          }
+        }
+      }
+    },
+    "readAloud.synthesizing" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tạo giọng đọc…"
           }
         }
       }
@@ -4100,6 +4243,16 @@
         }
       }
     },
+    "settings.ai.publicHTTPSRequired" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ AI công cộng phải dùng HTTPS. HTTP chỉ dành cho địa chỉ nội bộ."
+          }
+        }
+      }
+    },
     "settings.ai.providerDetailTitle" : {
       "localizations" : {
         "vi" : {
@@ -4303,6 +4456,7 @@
       }
     },
     "settings.general.studyConfigSubtitle" : {
+      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {
@@ -4333,6 +4487,7 @@
       }
     },
     "settings.general.tts" : {
+      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {

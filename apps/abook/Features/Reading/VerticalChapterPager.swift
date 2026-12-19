@@ -7,11 +7,11 @@ struct VerticalChapterPager<Content: View, Key: Equatable>: View {
     let theme: ReadingTheme
     let isEnabled: Bool
     var isExternalIdle = true
+    let isNavigationBlocked: () -> Bool
     let contentKey: Key
     let isContentReady: Bool
     let prevPage: ChapterTransitionPageInfo?
     let nextPage: ChapterTransitionPageInfo?
-    var onHorizontalSwipe: ((DragGesture.Value) -> Void)?
     let onCommit: (VerticalPagerDirection) -> Void
     @ViewBuilder let content: (VerticalPagerGestureDriver) -> Content
 
@@ -70,13 +70,6 @@ private extension VerticalChapterPager {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 10)
-                .onEnded { value in
-                    guard !isAnimatingSnap, holdingCard == nil, !driver.shouldSuppressHorizontalSwipe() else { return }
-                    onHorizontalSwipe?(value)
-                }
-        )
         .onChange(of: contentKey) { _, _ in
             dismissHoldingCardIfReady()
         }
@@ -98,6 +91,7 @@ private extension VerticalChapterPager {
     func syncDriver() {
         driver.isEnabled = isEnabled && !isAnimatingSnap && holdingCard == nil && height > 0
         driver.isExternalIdle = isExternalIdle
+        driver.isNavigationBlocked = isNavigationBlocked
         driver.canGoPrev = prevPage != nil
         driver.canGoNext = nextPage != nil
         driver.onBegin = handlePanBegin
@@ -118,7 +112,11 @@ private extension VerticalChapterPager {
     }
 
     func handlePanChange(_ translationY: CGFloat) {
-        guard let direction = activeDirection else { return }
+        guard let direction = activeDirection, !isAnimatingSnap else { return }
+        guard !isNavigationBlocked() else {
+            cancelDragAnimation()
+            return
+        }
         dragOffset = VerticalChapterPagerDecision.clampedOffset(
             translationY: translationY,
             direction: direction,
@@ -127,7 +125,11 @@ private extension VerticalChapterPager {
     }
 
     func handlePanEnd(_ visualY: CGFloat, _ totalY: CGFloat, _ velocityY: CGFloat) {
-        guard let direction = activeDirection else { return }
+        guard let direction = activeDirection, !isAnimatingSnap else { return }
+        guard !isNavigationBlocked() else {
+            cancelDragAnimation()
+            return
+        }
         let clamped = VerticalChapterPagerDecision.clampedOffset(
             translationY: visualY,
             direction: direction,
@@ -156,6 +158,10 @@ private extension VerticalChapterPager {
             transitionTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(Int(duration * 1000)))
                 guard !Task.isCancelled else { return }
+                guard !isNavigationBlocked() else {
+                    cancelDragAnimation()
+                    return
+                }
                 finishSnapAndCommit(direction: direction, info: info)
             }
         } else {

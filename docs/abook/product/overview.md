@@ -33,7 +33,7 @@ ABook is a local-first Apple study reader for EPUB and PDF books with an embedde
 
 1. **Phase 1 — EPUB Foundation *(Live)*:** Standalone `apps/abook` (`abook.xcodeproj`, `abookTests`), offline EPUB reader (`abook-epub://`), whole-book offline search with return bar, 5 reading themes, `Localizable.xcstrings`, iPhone/iPad/Mac build, and `./init.sh --app abook`.
 2. **Phase 2 — Native PDF Reader *(Live)*:** `.pdf` import, `PDFKit` reader, outline/TOC, unified reading position persistence, and unified EPUB+PDF offline search.
-3. **Phase 3 — Embedded `pi-mobile` Bridge & Study UI *(Live)*:** Embedded static `engines/pi-mobile` bridge (`SQLiteService`, `NetProxy`, `BookToolService`, `StudyToolService`, non-replay recovery barrier), adaptive `.inspector` AI Study panel, MCQ quiz cards, `"Hỏi AI"` selection, cleanup-first book deletion, and AI provider/preset Settings.
+3. **Phase 3 — Embedded `pi-mobile` Bridge & Study UI *(Live)*:** Embedded static `engines/pi-mobile` bridge (`SQLiteService`, `NetProxy`, `BookToolService`, `StudyToolService`, non-replay recovery barrier), adaptive `.inspector` AI Study panel, MCQ quiz cards, `"Hỏi AI"` from saved annotations, cleanup-first book deletion, and AI provider/preset Settings.
 
 ## Links
 

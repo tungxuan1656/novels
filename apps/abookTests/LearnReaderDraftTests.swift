@@ -76,6 +76,60 @@ final class LearnReaderDraftTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
+    func testAnswerDockHidesDuringSubmissionAndWaitsForFreshTranscript() async throws {
+        let (viewModel, coordinator) = try await openLesson()
+        let session = try XCTUnwrap(viewModel.selectedSession)
+        coordinator.sessions = [lesson(session, answered: false)]
+        await viewModel.reloadLearningTranscript()
+        let question = try XCTUnwrap(viewModel.visibleLearnQuestion)
+        let answer = LearnAnswer(questionId: question.id, option: 0, confidence: 80, reasoning: "I counted")
+
+        coordinator.turnResult = PiTurnResult(
+            status: "unanswered",
+            text: "",
+            error: nil,
+            reason: "pre_admission_aborted"
+        )
+        coordinator.onSend = { [weak viewModel] _ in
+            XCTAssertNil(viewModel?.visibleLearnQuestion)
+        }
+        await viewModel.submitLearnAnswer(answer)
+        XCTAssertEqual(viewModel.visibleLearnQuestion, question)
+
+        let accepted = lesson(session, answered: true)
+        coordinator.onSend = { [weak coordinator, weak viewModel] _ in
+            XCTAssertNil(viewModel?.visibleLearnQuestion)
+            coordinator?.sessions = [accepted]
+            coordinator?.listError = URLError(.networkConnectionLost)
+            throw URLError(.networkConnectionLost)
+        }
+        await viewModel.submitLearnAnswer(answer)
+        XCTAssertNotNil(viewModel.selectedSession?.learning?.pendingQuestion)
+        XCTAssertNil(viewModel.visibleLearnQuestion)
+        await viewModel.submitLearnAnswer(answer)
+        XCTAssertEqual(coordinator.sendTurnCalls, 2)
+
+        coordinator.listError = nil
+        await viewModel.reloadLearningTranscript()
+        XCTAssertTrue(viewModel.isSelectedSessionTranscriptReady)
+        XCTAssertNil(viewModel.visibleLearnQuestion)
+        XCTAssertEqual(viewModel.selectedSession?.learning?.questions.first?.answer?.option, 0)
+    }
+
+    private func lesson(_ original: StudySessionSummary, answered: Bool) -> StudySessionSummary {
+        let question = LearningState.Question(
+            id: "counting", stage: .check, prompt: "How many?", options: ["One", "Two"],
+            answer: answered ? .init(option: 0, confidence: 80, reasoning: "I counted") : nil,
+            correctOption: answered ? 0 : nil, explanation: nil
+        )
+        return StudySessionSummary(
+            id: original.id, bookKey: "", importId: "", title: original.title,
+            createdAt: original.createdAt, lastActiveAt: nil, spoilerGuardEnabled: true,
+            presetId: original.presetId, modelProvider: original.modelProvider, modelId: original.modelId,
+            interruptedTurn: nil, kind: .learn, learning: .init(started: true, plan: nil, questions: [question])
+        )
+    }
+
     private func openLesson(listError: (any Error)? = nil) async throws -> (AIStudyViewModel, GatedStudyCoordinator) {
         let suite = "learn-draft-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

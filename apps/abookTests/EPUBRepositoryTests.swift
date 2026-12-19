@@ -25,6 +25,22 @@ final class EPUBRepositoryTests: XCTestCase {
         }
     }
 
+    func testSelectionBlocksChapterPagingBeforeTheLocatorArrivesAndThroughRelease() {
+        let reader = EPUBReaderViewModel(bookId: "selection-test")
+        let generation = reader.loadGeneration
+        let now = ContinuousClock.now
+
+        XCTAssertFalse(reader.isSelectionPagingBlocked(now: now))
+        reader.handleSelectionActivity(generation: generation, hasSelection: true, now: now)
+        reader.handleSelectionActivity(generation: generation - 1, hasSelection: false, now: now)
+        XCTAssertTrue(reader.isSelectionPagingBlocked(now: now + .seconds(1)))
+
+        let release = now + .seconds(1)
+        reader.handleSelectionActivity(generation: generation, hasSelection: false, now: release)
+        XCTAssertTrue(reader.isSelectionPagingBlocked(now: release + .milliseconds(100)))
+        XCTAssertFalse(reader.isSelectionPagingBlocked(now: release + .milliseconds(400)))
+    }
+
     func testStageCommitListAndDeleteLifecycle() throws {
         let sourceURL = tempDir.appendingPathComponent("book.epub")
         try EPUBTestZIPBuilder.writeSimpleEPUB3(to: sourceURL)
@@ -105,6 +121,20 @@ final class EPUBRepositoryTests: XCTestCase {
         let replacement = try repo.stageImport(from: sourceURL)
         try repo.commitImport(replacement)
         XCTAssertFalse(reader.isReadAloudSourceCurrent(source))
+    }
+
+    func testReadAloudContinuationSkipsNonLinearSpineEntry() async throws {
+        let url = tempDir.appendingPathComponent("auxiliary.epub")
+        try EPUBTestZIPBuilder.writeSimpleEPUB3(to: url, includeNonLinearNotes: true)
+        let repo = FileEPUBRepository(root: repoRoot)
+        let staged = try repo.stageImport(from: url)
+        try repo.commitImport(staged)
+        let book = staged.book
+        XCTAssertEqual(book.spine.map(\.linear), [true, false, true])
+        let archive = try EPUBArchive(url: repo.archiveURL(slug: book.id))
+        let source = EPUBReadAloudSource(book: book, archive: archive, spineIndex: 0, generation: 0, sectionTitle: "")
+        let next = try await source.nextChapter(after: 0)
+        XCTAssertEqual(try XCTUnwrap(next).index, 2)
     }
 
     func testCommitAndDeleteRejectStaleRevisions() throws {

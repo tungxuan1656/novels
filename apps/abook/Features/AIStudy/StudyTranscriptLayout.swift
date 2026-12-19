@@ -1,5 +1,51 @@
 import Foundation
 
+// swiftlint:disable switch_case_alignment
+nonisolated enum StudyTranscriptRow: Identifiable {
+    case item(StudyTranscriptItem)
+    case tools(id: Int, items: [StudyTranscriptItem])
+
+    var id: Int {
+        switch self {
+            case let .item(item): item.id
+            case let .tools(id, _): id
+        }
+    }
+
+    func containsItem(id: Int) -> Bool {
+        switch self {
+            case let .item(item): item.id == id
+            case let .tools(_, items): items.contains { $0.id == id }
+        }
+    }
+
+    // swiftlint:enable switch_case_alignment
+
+    static func build(items: [StudyTranscriptItem], groupTools: Bool) -> [Self] {
+        guard groupTools else { return items.map(item) }
+        var rows: [Self] = []
+        var tools: [StudyTranscriptItem] = []
+        for item in items {
+            if item.kind == .assistant, item.text.isEmpty, item.thinking.isEmpty, item.errorMessage == nil {
+                continue
+            }
+            if item.kind == .tool, item.toolName != "study_present_quiz", item.toolName != "study_propose_lesson" {
+                tools.append(item)
+            } else {
+                if let first = tools.first {
+                    rows.append(.tools(id: first.id, items: tools))
+                    tools = []
+                }
+                rows.append(.item(item))
+            }
+        }
+        if let first = tools.first {
+            rows.append(.tools(id: first.id, items: tools))
+        }
+        return rows
+    }
+}
+
 nonisolated struct StudyTranscriptQuizPlacement: Equatable, Sendable {
     let anchoredByItemId: [Int: StudyQuizPresentation]
     let liveQuizzes: [StudyQuizPresentation]

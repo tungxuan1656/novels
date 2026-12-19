@@ -279,7 +279,7 @@ final class PiEngineCoordinator: StudyEngineControlling, StudySessionCleanup {
         }
     }
 
-    private func resolveOrCreateEngine() throws -> PiEngine {
+    func resolveOrCreateEngine() throws -> PiEngine {
         if let engine {
             return engine
         }

@@ -1,36 +1,6 @@
+import CoreText
 import Foundation
 import SwiftUI
-
-enum EdgeSwipeDirection: Equatable {
-    case prev
-    case next
-}
-
-enum EdgeSwipeDecision {
-    static let minimumDistance: CGFloat = 60
-    static let directionRatio: CGFloat = 2
-    static let throttleInterval: TimeInterval = 0.6
-
-    static func decision(startX: CGFloat, width: CGFloat, dx: CGFloat, dy: CGFloat) -> EdgeSwipeDirection? {
-        guard width > 0 else { return nil }
-        guard abs(dx) >= minimumDistance, abs(dx) > directionRatio * abs(dy) else { return nil }
-        if startX <= width * 4 / 5, dx > 0 {
-            return .prev
-        }
-        if startX >= width / 5, dx < 0 {
-            return .next
-        }
-        return nil
-    }
-
-    static func isThrottleOk(
-        now: Date,
-        lastSwitch: Date,
-        interval: TimeInterval = throttleInterval
-    ) -> Bool {
-        now.timeIntervalSince(lastSwitch) >= interval
-    }
-}
 
 enum ReaderFontMapper {
     // swiftlint:disable trailing_comma
@@ -47,6 +17,28 @@ enum ReaderFontMapper {
         "Noto Serif",
     ]
     // swiftlint:enable trailing_comma
+
+    private static let nativeFontNames = EPUBThemeCSS.bundledFontFaces.compactMapValues { faces -> String? in
+        guard let fileName = faces.first?.fileName,
+              let url = Bundle.main.url(forResource: fileName, withExtension: nil),
+              let provider = CGDataProvider(url: url as CFURL),
+              let name = CGFont(provider)?.postScriptName else { return nil }
+        #if os(macOS)
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        #endif
+        return name as String
+    }
+
+    static func readAloudFont(_ typography: TypographySetting) -> Font {
+        let size = min(max(12, typography.fontSize), 40)
+        let name = normalizedFontName(typography.font)
+        if let nativeName = nativeFontNames[name] {
+            return .custom(nativeName, size: size, relativeTo: .body)
+        }
+        let designs: [String: Font.Design] = ["Serif": .serif, "Mono": .monospaced]
+        let design = designs[name] ?? .default
+        return .system(size: size, design: design)
+    }
 
     static func normalizedFontName(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,17 +90,22 @@ struct ReaderPillButton: View {
     let theme: ReadingTheme
     var isNavigation = false
     var axis: Axis = .horizontal
+    var glyphShift: CGFloat = 0
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: isNavigation ? 10 : 12, weight: isNavigation ? .bold : .semibold))
+                .font(.system(
+                    size: axis == .vertical ? 16 : isNavigation ? 10 : 12,
+                    weight: isNavigation ? .bold : .semibold
+                ))
                 .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
             #if os(iOS)
+                .offset(x: axis == .horizontal ? glyphShift : 0, y: axis == .vertical ? glyphShift : 0)
                 .a11yHitTarget()
             #else
-                .frame(width: axis == .vertical ? 34 : 22, height: axis == .vertical ? 22 : 28)
+                .frame(width: axis == .vertical ? 38 : 20, height: axis == .vertical ? 26 : 28)
                 .contentShape(Rectangle())
             #endif
         }
@@ -120,13 +117,13 @@ enum ReaderHeaderLayout {
     #if os(iOS)
     // Seven 44-point targets plus gaps must fit the 320-point zoomed width.
     static let spacing: CGFloat = 0
-    static let actionSpacing: CGFloat = 2
+    static let actionSpacing: CGFloat = 0
     static let pairSpacing: CGFloat = 0
     static let sidePadding: CGFloat = 3
     #else
     static let spacing: CGFloat? = nil
-    static let actionSpacing: CGFloat = 4
-    static let pairSpacing: CGFloat = 2
+    static let actionSpacing: CGFloat = 2
+    static let pairSpacing: CGFloat = 0
     static let sidePadding: CGFloat = 8
     #endif
 }
@@ -138,7 +135,7 @@ extension View {
             Capsule()
                 .fill(theme.chipBackground)
                 .frame(height: 28)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 7)
         }
         #else
         padding(.horizontal, 2)
@@ -155,7 +152,9 @@ struct ReaderBottomFloatingBar: View {
     let theme: ReadingTheme
     let format: BookFormat
     let isActive: Bool
-    let onStudy: () -> Void
+    let hasSavedStudy: Bool
+    let onLearn: () -> Void
+    let onSavedStudy: () -> Void
     let onAI: () -> Void
     var onScrollToBottom: (() -> Void)?
 
@@ -170,21 +169,28 @@ struct ReaderBottomFloatingBar: View {
                 #endif
             }
 
-            VStack(spacing: 2) {
-                ReaderPillButton(symbol: "graduationcap", theme: theme, axis: .vertical, action: onStudy)
-                    .accessibilityIdentifier("\(format.rawValue)StudyLoopButton")
-                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
+            VStack(spacing: 0) {
+                ReaderPillButton(symbol: "graduationcap", theme: theme, axis: .vertical, glyphShift: 5, action: onLearn)
+                    .accessibilityIdentifier("\(format.rawValue)LearnButton")
+                    .accessibilityLabel(String(localized: "learn.title", defaultValue: "Học cùng sách"))
+                    .contextMenu { savedStudyAction }
+                    .accessibilityActions { savedStudyAction }
 
-                ReaderPillButton(symbol: "sparkles", theme: theme, axis: .vertical, action: onAI)
+                ReaderPillButton(symbol: "sparkles", theme: theme, axis: .vertical, glyphShift: -5, action: onAI)
                     .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
                     .accessibilityIdentifier("\(format.rawValue)AIStudyButton")
                     .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
             }
-            .padding(.vertical, 8)
+            #if os(macOS)
+            .padding(.vertical, 2)
+            #endif
             .background {
                 Capsule()
                     .fill(theme.chipBackground)
-                    .frame(width: 34)
+                    .frame(width: 38)
+                #if os(iOS)
+                    .padding(.vertical, 4)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -194,5 +200,23 @@ struct ReaderBottomFloatingBar: View {
         #else
             .padding(.bottom, 0)
         #endif
+    }
+
+    @ViewBuilder private var savedStudyAction: some View {
+        if hasSavedStudy {
+            Button(action: onSavedStudy) {
+                Label(
+                    String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"),
+                    systemImage: "tray.full"
+                )
+            }
+            .accessibilityIdentifier("\(format.rawValue)StudyLoopButton")
+        }
+    }
+}
+
+extension BookStudyLoopModel {
+    var hasSavedStudyLoop: Bool {
+        errorMessage == nil && (!snapshot.lessons.isEmpty || !snapshot.practiceCards.isEmpty)
     }
 }

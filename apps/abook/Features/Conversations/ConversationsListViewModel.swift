@@ -21,6 +21,25 @@ final class ConversationsListViewModel {
         }
     }
 
+    enum ReaderLearnResult: Equatable, Sendable {
+        case cancelled
+        case opened(Int)
+        case needsSettings
+        case failed(String?)
+    }
+
+    private nonisolated struct ReaderBookRevision: Hashable {
+        let bookKey: String
+        let importId: UUID
+    }
+
+    private struct ReaderLearnFlight {
+        let task: Task<ReaderLearnResult, Never>
+        var isCurrent: [() -> Bool]
+    }
+
+    private static var readerLearnFlights: [ReaderBookRevision: ReaderLearnFlight] = [:]
+
     var rows: [Row] = []
     var isLoading = false
     var isCreating = false
@@ -146,7 +165,7 @@ final class ConversationsListViewModel {
             let title = if sessionKind == .learn {
                 String(localized: "learn.defaultTitle", defaultValue: "Bài học \(rows.count + 1)")
             } else {
-                String(localized: "conversations.defaultTitle", defaultValue: "Hội thoại \(rows.count + 1)")
+                String(localized: "conversations.defaultTitle", defaultValue: "Phiên hội thoại \(rows.count + 1)")
             }
             let created = try await coordinator.createSession(
                 context: nil,
@@ -164,8 +183,10 @@ final class ConversationsListViewModel {
         }
     }
 
-    func createConversation(attachedTo item: LibraryItem) async -> StudySessionSummary? {
-        guard !isCreating else { return nil }
+    func createConversation(
+        attachedTo item: LibraryItem, while isCurrent: () -> Bool = { true }
+    ) async -> StudySessionSummary? {
+        guard isCurrent(), !isCreating else { return nil }
         guard let model = resolveModelForCreation() else {
             showSettingsSheet = true
             return nil
@@ -201,6 +222,7 @@ final class ConversationsListViewModel {
 
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
+            guard isCurrent() else { return nil }
             let created = try await coordinator.createSession(
                 context: context,
                 bookTitle: bookTitle,
@@ -209,11 +231,25 @@ final class ConversationsListViewModel {
                 model: model,
                 kind: sessionKind
             )
+            guard isCurrent() else {
+                // Creation can finish after the last requesting reader has gone away.
+                try await coordinator.deleteSession(sessionId: created.id)
+                return nil
+            }
             await load()
             return created
         } catch {
             errorMessage = error.localizedDescription
             return nil
+        }
+    }
+
+    func renameSession(_ session: StudySessionSummary, title: String) async {
+        errorMessage = nil
+        do {
+            try await coordinator.renameSession(sessionId: session.id, title: title)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -241,4 +277,80 @@ final class ConversationsListViewModel {
         }
         return nil
     }
+}
+
+extension ConversationsListViewModel {
+    func openReaderLearn(
+        attachedTo item: LibraryItem, while isCurrent: @escaping () -> Bool = { true }
+    ) -> Task<ReaderLearnResult, Never> {
+        let revision = ReaderBookRevision(bookKey: item.id, importId: readerImportId(for: item))
+        if let flight = Self.readerLearnFlights[revision]?.task {
+            Self.readerLearnFlights[revision]?.isCurrent.append(isCurrent)
+            return flight
+        }
+
+        let flight = Task {
+            defer { Self.readerLearnFlights.removeValue(forKey: revision) }
+            let hasCurrentReader = { Self.readerLearnFlights[revision]?.isCurrent.contains { $0() } == true }
+            guard hasCurrentReader() else { return ReaderLearnResult.cancelled }
+            do {
+                _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
+                let sessions = try await coordinator.listSessions(bookKey: revision.bookKey)
+                guard hasCurrentReader() else { return .cancelled }
+                try verifyReaderRevision(of: item, expectedImportId: revision.importId)
+                if let session = Self.preferredReaderLearnSession(
+                    in: sessions, bookKey: revision.bookKey, importId: revision.importId.uuidString
+                ) {
+                    return ReaderLearnResult.opened(session.id)
+                }
+                return await createReaderLearn(attachedTo: item, while: hasCurrentReader)
+            } catch {
+                return .failed(error.localizedDescription)
+            }
+        }
+        Self.readerLearnFlights[revision] = ReaderLearnFlight(task: flight, isCurrent: [isCurrent])
+        return flight
+    }
+
+    func createReaderLearn(
+        attachedTo item: LibraryItem, while isCurrent: () -> Bool = { true }
+    ) async -> ReaderLearnResult {
+        if let session = await createConversation(attachedTo: item, while: isCurrent) {
+            return .opened(session.id)
+        }
+        guard isCurrent() else { return .cancelled }
+        return showSettingsSheet ? .needsSettings : .failed(errorMessage)
+    }
+
+    private static func preferredReaderLearnSession(
+        in sessions: [StudySessionSummary], bookKey: String, importId: String
+    ) -> StudySessionSummary? {
+        sessions.filter { session in
+            session.kind == .learn && session.attachments.contains {
+                $0.bookKey == bookKey && $0.importId == importId
+            }
+        }.max { lhs, rhs in
+            (lhs.attachments.count == 1 ? 1 : 0, lhs.lastActiveAt ?? lhs.createdAt, lhs.id)
+                < (rhs.attachments.count == 1 ? 1 : 0, rhs.lastActiveAt ?? rhs.createdAt, rhs.id)
+        }
+    }
+
+    // swiftlint:disable switch_case_alignment
+    private func readerImportId(for item: LibraryItem) -> UUID {
+        switch item {
+            case let .epub(book): book.importId
+            case let .pdf(book): book.importId
+        }
+    }
+
+    private func verifyReaderRevision(of item: LibraryItem, expectedImportId: UUID) throws {
+        let currentImportId = switch item {
+            case let .epub(book): try epubRepository.book(slug: book.id)?.importId
+            case let .pdf(book): try pdfRepository.book(slug: book.id)?.importId
+        }
+        guard let currentImportId else { throw BookToolError.bookNotFound }
+        guard currentImportId == expectedImportId else { throw BookToolError.revisionMismatch }
+    }
+
+    // swiftlint:enable switch_case_alignment
 }

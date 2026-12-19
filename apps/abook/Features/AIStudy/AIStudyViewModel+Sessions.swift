@@ -148,7 +148,7 @@ extension AIStudyViewModel {
                     invalidatePendingConsentAndPassages(preserveLearnPassage: true)
                 }
             }
-            transcriptItems = snap.items
+            replaceTranscriptItems(with: snap.items)
             quizzes = snap.quizzes
             pendingLiveQuizzes = []
             lessonProposals = snap.lessonProposals
@@ -172,6 +172,16 @@ extension AIStudyViewModel {
             spoilerGuardEnabled = true
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func replaceTranscriptItems(with items: [StudyTranscriptItem]) {
+        if let pending = pendingChatMessage,
+           items
+           .contains(where: { $0.kind == .user && $0.id > (transcriptItems.last?.id ?? 0) && $0.text == pending.text })
+        { // swiftlint:disable:this opening_brace
+            pendingChatMessage = nil
+        }
+        transcriptItems = items
     }
 
     func reloadLearningTranscript() async {
@@ -228,7 +238,10 @@ extension AIStudyViewModel {
             let created = try await coordinator.createSession(
                 context: makeTurnContexts(forSessionCreation: true).first,
                 bookTitle: bookTitle,
-                title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
+                title: String(
+                    localized: "conversations.defaultTitle",
+                    defaultValue: "Phiên hội thoại \(sessions.count + 1)"
+                ),
                 presetId: .qaTutor,
                 model: model
             )

@@ -1,6 +1,12 @@
 import Foundation
 
 extension AIStudyViewModel {
+    var visibleLearnQuestion: LearningState.Question? {
+        // Only a fresh snapshot can re-open a question after an ambiguous submission.
+        guard sessionKind == .learn, !isStreaming, isSelectedSessionTranscriptReady else { return nil }
+        return selectedSession?.learning?.pendingQuestion
+    }
+
     var emptyPrompt: (title: String, subtitle: String) {
         if sessionKind == .learn {
             return (

@@ -46,19 +46,35 @@ nonisolated enum ReadAloudText {
         for line in text.split(whereSeparator: \.isNewline) {
             try Task.checkCancellation()
             let block = String(line)
+            var blockRows: [String] = []
             tokenizer.string = block
             var start = block.startIndex
             tokenizer.enumerateTokens(in: start ..< block.endIndex) { range, _ in
-                appendClips(block[start ..< range.upperBound], to: &rows)
+                appendClips(block[start ..< range.upperBound], to: &blockRows)
                 start = range.upperBound
                 return true
             }
             if start != block.endIndex {
-                appendClips(block[start...], to: &rows)
+                appendClips(block[start...], to: &blockRows)
             }
+            rows.append(contentsOf: mergeShortClips(blockRows))
         }
         guard rows.allSatisfy({ $0.utf8.count <= maxClipBytes }) else { throw PreparationError.tooLarge }
         return rows
+    }
+
+    private static func mergeShortClips(_ clips: [String]) -> [String] {
+        var merged: [String] = []
+        for clip in clips {
+            if let previous = merged.last, min(previous.utf8.count, clip.utf8.count) <= 50,
+               previous.utf8.count + clip.utf8.count + 1 <= 180
+            { // swiftlint:disable:this opening_brace
+                merged[merged.count - 1] = previous + " " + clip
+            } else {
+                merged.append(clip)
+            }
+        }
+        return merged
     }
 
     private static func appendClips(_ sentence: Substring, to rows: inout [String]) {

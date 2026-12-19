@@ -21,7 +21,7 @@ typealias EPUBProgressSampler = @MainActor () async -> (generation: Int, progres
 struct EPUBWebCallbacks {
     let onReady: (Int, Double) -> Void
     let onScroll: (Int, Double) -> Void
-    let onSwipeBlockedChange: (Int, Bool) -> Void
+    let onSelectionActivityChange: (Int, Bool) -> Void
     let onNavigateInternal: (Int, String?) -> Void
     let onLoadFailed: (Int, String) -> Void
     var onSamplerChange: ((EPUBProgressSampler?) -> Void)?
@@ -141,7 +141,7 @@ let epubBridgeUserScript = """
   let lastScrollCheckAt = -Infinity;
   let lastReported = -1;
   let forceNextReport = false;
-  let lastSwipeBlocked = false;
+  let lastSelectionActive = false;
 
   function normalizeCSS(text) {
     return typeof text === 'string' ? text.trim() : '';
@@ -259,34 +259,9 @@ let epubBridgeUserScript = """
     }
   }
 
-  function isHorizontallyScrollable(target) {
-    if (window.visualViewport && window.visualViewport.scale > 1.01) {
-      return true;
-    }
-    let el = target && target.nodeType === 1 ? target : target && target.parentElement;
-    while (el && el !== document.body && el !== document.documentElement) {
-      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
-        const overflowX = window.getComputedStyle(el).overflowX;
-        if (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'overlay') {
-          return true;
-        }
-      }
-      el = el.parentElement;
-    }
-    return false;
-  }
-
   window.addEventListener('scroll', onScrollEvent, { passive: true });
   window.addEventListener('scrollend', function() { sendScroll(true); }, { passive: true });
   window.addEventListener('touchend', function() { sendScroll(true); }, { passive: true });
-  window.addEventListener('touchstart', function(event) {
-    if (!activeGen) { return; }
-    const blocked = (event.touches && event.touches.length > 1) ||
-      isHorizontallyScrollable(event.target);
-    if (blocked === lastSwipeBlocked) { return; }
-    lastSwipeBlocked = blocked;
-    post({ type: 'touch', generation: activeGen, blockSwipe: blocked });
-  }, { passive: true });
 
 \(epubSearchBridgeScript)
 
@@ -297,8 +272,15 @@ let epubBridgeUserScript = """
     return Boolean(sel && sel.rangeCount > 0 && !sel.isCollapsed && String(sel.toString() || '').trim().length > 0);
   }
 
+  function reportSelectionActivity() {
+    const sel = window.getSelection();
+    const selectionActive = Boolean(sel && !sel.isCollapsed);
+    if (selectionActive === lastSelectionActive) { return; }
+    lastSelectionActive = selectionActive;
+    post({ type: 'selectionActivity', generation: activeGen, selectionActive });
+  }
+
   window.__abookBridge = {
-    isHorizontallyScrollable: isHorizontallyScrollable,
     sampleProgress: function() {
       if (!reportingEnabled) { return null; }
       const p = currentProgress();
@@ -314,7 +296,7 @@ let epubBridgeUserScript = """
       lastScrollCheckAt = -Infinity;
       lastReported = -1;
       forceNextReport = false;
-      lastSwipeBlocked = false;
+      lastSelectionActive = false;
       const themeStyle = document.getElementById('abook-epub-theme');
       if (themeStyle && cssNeedsProseMarking(themeStyle.textContent)) {
         markProseBlocks();
@@ -335,6 +317,8 @@ let epubBridgeUserScript = """
         let selTimer = null;
         document.addEventListener('selectionchange', function() {
           if (!reportingEnabled) { return; }
+          // Block paging immediately; only the more expensive locator projection is debounced.
+          reportSelectionActivity();
           if (selTimer) { clearTimeout(selTimer); }
           const scheduledGen = activeGen;
           selTimer = setTimeout(function() {

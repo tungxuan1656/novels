@@ -1,9 +1,13 @@
 import AVFoundation
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 protocol ReadAloudAudio: AnyObject {
+    var rate: Float { get set }
     func play() -> Bool
     func pause()
     func stop()
@@ -19,6 +23,12 @@ final class ReadAloudNativeAudio: NSObject, ReadAloudAudio, AVAudioPlayerDelegat
         self.completion = completion
         super.init()
         player.delegate = self
+        player.enableRate = true
+    }
+
+    var rate: Float {
+        get { player.rate }
+        set { player.rate = newValue }
     }
 
     func play() -> Bool {
@@ -61,7 +71,7 @@ final class ReadAloudNativeAudio: NSObject, ReadAloudAudio, AVAudioPlayerDelegat
 @Observable
 final class ReadAloudPlayback {
     enum Phase: Equatable {
-        case ready, loading, playing, paused, finished, failed(VieNeuError)
+        case ready, loading, playing, paused, loadingChapter, chapterFailed, finished, failed(VieNeuError)
 
         var needsSettings: Bool {
             // swiftlint:disable switch_case_alignment
@@ -73,15 +83,32 @@ final class ReadAloudPlayback {
         }
     }
 
+    struct Chapter {
+        let index: Int
+        let title: String
+        let rows: [String]
+    }
+
+    typealias NextChapter = @MainActor (Int) async throws -> Chapter?
     typealias Synthesis = @MainActor (String) async throws -> Data
     typealias AudioFactory = @MainActor (Data, @escaping @MainActor @Sendable (Bool) -> Void) throws
         -> any ReadAloudAudio
 
     private weak static var owner: ReadAloudPlayback?
-    let rows: [String]
+    private(set) var chapter: Chapter
+    var rows: [String] {
+        chapter.rows
+    }
+
+    var rate: Float = 1 {
+        didSet { audio?.rate = rate }
+    }
+
     private(set) var index = 0
     private(set) var phase = Phase.ready
     private(set) var playStartCount = 0
+    private let nextChapter: NextChapter?
+    private var waitingForChapter = false
     private let makeAudio: AudioFactory
     private let deactivateAudio: () -> Void
     private var synthesize: Synthesis?
@@ -90,25 +117,31 @@ final class ReadAloudPlayback {
     private var lookahead: Task<Data, any Error>?
     private var audio: (any ReadAloudAudio)?
     private var audioID: UUID?
+    #if os(iOS)
+    @ObservationIgnored private var backgroundLoad: UIBackgroundTaskIdentifier = .invalid
+    #endif
 
     init(
-        rows: [String],
+        chapter: Chapter,
+        nextChapter: NextChapter? = nil,
         makeAudio: AudioFactory? = nil,
         deactivateAudio: (() -> Void)? = nil
     ) {
-        self.rows = rows
+        self.chapter = chapter
+        self.nextChapter = nextChapter
         self.makeAudio = makeAudio ?? { try ReadAloudNativeAudio(data: $0, completion: $1) }
         self.deactivateAudio = deactivateAudio ?? ReadAloudNativeAudio.deactivate
     }
 
     isolated deinit {
+        endBackgroundLoad()
         current?.cancel()
         lookahead?.cancel()
         audio?.stop()
     }
 
     var isActive: Bool {
-        phase == .loading || phase == .playing
+        phase == .loading || phase == .playing || phase == .loadingChapter
     }
 
     func play(whileValid: @escaping () -> Bool = { true }, using synthesis: @escaping Synthesis) {
@@ -125,7 +158,9 @@ final class ReadAloudPlayback {
         if phase == .finished {
             index = 0
         }
-        if let audio {
+        if waitingForChapter {
+            advanceChapter()
+        } else if let audio {
             guard audio.play() else { fail(VieNeuError.invalidAudio); return }
             phase = .playing
             playStartCount += 1
@@ -138,6 +173,7 @@ final class ReadAloudPlayback {
     func select(_ offset: Int) {
         guard rows.indices.contains(offset) else { return }
         index = offset
+        waitingForChapter = false
         if isActive {
             discardClips()
             load()
@@ -152,6 +188,7 @@ final class ReadAloudPlayback {
         current = nil
         lookahead?.cancel()
         lookahead = nil
+        endBackgroundLoad()
         audio?.pause()
         if deactivateSession, Self.owner === self {
             deactivateAudio()
@@ -161,6 +198,7 @@ final class ReadAloudPlayback {
 
     func stop(deactivateSession: Bool = true) {
         discardClips()
+        waitingForChapter = false
         synthesize = nil
         isCurrent = nil
         if Self.owner === self {
@@ -177,6 +215,7 @@ final class ReadAloudPlayback {
         current = nil
         lookahead?.cancel()
         lookahead = nil
+        endBackgroundLoad()
         clearAudio()
     }
 
@@ -194,6 +233,7 @@ final class ReadAloudPlayback {
     private func load(prefetched: Task<Data, any Error>? = nil) {
         guard let synthesize, let isCurrent, isCurrent() else { stop(); return }
         phase = .loading
+        beginBackgroundLoad()
         let text = rows[index]
         current = Task { [weak self] in
             guard !Task.isCancelled else { return }
@@ -227,9 +267,11 @@ final class ReadAloudPlayback {
             let clip = try makeAudio(data) { [weak self] success in
                 self?.finishedAudio(id: id, success: success)
             }
+            clip.rate = rate
             audio = clip
             audioID = id
             guard clip.play() else { fail(VieNeuError.invalidAudio); return }
+            endBackgroundLoad()
             phase = .playing
             playStartCount += 1
             prefetch()
@@ -260,9 +302,66 @@ final class ReadAloudPlayback {
             let next = lookahead
             lookahead = nil
             load(prefetched: next)
+        } else if nextChapter != nil {
+            waitingForChapter = true
+            if wasPlaying {
+                advanceChapter()
+            }
         } else {
-            stop(deactivateSession: wasPlaying)
-            phase = .finished
+            finish(deactivateSession: wasPlaying)
         }
+    }
+
+    private func advanceChapter() {
+        guard let nextChapter, let isCurrent, isCurrent() else { stop(); return }
+        phase = .loadingChapter
+        beginBackgroundLoad()
+        let chapterIndex = chapter.index
+        current = Task { [weak self] in
+            do {
+                try Task.checkCancellation()
+                let next = try await nextChapter(chapterIndex)
+                try Task.checkCancellation()
+                guard let self else { return }
+                guard isCurrent() else { stop(); return }
+                current = nil
+                guard let next else { finish(); return }
+                chapter = next
+                index = 0
+                waitingForChapter = false
+                load()
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                stop()
+                if isCurrent() {
+                    waitingForChapter = true
+                    phase = .chapterFailed
+                }
+            }
+        }
+    }
+
+    private func beginBackgroundLoad() {
+        #if os(iOS)
+        guard backgroundLoad == .invalid else { return }
+        // Audio mode covers playback; a finite task bridges gaps waiting for the next clip.
+        backgroundLoad = UIApplication.shared.beginBackgroundTask(withName: "ABook Read Aloud") { [weak self] in
+            self?.pause()
+        }
+        #endif
+    }
+
+    private func endBackgroundLoad() {
+        #if os(iOS)
+        guard backgroundLoad != .invalid else { return }
+        let identifier = backgroundLoad
+        backgroundLoad = .invalid
+        UIApplication.shared.endBackgroundTask(identifier)
+        #endif
+    }
+
+    private func finish(deactivateSession: Bool = true) {
+        stop(deactivateSession: deactivateSession)
+        phase = .finished
     }
 }

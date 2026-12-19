@@ -1,58 +1,6 @@
 import SwiftUI
 
 extension AIStudyPanelView {
-    var attachmentMutationAlertTitle: String {
-        // swiftlint:disable switch_case_alignment
-        switch viewModel.pendingAttachmentMutation {
-            case .detach:
-                return String(localized: "ai.attachment.detachTitle", defaultValue: "Gỡ sách đính kèm?")
-            case .upgradeRevision:
-                return String(localized: "ai.attachment.upgradeTitle", defaultValue: "Cập nhật sang bản sách mới?")
-            case nil:
-                return ""
-        }
-        // swiftlint:enable switch_case_alignment
-    }
-
-    var attachmentMutationConfirmLabel: String {
-        // swiftlint:disable switch_case_alignment
-        switch viewModel.pendingAttachmentMutation {
-            case .detach:
-                return String(localized: "ai.attachment.detachShort", defaultValue: "Gỡ đính kèm")
-            case .upgradeRevision:
-                return String(localized: "ai.attachment.upgrade", defaultValue: "Cập nhật bản mới")
-            case nil:
-                return ""
-        }
-        // swiftlint:enable switch_case_alignment
-    }
-
-    var attachmentMutationAlertMessage: String {
-        // swiftlint:disable switch_case_alignment
-        switch viewModel.pendingAttachmentMutation {
-            case .detach:
-                return String(
-                    localized: "ai.attachment.detachDisclosure",
-                    defaultValue: """
-                    Gỡ đính kèm sẽ tắt công cụ đọc sách ở các lượt sau. Các đoạn trích và câu trả lời đã có trong \
-                    lịch sử hội thoại vẫn giữ nguyên trong ngữ cảnh. Nếu muốn ngữ cảnh sạch hoàn toàn, hãy tạo hội \
-                    thoại mới.
-                    """
-                )
-            case .upgradeRevision:
-                return String(
-                    localized: "ai.attachment.upgradeDisclosure",
-                    defaultValue: """
-                    Các lượt sau sẽ đọc từ bản sách mới với giới hạn chống tiết lộ đặt lại từ đầu. Các đoạn trích \
-                    cũ trong lịch sử không bị xóa tự động; tạo hội thoại mới nếu bạn muốn ngữ cảnh sạch hoàn toàn.
-                    """
-                )
-            case nil:
-                return ""
-        }
-        // swiftlint:enable switch_case_alignment
-    }
-
     var panelHeader: some View {
         HStack(spacing: DesignTokens.spacing8) {
             if viewModel.isStandaloneMode {
@@ -64,6 +12,21 @@ extension AIStudyPanelView {
             Spacer(minLength: 0)
 
             HStack(spacing: 0) {
+                if viewModel.sessionKind != .followUp {
+                    sourcesButton
+                }
+                if let plan = viewModel.selectedSession?.learning?.plan {
+                    Button {
+                        showsLearningPlan = true
+                    } label: {
+                        panelActionIcon("list.bullet.rectangle")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(
+                        localized: "learn.plan.position",
+                        defaultValue: "Kế hoạch học · \(plan.current + 1)/\(plan.topics.count)"
+                    ))
+                }
                 Button {
                     viewModel.showSettingsSheet = true
                 } label: {
@@ -113,7 +76,7 @@ extension AIStudyPanelView {
             )
             .font(.headline)
             .foregroundStyle(.primary)
-            .lineLimit(2)
+            .lineLimit(1)
             Image(systemName: "chevron.down")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -125,34 +88,6 @@ extension AIStudyPanelView {
 
     var standaloneHeaderControls: some View {
         Menu {
-            if viewModel.canAttachMoreBooks {
-                Button {
-                    viewModel.showAttachBookSheet = true
-                } label: {
-                    Label(
-                        viewModel.attachmentStatuses.isEmpty
-                            ? String(localized: "ai.attachment.attachBook", defaultValue: "Đính kèm sách...")
-                            : String(
-                                localized: "ai.attachment.attachAnotherBook",
-                                defaultValue: "Đính kèm thêm sách..."
-                            ),
-                        systemImage: "book.badge.plus"
-                    )
-                }
-                .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment || viewModel.selectedSession == nil)
-            }
-            if viewModel.canUpgradeStaleAttachmentInPlace {
-                Button {
-                    viewModel.requestUpgradeAttachment()
-                } label: {
-                    Label(
-                        String(localized: "ai.attachment.upgrade", defaultValue: "Cập nhật bản mới"),
-                        systemImage: "arrow.triangle.2.circlepath"
-                    )
-                }
-                .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
-            }
-            Divider()
             if viewModel.selectedSessionId != nil {
                 Button(role: .destructive) {
                     viewModel.showDeleteSessionConfirm = true
@@ -203,17 +138,6 @@ extension AIStudyPanelView {
                     || viewModel.isBooting
                     || viewModel.isCreatingSession
             )
-            if viewModel.canAttachMoreBooks {
-                Button {
-                    viewModel.showAttachBookSheet = true
-                } label: {
-                    Label(
-                        String(localized: "ai.attachment.attachAnotherBook", defaultValue: "Đính kèm thêm sách..."),
-                        systemImage: "book.badge.plus"
-                    )
-                }
-                .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
-            }
             if viewModel.selectedSessionId != nil {
                 Button(role: .destructive) {
                     viewModel.showDeleteSessionConfirm = true
@@ -234,89 +158,32 @@ extension AIStudyPanelView {
         .accessibilityIdentifier("aiSessionMenu")
     }
 
-    var attachedBooksStrip: some View {
-        VStack(spacing: 4) {
-            ForEach(viewModel.attachmentStatuses, id: \.attachment?.alias) { status in
-                if let att = status.attachment {
-                    attachedBookRow(status: status, attachment: att)
-                }
-            }
-        }
-    }
-
-    private func attachedBookRow(status: StudyAttachmentStatus, attachment: BookAttachment) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: attachment.format == .pdf ? "doc.richtext" : "book.closed")
-                .font(.caption2)
-                .foregroundStyle(status.isReadOnly ? .orange : DesignTokens.accent)
-            Text(status.displayTitle.isEmpty ? attachment.alias : status.displayTitle)
-                .font(.caption)
-                .foregroundStyle(status.isReadOnly ? .secondary : .primary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            attachmentRowTrailingControls(status: status, attachment: attachment)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    @ViewBuilder
-    private func attachmentRowTrailingControls(status: StudyAttachmentStatus, attachment: BookAttachment) -> some View {
-        if case .live = status {
-            Button {
-                Task {
-                    await viewModel.toggleSpoilerGuard(
-                        for: attachment,
-                        enabled: !attachment.spoilerGuardEnabled
-                    )
-                }
-            } label: {
-                Label(
-                    attachment.spoilerGuardEnabled
-                        ? String(localized: "ai.spoiler.guardedShort", defaultValue: "Tới đã đọc")
-                        : String(localized: "ai.spoiler.wholeBookShort", defaultValue: "Cả sách"),
-                    systemImage: attachment.spoilerGuardEnabled ? "eye.slash" : "book"
-                )
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(attachment.spoilerGuardEnabled ? DesignTokens.accent : .secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    (attachment.spoilerGuardEnabled ? DesignTokens.accent : Color.secondary).opacity(0.12),
-                    in: Capsule()
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
-            .accessibilityIdentifier("aiSpoilerGuardToggle.\(attachment.alias)")
-        } else if viewModel.canUpgradeAttachment(status) {
-            Button(String(localized: "ai.attachment.upgradeShort", defaultValue: "Cập nhật")) {
-                viewModel.requestUpgradeAttachment(status)
-            }
-            .font(.caption2.weight(.semibold))
-            .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
-        } else if case .missingBook = status {
-            Text(String(localized: "ai.attachment.missingShort", defaultValue: "Đã xóa"))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        } else if case .staleRevision = status {
-            Text(String(localized: "ai.attachment.staleShort", defaultValue: "Bản cũ"))
-                .font(.caption2)
-                .foregroundStyle(.orange)
-        }
-
-        Button {
-            viewModel.requestDetachBook(attachment)
+    var sourcesButton: some View {
+        let count = viewModel.attachmentStatuses.compactMap(\.attachment).count
+        return Button {
+            showsSources = true
         } label: {
-            Image(systemName: "xmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Image(systemName: "books.vertical")
+                Text(count.formatted())
+                    .monospacedDigit()
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, DesignTokens.spacing8)
+            .frame(height: 34)
+            .background(.primary.opacity(0.06), in: Capsule())
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
-        .accessibilityLabel(String(localized: "ai.attachment.detachShort", defaultValue: "Gỡ đính kèm"))
-        .accessibilityIdentifier("aiDetachBook.\(attachment.alias)")
+        .accessibilityLabel(String(localized: "ai.attachment.sources", defaultValue: "Nguồn"))
+        .accessibilityValue(count.formatted())
+        .accessibilityIdentifier("aiSourcesButton")
+    }
+
+    var sourcesSheet: some View {
+        AIStudySourcesSheet(viewModel: viewModel)
     }
 }
 

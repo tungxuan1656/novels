@@ -30,9 +30,9 @@ final class Router {
     }
 
     enum Route: Hashable {
-        case epubReading(bookId: String)
+        case epubReading(bookId: String, instance: UUID = UUID())
         case epubContents(bookId: String, importId: UUID, currentSpineIndex: Int)
-        case pdfReading(bookId: String)
+        case pdfReading(bookId: String, instance: UUID = UUID())
         case pdfOutline(bookId: String, importId: UUID, currentPageIndex: Int)
 
         var hasCustomBack: Bool {
@@ -141,12 +141,12 @@ final class Router {
         path.append(route)
         // swiftlint:disable switch_case_alignment
         switch route {
-            case let .epubReading(bookId):
+            case let .epubReading(bookId, _):
                 epubContentsSelection = nil
                 epubProgressStore.setActiveSession(
                     EPUBReadingSession(bookId: bookId, format: .epub, onScreen: true, ownerId: sceneOwnerId)
                 )
-            case let .pdfReading(bookId):
+            case let .pdfReading(bookId, _):
                 pdfOutlineSelection = nil
                 epubProgressStore.setActiveSession(
                     EPUBReadingSession(bookId: bookId, format: .pdf, onScreen: true, ownerId: sceneOwnerId)
@@ -181,18 +181,10 @@ final class Router {
         isPushing = false
     }
 
-    func popEPUBReading(bookId: String) {
-        let readingRoute = Route.epubReading(bookId: bookId)
-        guard path.last == readingRoute else { return }
+    func popReading(_ route: Route) {
+        guard route.isReader, path.last == route else { return }
         epubProgressStore.clearOnScreen(ownerId: sceneOwnerId)
-        pop(ifTop: readingRoute)
-    }
-
-    func popPDFReading(bookId: String) {
-        let readingRoute = Route.pdfReading(bookId: bookId)
-        guard path.last == readingRoute else { return }
-        epubProgressStore.clearOnScreen(ownerId: sceneOwnerId)
-        pop(ifTop: readingRoute)
+        pop(ifTop: route)
     }
 
     private func showMissingBookAndClearSession() {
