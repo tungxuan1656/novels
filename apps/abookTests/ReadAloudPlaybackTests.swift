@@ -96,6 +96,27 @@ struct ReadAloudPlaybackTests {
         #expect(player.phase == .playing)
     }
 
+    @Test(arguments: [true, false])
+    func systemResumeOnlyUsesAnAuthorizedSource(stillValid: Bool) async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["Sentence"])
+        defer { player.stop() }
+        var sourceIsValid = true
+        player.resumeFromSystem()
+        #expect(await fixture.speech.calls.isEmpty)
+        player.play(whileValid: { sourceIsValid }, using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await wait { player.phase == .playing }
+        player.pause()
+
+        sourceIsValid = stillValid
+        player.resumeFromSystem()
+        #expect(player.phase == (stillValid ? .playing : .ready))
+        #expect(fixture.clips[0].starts == (stillValid ? 2 : 1))
+        #expect(await fixture.speech.calls == ["Sentence"])
+    }
+
     @Test func pauseCancelsLookaheadButResumesTheSameAudio() async throws {
         let fixture = PlaybackFixture()
         let player = fixture.player(rows: ["One", "Two"])
@@ -193,6 +214,26 @@ struct ReadAloudPlaybackTests {
         #expect(fixture.clips.isEmpty)
     }
 
+    @Test(arguments: [true, false])
+    func offlineLookaheadGetsOneFreshAttemptAtHandoff(recovers: Bool) async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["First", "Second"])
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await fixture.speech.waitForCalls(2)
+        await fixture.speech.complete(1, failingWith: .unreachable)
+        #expect(player.phase == .playing)
+
+        fixture.clips[0].finish()
+        try await fixture.speech.waitForCalls(3)
+        #expect(player.index == 1)
+        await fixture.speech.complete(2, failingWith: recovers ? nil : .unreachable)
+        try await wait { player.phase == (recovers ? .playing : .failed(.unreachable)) }
+        #expect(await fixture.speech.calls == ["First", "Second", "Second"])
+    }
+
     @Test func failedLookaheadDoesNotInterruptAndRetriesSelectedRow() async throws {
         let fixture = PlaybackFixture()
         let player = fixture.player(rows: ["First", "Second"])
@@ -213,6 +254,55 @@ struct ReadAloudPlaybackTests {
         try await wait { player.phase == .playing }
     }
 
+    private func wait(for condition: () -> Bool) async throws {
+        for _ in 0 ..< 200 {
+            if condition() {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        throw FixtureTimeout.notReached
+    }
+}
+
+extension ReadAloudPlaybackTests {
+    @Test func fillsTimeBufferSequentiallyAndRefillsAfterHandoff() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["A", "B", "C", "D", "E"], clipDuration: 25)
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        for index in 0 ..< 3 {
+            try await fixture.speech.waitForCalls(index + 1)
+            await fixture.speech.complete(index)
+        }
+        try await wait { fixture.durationReads == 2 }
+        #expect(await fixture.speech.calls == ["A", "B", "C"])
+        #expect(player.index == 0)
+        fixture.clips[0].finish()
+        #expect(player.phase == .playing)
+        #expect(player.index == 1)
+        try await fixture.speech.waitForCalls(4)
+        #expect(await fixture.speech.calls == ["A", "B", "C", "D"])
+        await fixture.speech.complete(3)
+    }
+
+    @Test func invalidatedSourceClearsPendingBufferHandoff() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["First", "Second"])
+        defer { player.stop() }
+        var isCurrent = true
+        player.play(whileValid: { isCurrent }, using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await fixture.speech.waitForCalls(2)
+        fixture.clips[0].finish()
+        #expect(player.phase == .loading)
+        isCurrent = false
+        await fixture.speech.complete(1)
+        try await wait { player.phase == .ready }
+        #expect(fixture.clips.count == 1)
+    }
+
     @Test func naturalCompletionLoadsNextChapterAndKeepsSpeed() async throws {
         let fixture = PlaybackFixture()
         var requestedChapters: [Int] = []
@@ -229,15 +319,15 @@ struct ReadAloudPlaybackTests {
         #expect(fixture.clips[0].rate == 1.5)
         player.rate = 2
         #expect(fixture.clips[0].rate == 2)
-        #expect(requestedChapters.isEmpty)
-        fixture.clips[0].finish()
-        #expect(player.phase == .loadingChapter)
         try await fixture.speech.waitForCalls(2)
-        #expect(player.chapter.index == 2)
-        #expect(player.index == 0)
+        #expect(requestedChapters == [0])
+        #expect(player.chapter.index == 0)
         #expect(await fixture.speech.calls == ["Last sentence", "First sentence"])
         await fixture.speech.complete(1)
-        try await wait { player.phase == .playing }
+        fixture.clips[0].finish()
+        try await wait { fixture.clips.count == 2 }
+        #expect(player.chapter.index == 2)
+        #expect(player.index == 0)
         #expect(fixture.clips[1].rate == 2)
         fixture.clips[1].finish()
         try await wait { player.phase == .finished }
@@ -264,16 +354,6 @@ struct ReadAloudPlaybackTests {
         #expect(player.chapter.index == 0)
         #expect(player.phase == .ready)
         #expect(await fixture.speech.calls == ["Last sentence"])
-    }
-
-    private func wait(for condition: () -> Bool) async throws {
-        for _ in 0 ..< 200 {
-            if condition() {
-                return
-            }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        throw FixtureTimeout.notReached
     }
 }
 
@@ -349,12 +429,24 @@ private final class PlaybackFixture {
     private(set) var clips: [Clip] = []
     private(set) var deactivations = 0
 
-    func player(rows: [String], nextChapter: ReadAloudPlayback.NextChapter? = nil) -> ReadAloudPlayback {
-        ReadAloudPlayback(chapter: .init(index: 0, title: "First", rows: rows), nextChapter: nextChapter,
-                          makeAudio: { [weak self] _, completion in
-                              let clip = Clip(completion: completion)
-                              self?.clips.append(clip)
-                              return clip
-                          }, deactivateAudio: { [weak self] in self?.deactivations += 1 })
+    private(set) var durationReads = 0
+
+    func player(
+        rows: [String], clipDuration: TimeInterval = 60, nextChapter: ReadAloudPlayback.NextChapter? = nil
+    ) -> ReadAloudPlayback {
+        ReadAloudPlayback(
+            chapter: .init(index: 0, title: "First", rows: rows),
+            nextChapter: nextChapter,
+            makeAudio: { [weak self] _, completion in
+                let clip = Clip(completion: completion)
+                self?.clips.append(clip)
+                return clip
+            },
+            deactivateAudio: { [weak self] in self?.deactivations += 1 },
+            durationOf: { [weak self] _ in
+                self?.durationReads += 1
+                return clipDuration
+            }
+        )
     }
 }

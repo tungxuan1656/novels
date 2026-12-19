@@ -372,6 +372,7 @@ private extension ReadAloudPlayerView {
             }
             playback = ReadAloudPlayback(
                 chapter: .init(index: source.spineIndex, title: input.sectionTitle, rows: rows),
+                bookTitle: input.bookTitle,
                 nextChapter: source.nextChapter
             )
         } catch {
