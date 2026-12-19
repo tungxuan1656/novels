@@ -105,7 +105,7 @@ struct ReaderPillButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(
-                    size: axis == .vertical ? 14 : isNavigation ? 10 : 12,
+                    size: axis == .vertical ? 16 : isNavigation ? 10 : 12,
                     weight: isNavigation ? .bold : .semibold
                 ))
                 .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
@@ -113,7 +113,7 @@ struct ReaderPillButton: View {
                 .offset(x: axis == .horizontal ? glyphShift : 0, y: axis == .vertical ? glyphShift : 0)
                 .a11yHitTarget()
             #else
-                .frame(width: axis == .vertical ? 36 : 20, height: axis == .vertical ? 24 : 28)
+                .frame(width: axis == .vertical ? 38 : 20, height: axis == .vertical ? 26 : 28)
                 .contentShape(Rectangle())
             #endif
         }
@@ -190,14 +190,14 @@ struct ReaderBottomFloatingBar: View {
                     .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
             }
             #if os(macOS)
-            .padding(.vertical, 3)
+            .padding(.vertical, 2)
             #endif
             .background {
                 Capsule()
                     .fill(theme.chipBackground)
-                    .frame(width: 36)
+                    .frame(width: 38)
                 #if os(iOS)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
                 #endif
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

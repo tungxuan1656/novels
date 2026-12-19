@@ -439,7 +439,10 @@ private extension AIStudyViewModel {
         let created = try await coordinator.createSession(
             context: context,
             bookTitle: bookTitle,
-            title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
+            title: String(
+                localized: "conversations.defaultTitle",
+                defaultValue: "Phiên hội thoại \(sessions.count + 1)"
+            ),
             presetId: .qaTutor,
             model: model
         )

@@ -71,6 +71,7 @@ protocol StudyEngineControlling: AnyObject {
         fencedBookKeys: Set<String>,
         action: StudyAttachmentMutationAction
     ) async throws -> StudySessionSummary
+    func renameSession(sessionId: Int, title: String) async throws
     func deleteSession(sessionId: Int) async throws
     // swiftlint:disable:next function_parameter_count
     func sendTurn(
@@ -146,6 +147,11 @@ extension StudyEngineControlling {
 }
 
 extension PiEngineCoordinator {
+    func renameSession(sessionId: Int, title: String) async throws {
+        try await resolveOrCreateEngine().renameSession(sessionId: sessionId, title: title)
+        postSessionsDidChange(sessionId: sessionId)
+    }
+
     func postSessionsDidChange(sessionId: Int) {
         notificationCenter.post(name: .abookStudySessionsDidChange, object: self, userInfo: ["sessionId": sessionId])
     }

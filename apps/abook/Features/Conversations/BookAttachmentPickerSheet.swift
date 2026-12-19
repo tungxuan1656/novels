@@ -81,6 +81,8 @@ struct BookAttachmentPickerSheet: View {
                                         .background(DesignTokens.accent.opacity(0.12), in: Capsule())
                                 }
                             }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         .disabled(isAlreadyAttached)

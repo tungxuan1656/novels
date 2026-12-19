@@ -737,6 +737,16 @@
         }
       }
     },
+    "ai.session.rename" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đổi tên phiên"
+          }
+        }
+      }
+    },
     "ai.sources.chapter" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1702,7 +1712,17 @@
         "vi" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Hội thoại %lld"
+            "value" : "Phiên hội thoại %lld"
+          }
+        }
+      }
+    },
+    "conversations.deleteTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa phiên hội thoại này?"
           }
         }
       }
@@ -2115,6 +2135,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vì sao bạn chọn đáp án này? (không bắt buộc)"
+          }
+        }
+      }
+    },
+    "learn.reasoning.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giải thích thêm"
           }
         }
       }

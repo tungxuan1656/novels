@@ -99,6 +99,10 @@ extension PiEngine {
         return parsed
     }
 
+    func renameSession(sessionId: Int, title: String) async throws {
+        _ = try await sendCommand("session.rename", params: ["sessionId": sessionId, "title": title])
+    }
+
     @discardableResult
     func deleteSession(sessionId: Int) async throws -> Set<Int> {
         try studyToolService.validateStoreForDeletion()

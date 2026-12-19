@@ -159,7 +159,7 @@ final class ConversationsListViewModel {
             let title = if sessionKind == .learn {
                 String(localized: "learn.defaultTitle", defaultValue: "Bài học \(rows.count + 1)")
             } else {
-                String(localized: "conversations.defaultTitle", defaultValue: "Hội thoại \(rows.count + 1)")
+                String(localized: "conversations.defaultTitle", defaultValue: "Phiên hội thoại \(rows.count + 1)")
             }
             let created = try await coordinator.createSession(
                 context: nil,
@@ -294,6 +294,15 @@ final class ConversationsListViewModel {
     }
 
     // swiftlint:enable switch_case_alignment
+
+    func renameSession(_ session: StudySessionSummary, title: String) async {
+        errorMessage = nil
+        do {
+            try await coordinator.renameSession(sessionId: session.id, title: title)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 
     func deleteSession(_ session: StudySessionSummary) async {
         errorMessage = nil

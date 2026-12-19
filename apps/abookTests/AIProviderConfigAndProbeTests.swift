@@ -391,6 +391,8 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     func unregisterTerminationHandler(ownerId: UUID) {}
     func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async {}
     func stopTurn(ownerId: UUID, sessionId: Int?) async {}
+    func renameSession(sessionId: Int, title: String) async throws {}
+
     func deleteSession(sessionId: Int) async throws {}
 
     func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot {

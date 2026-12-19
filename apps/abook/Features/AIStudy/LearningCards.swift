@@ -9,23 +9,25 @@ struct LearningAnswerDraft {
 struct LearningQuestionDock: View {
     let question: LearningState.Question
     let canSubmit: Bool
-    let maxOptionsHeight: CGFloat
+    let maxHeight: CGFloat
     let submit: (LearnAnswer) -> Void
 
     @Binding var draft: LearningAnswerDraft
     @State private var isExpanded: Bool
+    @State private var showsReasoning = false
+    @State private var showsFullPrompt = false
 
     init(
         question: LearningState.Question,
         draft: Binding<LearningAnswerDraft>,
         canSubmit: Bool,
-        maxOptionsHeight: CGFloat,
+        maxHeight: CGFloat,
         submit: @escaping (LearnAnswer) -> Void
     ) {
         self.question = question
         _draft = draft
         self.canSubmit = canSubmit
-        self.maxOptionsHeight = maxOptionsHeight
+        self.maxHeight = maxHeight
         self.submit = submit
         _isExpanded = State(initialValue: question.stage == .probe || question.stage == .prediction)
     }
@@ -33,13 +35,10 @@ struct LearningQuestionDock: View {
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
             VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
-                ViewThatFits(in: .vertical) {
-                    answerOptions.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { answerOptions }
-                        .scrollDismissesKeyboard(.interactively)
-                }
-                .frame(maxHeight: maxOptionsHeight)
-                submitButton
+                prompt
+                ScrollView { answerOptions }
+                answerControls.layoutPriority(1)
+                submitButton.layoutPriority(1)
             }
             .padding(.top, DesignTokens.spacing8)
         } label: {
@@ -47,6 +46,7 @@ struct LearningQuestionDock: View {
                 .font(.footnote.weight(.semibold))
         }
         .padding(DesignTokens.spacing12)
+        .frame(maxHeight: isExpanded ? maxHeight : nil)
         .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusSheet))
         .overlay {
             RoundedRectangle(cornerRadius: DesignTokens.radiusSheet)
@@ -58,50 +58,99 @@ struct LearningQuestionDock: View {
         .accessibilityIdentifier("learnQuestionDock")
     }
 
+    private var prompt: some View {
+        ViewThatFits(in: .vertical) {
+            Text(question.prompt)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                showsFullPrompt = true
+            } label: {
+                HStack {
+                    Text(question.prompt).lineLimit(2)
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                }
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+        }
+        .font(.system(.footnote, design: .serif).weight(.semibold))
+        .multilineTextAlignment(.leading)
+        .accessibilityAddTraits(.isHeader)
+        .frame(maxHeight: maxHeight * 0.27)
+        .layoutPriority(1)
+        .sheet(isPresented: $showsFullPrompt) {
+            NavigationStack {
+                ScrollView { Text(question.prompt).frame(maxWidth: .infinity, alignment: .leading).padding() }
+                    .navigationTitle(title)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "common.done", defaultValue: "Xong")) { showsFullPrompt = false }
+                        }
+                    }
+            }
+            .modifier(LearnFollowUpSheetSize())
+        }
+    }
+
     private var answerOptions: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacing4) {
-            Text(question.prompt)
-                .font(.system(.subheadline, design: .serif).weight(.semibold))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, DesignTokens.spacing8)
             ForEach(question.options.indices, id: \.self) { index in
                 option(question.options[index], index: index)
             }
             option(String(localized: "learn.unknown", defaultValue: "Tôi chưa biết"), index: -1)
-            answerDetails.padding(.top, DesignTokens.spacing4)
         }
     }
 
-    private var answerDetails: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
-                Text(String(localized: "learn.confidence", defaultValue: "Độ tự tin: \(Int(draft.confidence))%"))
-                    .font(.footnote)
-                Slider(value: $draft.confidence, in: 0 ... 100, step: 5) {
-                    Text(String(localized: "learn.confidence.label", defaultValue: "Độ tự tin"))
-                }
-                TextField(
-                    String(localized: "learn.reasoning", defaultValue: "Vì sao bạn chọn đáp án này? (không bắt buộc)"),
-                    text: $draft.reasoning,
-                    axis: .vertical
-                )
-                .textFieldStyle(.plain)
-                .font(.footnote)
-                .lineLimit(2 ... 4)
-                .padding(DesignTokens.spacing8)
-                .background(DesignTokens.backgroundWhite, in: .rect(cornerRadius: DesignTokens.radiusSmall))
+    private var answerControls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DesignTokens.spacing12) {
+                confidenceControl.frame(minWidth: 115)
+                reasoningButton
             }
-            .padding(.bottom, DesignTokens.spacing8)
-        } label: {
-            Text(String(localized: "learn.answerDetails", defaultValue: "Độ tự tin và giải thích"))
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.primary)
-                .frame(minHeight: 44)
+            VStack(alignment: .leading, spacing: 0) {
+                confidenceControl
+                reasoningButton
+            }
         }
-        .padding(.horizontal, DesignTokens.spacing8)
-        .background(.primary.opacity(0.055), in: .rect(cornerRadius: DesignTokens.radiusMedium))
+        .sheet(isPresented: $showsReasoning) {
+            NavigationStack {
+                TextEditor(text: $draft.reasoning)
+                    .padding()
+                    .accessibilityLabel(String(localized: "learn.reasoning.title", defaultValue: "Giải thích thêm"))
+                    .navigationTitle(String(localized: "learn.reasoning.title", defaultValue: "Giải thích thêm"))
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "common.done", defaultValue: "Xong")) { showsReasoning = false }
+                        }
+                    }
+            }
+            .modifier(LearnFollowUpSheetSize())
+        }
+    }
+
+    private var confidenceControl: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(String(localized: "learn.confidence", defaultValue: "Độ tự tin: \(Int(draft.confidence))%"))
+                .font(.footnote)
+            Slider(value: $draft.confidence, in: 0 ... 100, step: 5) {
+                Text(String(localized: "learn.confidence.label", defaultValue: "Độ tự tin"))
+            }
+        }
+    }
+
+    private var reasoningButton: some View {
+        Button {
+            showsReasoning = true
+        } label: {
+            Label(
+                String(localized: "learn.reasoning.title", defaultValue: "Giải thích thêm"),
+                systemImage: draft.reasoning.isEmpty ? "square.and.pencil" : "checkmark.bubble"
+            )
+            .font(.footnote.weight(.medium))
+            .frame(minHeight: 44)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.borderless)
     }
 
     private var submitButton: some View {

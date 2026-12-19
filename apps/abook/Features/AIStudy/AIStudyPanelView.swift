@@ -184,7 +184,7 @@ private extension AIStudyPanelView {
                     question: question,
                     draft: $answerDraft,
                     canSubmit: !viewModel.isBusyForTurn && !viewModel.isSelectedSessionReadOnly,
-                    maxOptionsHeight: height * 0.5
+                    maxHeight: height * 0.8
                 ) { answer in
                     Task { await viewModel.submitLearnAnswer(answer) }
                 }
