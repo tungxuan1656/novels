@@ -98,6 +98,7 @@ struct ReaderPillButton: View {
     let theme: ReadingTheme
     var isNavigation = false
     var axis: Axis = .horizontal
+    var glyphShift: CGFloat = 0
     let action: () -> Void
 
     var body: some View {
@@ -106,6 +107,7 @@ struct ReaderPillButton: View {
                 .font(.system(size: isNavigation ? 10 : 12, weight: isNavigation ? .bold : .semibold))
                 .foregroundStyle(isEnabled ? theme.iconTint : theme.iconTint.opacity(theme.disabledIconOpacity))
             #if os(iOS)
+                .offset(x: axis == .horizontal ? glyphShift : 0, y: axis == .vertical ? glyphShift : 0)
                 .a11yHitTarget()
             #else
                 .frame(width: axis == .vertical ? 34 : 22, height: axis == .vertical ? 22 : 28)
@@ -126,7 +128,7 @@ enum ReaderHeaderLayout {
     #else
     static let spacing: CGFloat? = nil
     static let actionSpacing: CGFloat = 4
-    static let pairSpacing: CGFloat = 2
+    static let pairSpacing: CGFloat = 0
     static let sidePadding: CGFloat = 8
     #endif
 }
@@ -138,7 +140,7 @@ extension View {
             Capsule()
                 .fill(theme.chipBackground)
                 .frame(height: 28)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 8)
         }
         #else
         padding(.horizontal, 2)
@@ -155,7 +157,9 @@ struct ReaderBottomFloatingBar: View {
     let theme: ReadingTheme
     let format: BookFormat
     let isActive: Bool
-    let onStudy: () -> Void
+    let hasSavedStudy: Bool
+    let onLearn: () -> Void
+    let onSavedStudy: () -> Void
     let onAI: () -> Void
     var onScrollToBottom: (() -> Void)?
 
@@ -170,21 +174,28 @@ struct ReaderBottomFloatingBar: View {
                 #endif
             }
 
-            VStack(spacing: 2) {
-                ReaderPillButton(symbol: "graduationcap", theme: theme, axis: .vertical, action: onStudy)
-                    .accessibilityIdentifier("\(format.rawValue)StudyLoopButton")
-                    .accessibilityLabel(String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"))
+            VStack(spacing: 0) {
+                ReaderPillButton(symbol: "graduationcap", theme: theme, axis: .vertical, glyphShift: 5, action: onLearn)
+                    .accessibilityIdentifier("\(format.rawValue)LearnButton")
+                    .accessibilityLabel(String(localized: "learn.title", defaultValue: "Học cùng sách"))
+                    .contextMenu { savedStudyAction }
+                    .accessibilityActions { savedStudyAction }
 
-                ReaderPillButton(symbol: "sparkles", theme: theme, axis: .vertical, action: onAI)
+                ReaderPillButton(symbol: "sparkles", theme: theme, axis: .vertical, glyphShift: -5, action: onAI)
                     .keyboardShortcut(isActive ? KeyboardShortcut("\\", modifiers: .command) : nil)
                     .accessibilityIdentifier("\(format.rawValue)AIStudyButton")
                     .accessibilityLabel(String(localized: "ai.panel.toggle", defaultValue: "Trợ lý học tập AI"))
             }
-            .padding(.vertical, 8)
+            #if os(macOS)
+            .padding(.vertical, 4)
+            #endif
             .background {
                 Capsule()
                     .fill(theme.chipBackground)
                     .frame(width: 34)
+                #if os(iOS)
+                    .padding(.vertical, 6)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -194,5 +205,23 @@ struct ReaderBottomFloatingBar: View {
         #else
             .padding(.bottom, 0)
         #endif
+    }
+
+    @ViewBuilder private var savedStudyAction: some View {
+        if hasSavedStudy {
+            Button(action: onSavedStudy) {
+                Label(
+                    String(localized: "studyLoop.title", defaultValue: "Học tập & Ôn luyện"),
+                    systemImage: "tray.full"
+                )
+            }
+            .accessibilityIdentifier("\(format.rawValue)StudyLoopButton")
+        }
+    }
+}
+
+extension BookStudyLoopModel {
+    var hasSavedStudyLoop: Bool {
+        errorMessage == nil && (!snapshot.lessons.isEmpty || !snapshot.practiceCards.isEmpty)
     }
 }

@@ -1,17 +1,27 @@
 import SwiftUI
 
+struct LearningAnswerDraft {
+    var selection: Int?
+    var confidence = 50.0
+    var reasoning = ""
+}
+
 struct LearningQuestionDock: View {
     let question: LearningState.Question
     let canSubmit: Bool
     let submit: (LearnAnswer) -> Void
 
-    @State private var selection: Int?
-    @State private var confidence = 50.0
-    @State private var reasoning = ""
+    @Binding var draft: LearningAnswerDraft
     @State private var isExpanded: Bool
 
-    init(question: LearningState.Question, canSubmit: Bool, submit: @escaping (LearnAnswer) -> Void) {
+    init(
+        question: LearningState.Question,
+        draft: Binding<LearningAnswerDraft>,
+        canSubmit: Bool,
+        submit: @escaping (LearnAnswer) -> Void
+    ) {
         self.question = question
+        _draft = draft
         self.canSubmit = canSubmit
         self.submit = submit
         _isExpanded = State(initialValue: question.stage == .probe || question.stage == .prediction)
@@ -23,8 +33,9 @@ struct LearningQuestionDock: View {
                 ViewThatFits(in: .vertical) {
                     answerOptions.fixedSize(horizontal: false, vertical: true)
                     ScrollView { answerOptions }
+                        .scrollDismissesKeyboard(.interactively)
                 }
-                answerFooter
+                submitButton
             }
             .padding(.top, DesignTokens.spacing8)
         } label: {
@@ -32,7 +43,14 @@ struct LearningQuestionDock: View {
                 .font(.subheadline.weight(.semibold))
         }
         .padding(DesignTokens.spacing12)
-        .background(DesignTokens.surface)
+        .background(DesignTokens.surface, in: .rect(cornerRadius: DesignTokens.radiusSheet))
+        .overlay {
+            RoundedRectangle(cornerRadius: DesignTokens.radiusSheet)
+                .strokeBorder(DesignTokens.accent.opacity(0.32))
+                .allowsHitTesting(false)
+        }
+        .padding(.horizontal, DesignTokens.spacing8)
+        .padding(.bottom, DesignTokens.spacing8)
         .accessibilityIdentifier("learnQuestionDock")
     }
 
@@ -46,52 +64,54 @@ struct LearningQuestionDock: View {
                 option(question.options[index], index: index)
             }
             option(String(localized: "learn.unknown", defaultValue: "Tôi chưa biết"), index: -1)
+            answerDetails.padding(.top, DesignTokens.spacing4)
         }
     }
 
-    private var answerFooter: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
-                    Text(String(localized: "learn.confidence", defaultValue: "Độ tự tin: \(Int(confidence))%"))
-                        .font(.subheadline)
-                    Slider(value: $confidence, in: 0 ... 100, step: 5) {
-                        Text(String(localized: "learn.confidence.label", defaultValue: "Độ tự tin"))
-                    }
-                    TextField(
-                        String(
-                            localized: "learn.reasoning",
-                            defaultValue: "Vì sao bạn chọn đáp án này? (không bắt buộc)"
-                        ),
-                        text: $reasoning,
-                        axis: .vertical
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1 ... 3)
-                }
-                .padding(.top, DesignTokens.spacing8)
-            } label: {
-                Text(String(localized: "learn.answerDetails", defaultValue: "Độ tự tin và giải thích"))
+    private var answerDetails: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: DesignTokens.spacing8) {
+                Text(String(localized: "learn.confidence", defaultValue: "Độ tự tin: \(Int(draft.confidence))%"))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
+                Slider(value: $draft.confidence, in: 0 ... 100, step: 5) {
+                    Text(String(localized: "learn.confidence.label", defaultValue: "Độ tự tin"))
+                }
+                TextField(
+                    String(localized: "learn.reasoning", defaultValue: "Vì sao bạn chọn đáp án này? (không bắt buộc)"),
+                    text: $draft.reasoning,
+                    axis: .vertical
+                )
+                .textFieldStyle(.plain)
+                .lineLimit(2 ... 4)
+                .padding(DesignTokens.spacing8)
+                .background(DesignTokens.backgroundWhite, in: .rect(cornerRadius: DesignTokens.radiusSmall))
             }
-            Button {
-                guard let selection else { return }
-                submit(LearnAnswer(
-                    questionId: question.id,
-                    option: selection >= 0 ? selection : nil,
-                    confidence: Int(confidence),
-                    reasoning: reasoning
-                ))
-            } label: {
-                Text(String(localized: "learn.submit", defaultValue: "Nộp câu trả lời"))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(!canSubmit || selection == nil || reasoning.utf16.count > 2000)
+            .padding(.bottom, DesignTokens.spacing8)
+        } label: {
+            Text(String(localized: "learn.answerDetails", defaultValue: "Độ tự tin và giải thích"))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .frame(minHeight: 44)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, DesignTokens.spacing8)
+        .background(.primary.opacity(0.055), in: .rect(cornerRadius: DesignTokens.radiusMedium))
+    }
+
+    private var submitButton: some View {
+        Button {
+            guard let selection = draft.selection else { return }
+            submit(LearnAnswer(
+                questionId: question.id,
+                option: selection >= 0 ? selection : nil,
+                confidence: Int(draft.confidence),
+                reasoning: draft.reasoning
+            ))
+        } label: {
+            Text(String(localized: "learn.submit", defaultValue: "Nộp câu trả lời"))
+                .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!canSubmit || draft.selection == nil || draft.reasoning.utf16.count > 2000)
     }
 
     private var title: String {
@@ -105,10 +125,10 @@ struct LearningQuestionDock: View {
     }
 
     private func option(_ label: String, index: Int) -> some View {
-        let selected = selection == index
+        let selected = draft.selection == index
         let badge = index >= 0 ? String(UnicodeScalar(65 + index) ?? "?") : "?"
         return Button {
-            selection = index
+            draft.selection = index
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spacing8) {
                 Text(verbatim: badge)

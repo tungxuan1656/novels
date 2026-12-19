@@ -3,9 +3,12 @@ import SwiftUI
 struct AIStudyTranscriptListView: View {
     @Bindable var viewModel: AIStudyViewModel
     var onOpenSource: ((StudySourcePeekRequest) -> Void)?
+    var isComposerFocused = false
+    var onDismissKeyboard: (() -> Void)?
     var onFollowUp: ((Int) -> Void)?
+    @State private var scrollPosition = ScrollPosition()
     @State private var isPinnedToBottom = true
-    @State private var hasUnreadStreamingOutput = false
+    @State private var lastOpenedSessionId: Int?
 
     private var quizPlacement: StudyTranscriptQuizPlacement {
         StudyTranscriptQuizPlacement.build(
@@ -77,13 +80,32 @@ struct AIStudyTranscriptListView: View {
                         streamingBubble
                             .id("streaming-anchor")
                     }
-
-                    Color.clear
-                        .frame(height: 1)
-                        .id("bottom-anchor")
                 }
                 .padding(.horizontal, DesignTokens.sidePadding)
                 .padding(.vertical, DesignTokens.spacing12)
+            }
+            .scrollPosition($scrollPosition)
+            .contentShape(.rect)
+            .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(TapGesture().onEnded {
+                if isComposerFocused {
+                    onDismissKeyboard?()
+                }
+            })
+            .onChange(of: isComposerFocused) { _, focused in
+                if focused {
+                    scrollPosition.scrollTo(edge: .bottom)
+                }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { oldHeight, newHeight in
+                if isComposerFocused, newHeight < oldHeight {
+                    scrollPosition.scrollTo(edge: .bottom)
+                }
+            }
+            .onChange(of: viewModel.loadedTranscriptSessionId, initial: true) { _, sessionId in
+                guard let sessionId, sessionId != lastOpenedSessionId else { return }
+                lastOpenedSessionId = sessionId
+                scrollPosition.scrollTo(edge: .bottom)
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 let maxOffsetY = max(0, geometry.contentSize.height - geometry.containerSize.height)
@@ -91,37 +113,27 @@ struct AIStudyTranscriptListView: View {
                 return (maxOffsetY - currentOffsetY) <= 44
             } action: { _, nearBottom in
                 isPinnedToBottom = nearBottom
-                if nearBottom {
-                    hasUnreadStreamingOutput = false
-                }
             }
             .onChange(of: viewModel.isStreaming) { wasStreaming, nowStreaming in
                 if !wasStreaming && nowStreaming {
                     isPinnedToBottom = true
-                    hasUnreadStreamingOutput = false
-                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    scrollPosition.scrollTo(edge: .bottom)
                 }
             }
             .onChange(of: viewModel.pendingChatMessage != nil) { _, hasPending in
                 if hasPending {
                     isPinnedToBottom = true
-                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    scrollPosition.scrollTo(edge: .bottom)
                 }
             }
             .onChange(of: viewModel.streamingText) { _, _ in
-                handleStreamingUpdate(proxy: proxy)
+                handleStreamingUpdate()
             }
             .onChange(of: viewModel.streamingThinking) { _, _ in
-                handleStreamingUpdate(proxy: proxy)
+                handleStreamingUpdate()
             }
             .onChange(of: viewModel.pendingLiveQuizzes.count) { _, _ in
-                handleStreamingUpdate(proxy: proxy)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if showJumpToBottomButton {
-                    jumpToBottomButton(proxy: proxy)
-                        .padding(DesignTokens.spacing12)
-                }
+                handleStreamingUpdate()
             }
         }
     }
@@ -130,18 +142,9 @@ struct AIStudyTranscriptListView: View {
         StudyTranscriptRow.build(items: viewModel.transcriptItems, groupTools: viewModel.sessionKind == .chat)
     }
 
-    private var showJumpToBottomButton: Bool {
-        !isPinnedToBottom
-            && (viewModel.isStreaming || hasUnreadStreamingOutput || !viewModel.transcriptItems.isEmpty)
-    }
-
-    private func handleStreamingUpdate(proxy: ScrollViewProxy) {
-        guard viewModel.isStreaming else { return }
-        if isPinnedToBottom {
-            proxy.scrollTo("bottom-anchor", anchor: .bottom)
-        } else {
-            hasUnreadStreamingOutput = true
-        }
+    private func handleStreamingUpdate() {
+        guard viewModel.isStreaming, isPinnedToBottom else { return }
+        scrollPosition.scrollTo(edge: .bottom)
     }
 
     private var loadingIndicator: some View {
@@ -157,7 +160,7 @@ struct AIStudyTranscriptListView: View {
         HStack {
             Spacer()
             Button {
-                let anchorId = viewModel.transcriptItems.first?.id
+                let anchorId = transcriptRows.first?.id
                 Task {
                     await viewModel.loadOlderTranscriptPage()
                     if let anchorId, let row = transcriptRows.first(where: { $0.containsItem(id: anchorId) }) {
@@ -186,29 +189,6 @@ struct AIStudyTranscriptListView: View {
             .disabled(viewModel.isLoadingOlderTranscript)
             Spacer()
         }
-    }
-
-    private func jumpToBottomButton(proxy: ScrollViewProxy) -> some View {
-        Button {
-            isPinnedToBottom = true
-            hasUnreadStreamingOutput = false
-            withAnimation(.easeOut(duration: 0.2)) {
-                proxy.scrollTo("bottom-anchor", anchor: .bottom)
-            }
-        } label: {
-            Label(
-                hasUnreadStreamingOutput
-                    ? String(localized: "ai.transcript.newReply", defaultValue: "Nội dung mới")
-                    : String(localized: "ai.transcript.scrollBottom", defaultValue: "Cuộn xuống cuối"),
-                systemImage: "arrow.down"
-            )
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
-        }
-        .buttonStyle(.plain)
     }
 
     private func quizCard(_ quiz: StudyQuizPresentation) -> some View {

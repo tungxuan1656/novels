@@ -1,17 +1,6 @@
 import Foundation
 
 extension AIStudyViewModel {
-    var thinkingLevel: AIThinkingLevel {
-        _ = configurationVersion
-        return settingsStore.aiThinkingLevel
-    }
-
-    func setThinkingLevel(_ level: AIThinkingLevel) {
-        settingsStore.aiThinkingLevel = level
-        settingsStore.save()
-        configurationVersion += 1
-    }
-
     func requestAskAI(passage: PassageSelection) {
         guard !isStreaming, !isStandaloneMode || sessionKind == .learn else { return }
         errorMessage = nil
@@ -125,7 +114,7 @@ extension AIStudyViewModel {
     }
 
     func submitLearnAnswer(_ answer: LearnAnswer) async {
-        guard sessionKind == .learn, selectedSession?.learning?.pendingQuestion?.id == answer.questionId else { return }
+        guard visibleLearnQuestion?.id == answer.questionId else { return }
         await submitAction(.learnAnswer(answer))
     }
 

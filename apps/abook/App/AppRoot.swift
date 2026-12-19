@@ -155,10 +155,16 @@ struct AppRoot: View {
         }
     }
 
-    private func startLearningFromReader(_ item: LibraryItem, goal: LearnReaderGoal) async -> Bool {
-        guard !isStartingReaderLesson else { return false }
-        isStartingReaderLesson = true
-        defer { isStartingReaderLesson = false }
+    private func startLearningFromReader(_ item: LibraryItem, goal: LearnReaderGoal?) async -> Bool {
+        if goal != nil {
+            guard !isStartingReaderLesson else { return false }
+            isStartingReaderLesson = true
+        }
+        defer {
+            if goal != nil {
+                isStartingReaderLesson = false
+            }
+        }
         let model = ConversationsListViewModel(
             sessionKind: .learn,
             settingsStore: settingsStore,
@@ -166,24 +172,34 @@ struct AppRoot: View {
             pdfRepository: router.pdfRepository,
             progressStore: router.epubProgressStore
         )
-        guard let session = await model.createConversation(attachedTo: item) else {
-            if model.showSettingsSheet {
+        let result = if goal != nil {
+            await model.createReaderLearn(attachedTo: item)
+        } else {
+            await model.openReaderLearn(attachedTo: item).value
+        }
+        // swiftlint:disable switch_case_alignment
+        switch result {
+            case let .opened(sessionId):
+                if let goal {
+                    learnReaderGoals[sessionId] = goal
+                }
+                learnPath = [sessionId]
+                selectedTab = .learn
+                return true
+            case .needsSettings:
                 showsLearnSettings = true
                 return false
-            }
-            router.toast.show(
-                model.errorMessage ?? String(
-                    localized: "learn.startError",
-                    defaultValue: "Không thể tạo bài học. Kiểm tra cấu hình AI."
-                ),
-                type: .error
-            )
-            return false
+            case let .failed(message):
+                router.toast.show(
+                    message ?? String(
+                        localized: "learn.startError",
+                        defaultValue: "Không thể tạo bài học. Kiểm tra cấu hình AI."
+                    ),
+                    type: .error
+                )
+                return false
         }
-        learnReaderGoals[session.id] = goal
-        learnPath = [session.id]
-        selectedTab = .learn
-        return true
+        // swiftlint:enable switch_case_alignment
     }
 
     @ViewBuilder

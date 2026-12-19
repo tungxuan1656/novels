@@ -103,20 +103,7 @@ struct PDFReaderView: View {
                 .padding(.bottom, DesignTokens.spacing8)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if viewModel.book != nil {
-                ReaderBottomFloatingBar(
-                    theme: theme,
-                    format: .pdf,
-                    isActive: isActive,
-                    onStudy: {
-                        loadStudyLoopIfReady()
-                        showStudyLoop = true
-                    },
-                    onAI: { toggleAIPanel() }
-                )
-            }
-        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomFloatingBar }
         .background(theme.background)
         .environment(\.colorScheme, theme.preferredColorScheme)
         .navigationBarBackButtonHidden(true)
@@ -175,6 +162,7 @@ struct PDFReaderView: View {
                 }
             }
             .onChange(of: viewModel.book?.importId) { _, newImportId in
+                loadStudyLoopIfReady()
                 if let newImportId {
                     studyViewModel?.updateCurrentImportId(newImportId.uuidString)
                     loadAnnotationsIfReady()
@@ -183,8 +171,19 @@ struct PDFReaderView: View {
             .onAppear {
                 viewModel.loadBookIfNeeded()
                 loadAnnotationsIfReady()
+                loadStudyLoopIfReady()
                 studyViewModel?.ensureBound()
                 applyPendingOutlineSelection()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .abookStudyLoopDidChange)) { notification in
+                guard let book = viewModel.book,
+                      notification.userInfo?["bookKey"] as? String == BookFormat.pdf.bookKey(slug: book.id),
+                      notification.userInfo?["importId"] as? String == book.importId.uuidString
+                else { return }
+                loadStudyLoopIfReady()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .abookLibraryDidChange)) { _ in
+                loadStudyLoopIfReady()
             }
             .onChange(of: selectedTarget) { _, _ in
                 applyPendingOutlineSelection()
@@ -206,6 +205,20 @@ struct PDFReaderView: View {
 }
 
 private extension PDFReaderView {
+    @ViewBuilder var bottomFloatingBar: some View {
+        if let book = viewModel.book {
+            ReaderBottomFloatingBar(
+                theme: theme,
+                format: .pdf,
+                isActive: isActive,
+                hasSavedStudy: studyLoopModel.hasSavedStudyLoop,
+                onLearn: { Task { _ = await startLearningFromReader?(.pdf(book), nil) } },
+                onSavedStudy: openSavedStudyLoop,
+                onAI: { toggleAIPanel() }
+            )
+        }
+    }
+
     @ViewBuilder
     var contentBody: some View {
         if viewModel.isLoading {
@@ -269,7 +282,7 @@ private extension PDFReaderView {
 
                 HStack(spacing: ReaderHeaderLayout.actionSpacing) {
                     HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "note.text", theme: theme) {
+                        ReaderPillButton(symbol: "note.text", theme: theme, glyphShift: 4) {
                             loadAnnotationsIfReady()
                             showAnnotations = true
                         }
@@ -277,7 +290,7 @@ private extension PDFReaderView {
                         .accessibilityIdentifier("pdfAnnotationsButton")
                         .accessibilityLabel(String(localized: "annotations.title", defaultValue: "Ghi chú & Đánh dấu"))
 
-                        ReaderPillButton(symbol: "magnifyingglass", theme: theme) {
+                        ReaderPillButton(symbol: "magnifyingglass", theme: theme, glyphShift: -4) {
                             showSearch = true
                         }
                         .disabled(viewModel.book == nil)
@@ -295,14 +308,14 @@ private extension PDFReaderView {
                     .accessibilityLabel(String(localized: "reader.appearance", defaultValue: "Cài đặt phông chữ"))
 
                     HStack(spacing: ReaderHeaderLayout.pairSpacing) {
-                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true) {
+                        ReaderPillButton(symbol: "chevron.left", theme: theme, isNavigation: true, glyphShift: 4) {
                             viewModel.goPrevPage()
                         }
                         .disabled(!viewModel.canGoPrev)
                         .accessibilityIdentifier("pdfPrevPageButton")
                         .accessibilityLabel(String(localized: "pdf.previousPage", defaultValue: "Trang trước"))
 
-                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true) {
+                        ReaderPillButton(symbol: "chevron.right", theme: theme, isNavigation: true, glyphShift: -4) {
                             viewModel.goNextPage()
                         }
                         .disabled(!viewModel.canGoNext)

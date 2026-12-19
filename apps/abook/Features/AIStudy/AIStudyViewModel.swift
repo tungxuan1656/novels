@@ -63,7 +63,6 @@ final class AIStudyViewModel {
     var attachmentStatuses: [StudyAttachmentStatus] = []
     var pendingAttachmentMutation: PendingAttachmentMutation?
     var isUpdatingAttachment = false
-    var showAttachBookSheet = false
     var didDeletePinnedSession = false
 
     var spoilerGuardEnabled = true

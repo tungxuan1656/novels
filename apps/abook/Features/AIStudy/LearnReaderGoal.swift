@@ -13,7 +13,7 @@ struct LearnReaderGoal {
 }
 
 extension EnvironmentValues {
-    @Entry var startLearningFromReader: (@MainActor (LibraryItem, LearnReaderGoal) async -> Bool)?
+    @Entry var startLearningFromReader: (@MainActor (LibraryItem, LearnReaderGoal?) async -> Bool)?
 }
 
 struct LearnReaderUnitUnlock: ViewModifier {

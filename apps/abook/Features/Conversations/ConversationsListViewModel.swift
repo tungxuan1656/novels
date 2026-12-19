@@ -21,6 +21,19 @@ final class ConversationsListViewModel {
         }
     }
 
+    enum ReaderLearnResult: Equatable, Sendable {
+        case opened(Int)
+        case needsSettings
+        case failed(String?)
+    }
+
+    private nonisolated struct ReaderBookRevision: Hashable {
+        let bookKey: String
+        let importId: UUID
+    }
+
+    private static var readerLearnFlights: [ReaderBookRevision: Task<ReaderLearnResult, Never>] = [:]
+
     var rows: [Row] = []
     var isLoading = false
     var isCreating = false
@@ -216,6 +229,71 @@ final class ConversationsListViewModel {
             return nil
         }
     }
+
+    func openReaderLearn(attachedTo item: LibraryItem) -> Task<ReaderLearnResult, Never> {
+        let revision = ReaderBookRevision(bookKey: item.id, importId: readerImportId(for: item))
+        if let flight = Self.readerLearnFlights[revision] {
+            return flight
+        }
+
+        let flight = Task {
+            defer { Self.readerLearnFlights.removeValue(forKey: revision) }
+            do {
+                _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
+                let sessions = try await coordinator.listSessions(bookKey: revision.bookKey)
+                try verifyReaderRevision(of: item, expectedImportId: revision.importId)
+                if let session = Self.preferredReaderLearnSession(
+                    in: sessions, bookKey: revision.bookKey, importId: revision.importId.uuidString
+                ) {
+                    return ReaderLearnResult.opened(session.id)
+                }
+                return await createReaderLearn(attachedTo: item)
+            } catch {
+                return .failed(error.localizedDescription)
+            }
+        }
+        Self.readerLearnFlights[revision] = flight
+        return flight
+    }
+
+    func createReaderLearn(attachedTo item: LibraryItem) async -> ReaderLearnResult {
+        if let session = await createConversation(attachedTo: item) {
+            return .opened(session.id)
+        }
+        return showSettingsSheet ? .needsSettings : .failed(errorMessage)
+    }
+
+    private static func preferredReaderLearnSession(
+        in sessions: [StudySessionSummary], bookKey: String, importId: String
+    ) -> StudySessionSummary? {
+        sessions.filter { session in
+            session.kind == .learn && session.attachments.contains {
+                $0.bookKey == bookKey && $0.importId == importId
+            }
+        }.max { lhs, rhs in
+            (lhs.attachments.count == 1 ? 1 : 0, lhs.lastActiveAt ?? lhs.createdAt, lhs.id)
+                < (rhs.attachments.count == 1 ? 1 : 0, rhs.lastActiveAt ?? rhs.createdAt, rhs.id)
+        }
+    }
+
+    // swiftlint:disable switch_case_alignment
+    private func readerImportId(for item: LibraryItem) -> UUID {
+        switch item {
+            case let .epub(book): book.importId
+            case let .pdf(book): book.importId
+        }
+    }
+
+    private func verifyReaderRevision(of item: LibraryItem, expectedImportId: UUID) throws {
+        let currentImportId = switch item {
+            case let .epub(book): try epubRepository.book(slug: book.id)?.importId
+            case let .pdf(book): try pdfRepository.book(slug: book.id)?.importId
+        }
+        guard let currentImportId else { throw BookToolError.bookNotFound }
+        guard currentImportId == expectedImportId else { throw BookToolError.revisionMismatch }
+    }
+
+    // swiftlint:enable switch_case_alignment
 
     func deleteSession(_ session: StudySessionSummary) async {
         errorMessage = nil

@@ -123,17 +123,7 @@ struct EPUBReaderView: View {
                             )
                             .padding(.horizontal, DesignTokens.spacing16)
                         }
-                        ReaderBottomFloatingBar(
-                            theme: theme,
-                            format: .epub,
-                            isActive: isActive,
-                            onStudy: {
-                                loadStudyLoopIfReady()
-                                showStudyLoop = true
-                            },
-                            onAI: { toggleAIPanel() },
-                            onScrollToBottom: { viewModel.requestScrollToBottom() }
-                        )
+                        bottomFloatingBar
                     }
                 }
             }
@@ -209,6 +199,7 @@ struct EPUBReaderView: View {
                 readAloudSource = nil
             }
             .onChange(of: viewModel.book?.importId) { _, newImportId in
+                loadStudyLoopIfReady()
                 if let newImportId {
                     studyViewModel?.updateCurrentImportId(newImportId.uuidString)
                     loadAnnotationsIfReady()
@@ -217,8 +208,19 @@ struct EPUBReaderView: View {
             .onAppear {
                 viewModel.loadBookIfNeeded()
                 loadAnnotationsIfReady()
+                loadStudyLoopIfReady()
                 studyViewModel?.ensureBound()
                 applyPendingContentsSelection()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .abookStudyLoopDidChange)) { notification in
+                guard let book = viewModel.book,
+                      notification.userInfo?["bookKey"] as? String == BookFormat.epub.bookKey(slug: book.id),
+                      notification.userInfo?["importId"] as? String == book.importId.uuidString
+                else { return }
+                loadStudyLoopIfReady()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .abookLibraryDidChange)) { _ in
+                loadStudyLoopIfReady()
             }
             .onChange(of: selectedTarget) { _, _ in
                 applyPendingContentsSelection()
@@ -241,6 +243,24 @@ struct EPUBReaderView: View {
 }
 
 private extension EPUBReaderView {
+    var bottomFloatingBar: some View {
+        ReaderBottomFloatingBar(
+            theme: theme,
+            format: .epub,
+            isActive: isActive,
+            hasSavedStudy: studyLoopModel.hasSavedStudyLoop,
+            onLearn: openBookLearn,
+            onSavedStudy: openSavedStudyLoop,
+            onAI: { toggleAIPanel() },
+            onScrollToBottom: { viewModel.requestScrollToBottom() }
+        )
+    }
+
+    func openBookLearn() {
+        guard let book = viewModel.book else { return }
+        Task { _ = await startLearningFromReader?(.epub(book), nil) }
+    }
+
     @ViewBuilder
     func contentBody(pagerDriver: VerticalPagerGestureDriver) -> some View {
         if viewModel.isLoading {

@@ -35,12 +35,12 @@ extension AIStudyPanelView {
             .accessibilityIdentifier("aiUnconfiguredBanner")
         }
 
-        if let missingAtt = viewModel.attachmentStatuses.compactMap({ status -> BookAttachment? in
-            if case let .missingBook(att) = status {
-                return att
+        if viewModel.attachmentStatuses.contains(where: {
+            if case .missingBook = $0 {
+                return true
             }
-            return nil
-        }).first {
+            return false
+        }) {
             HStack(spacing: 8) {
                 Image(systemName: "book.closed")
                     .foregroundStyle(.secondary)
@@ -52,8 +52,8 @@ extension AIStudyPanelView {
                 )
                 .font(.caption)
                 Spacer()
-                Button(String(localized: "ai.attachment.detachShort", defaultValue: "Gỡ đính kèm")) {
-                    viewModel.requestDetachBook(missingAtt)
+                Button(String(localized: "ai.attachment.sources", defaultValue: "Nguồn")) {
+                    showsSources = true
                 }
                 .font(.caption.weight(.semibold))
                 .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)
@@ -80,8 +80,8 @@ extension AIStudyPanelView {
                 .font(.caption)
                 Spacer()
                 if viewModel.canUpgradeStaleAttachmentInPlace {
-                    Button(String(localized: "ai.attachment.upgrade", defaultValue: "Cập nhật bản mới")) {
-                        viewModel.requestUpgradeAttachment()
+                    Button(String(localized: "ai.attachment.sources", defaultValue: "Nguồn")) {
+                        showsSources = true
                     }
                     .font(.caption.weight(.semibold))
                     .disabled(viewModel.isStreaming || viewModel.isUpdatingAttachment)

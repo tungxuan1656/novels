@@ -203,10 +203,12 @@ extension PDFReaderView {
                 onStartGuidedAI: { openPDFGuidedAI() },
                 onClose: { showStudyLoop = false }
             )
-            .onReceive(NotificationCenter.default.publisher(for: .abookStudyLoopDidChange)) { _ in
-                loadStudyLoopIfReady()
-            }
         }
+    }
+
+    func openSavedStudyLoop() {
+        loadStudyLoopIfReady()
+        showStudyLoop = studyLoopModel.hasSavedStudyLoop
     }
 
     func loadStudyLoopIfReady() {

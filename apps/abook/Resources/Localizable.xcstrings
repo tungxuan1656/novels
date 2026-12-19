@@ -146,6 +146,17 @@
         }
       }
     },
+    "ai.attachment.empty" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Chưa đính kèm sách."
+          }
+        }
+      }
+    },
     "ai.attachment.missingShort" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -153,6 +164,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Đã xóa"
+          }
+        }
+      }
+    },
+    "ai.attachment.sources" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nguồn"
           }
         }
       }
@@ -1842,6 +1864,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kiểm tra hiểu bài"
+          }
+        }
+      }
+    },
+    "learn.answer.waiting" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Đang xem câu trả lời…"
           }
         }
       }
