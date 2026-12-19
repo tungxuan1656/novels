@@ -337,6 +337,7 @@ final class FaultingAPIKeyStore: APIKeyStore, @unchecked Sendable {
 final class GatedStudyCoordinator: StudyEngineControlling {
     var isTurnActive = false
     var sessions: [StudySessionSummary] = []
+    var transcriptItems: [StudyTranscriptItem] = []
     var sendTurnCalls = 0
     var lastSentText: String?
     var admittedLearnRequestIds: Set<String> = []
@@ -416,7 +417,7 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         sessionId: Int, limit: Int?, beforeEntryId: Int?, learnRequestId: String?
     ) async throws -> PiTranscriptSnapshot {
         PiTranscriptSnapshot(
-            session: sessions.first { $0.id == sessionId }, items: [], quizzes: [], interrupted: false,
+            session: sessions.first { $0.id == sessionId }, items: transcriptItems, quizzes: [], interrupted: false,
             admittedLearnRequest: learnRequestId.map(admittedLearnRequestIds.contains) ?? false
         )
     }

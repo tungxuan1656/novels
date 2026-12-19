@@ -5,6 +5,7 @@ struct ReadAloudSettingsView: View {
     @State private var endpoint = ""
     @State private var replaceKey = false
     @State private var key = ""
+    @State private var showAPIKey = false
     @State private var voices: [VieNeuVoice] = []
     @State private var probe: Task<Void, Never>?
     @State private var status: String?
@@ -20,7 +21,7 @@ struct ReadAloudSettingsView: View {
                 TextField(
                     String(localized: "readAloud.settings.url", defaultValue: "URL VieNeu-TTS"),
                     text: $endpoint,
-                    prompt: Text(verbatim: "http://100.x.x.x:18190/v1")
+                    prompt: Text(verbatim: "http://localhost:18190/v1")
                 )
                 #if os(iOS)
                 .keyboardType(.URL)
@@ -32,10 +33,7 @@ struct ReadAloudSettingsView: View {
                     isOn: $replaceKey
                 )
                 if replaceKey {
-                    SecureField(
-                        String(localized: "readAloud.settings.key", defaultValue: "API key (để trống nếu không dùng)"),
-                        text: $key
-                    )
+                    apiKeyField
                 }
                 if let destination = try? VieNeuDestination(endpoint) {
                     Text(verbatim: destination.origin.absoluteString)
@@ -48,7 +46,7 @@ struct ReadAloudSettingsView: View {
             } footer: {
                 Text(String(
                     localized: "readAloud.settings.tailnetHint",
-                    defaultValue: "Kết nối đúng mạng Tailscale trước khi dùng VieNeu-TTS qua HTTP."
+                    defaultValue: "Dùng localhost để thử trên thiết bị này hoặc Tailscale cho máy chủ từ xa."
                 ))
             }
             Section {
@@ -100,6 +98,7 @@ struct ReadAloudSettingsView: View {
         .onChange(of: replaceKey) {
             if !replaceKey {
                 key = ""
+                showAPIKey = false
             }
             if hasDraftEdits {
                 cancelProbe()
@@ -134,6 +133,36 @@ struct ReadAloudSettingsView: View {
 
     @State private var checkHealthAfterConfirmation = false
 
+    private var apiKeyField: some View {
+        let title = String(localized: "readAloud.settings.key", defaultValue: "API key (để trống nếu không dùng)")
+        return HStack(spacing: 8) {
+            Group {
+                if showAPIKey {
+                    TextField(title, text: $key)
+                } else {
+                    SecureField(title, text: $key)
+                }
+            }
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .autocorrectionDisabled()
+
+            Button {
+                showAPIKey.toggle()
+            } label: {
+                Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                showAPIKey
+                    ? String(localized: "settings.ai.hideKey", defaultValue: "Ẩn API key")
+                    : String(localized: "settings.ai.showKey", defaultValue: "Hiện API key")
+            )
+        }
+    }
+
     private var hasDraftEdits: Bool {
         endpoint != baselineEndpoint || replaceKey
     }
@@ -146,7 +175,7 @@ struct ReadAloudSettingsView: View {
         let destination = settings.destination?.origin.absoluteString ?? ""
         return String(
             localized: "readAloud.settings.keyConsent",
-            defaultValue: "API key sẽ được gửi tới \(destination). HTTP không bảo vệ khóa ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+            defaultValue: "API key sẽ được gửi qua HTTP tới \(destination). Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
         )
     }
 
@@ -172,6 +201,7 @@ struct ReadAloudSettingsView: View {
         endpoint = baselineEndpoint
         replaceKey = false
         key = ""
+        showAPIKey = false
         baselineRevision = settings.configurationRevision
         cancelProbe()
     }
@@ -266,7 +296,7 @@ func readAloudErrorMessage(_ error: any Error) -> String {
         case .invalidEndpoint:
             String(
                 localized: "readAloud.error.url",
-                defaultValue: "Nhập địa chỉ HTTP IPv4 của máy VieNeu-TTS trong mạng Tailscale."
+                defaultValue: "Nhập URL HTTP dùng localhost hoặc địa chỉ IPv4 Tailscale của máy chủ VieNeu-TTS."
             )
         case .unauthorized:
             String(localized: "readAloud.error.auth", defaultValue: "Không thể xác thực. Hãy kiểm tra API key.")
@@ -310,7 +340,7 @@ func readAloudErrorMessage(_ error: any Error) -> String {
         case .unreachable:
             String(
                 localized: "readAloud.error.connection",
-                defaultValue: "Không kết nối được. Hãy kiểm tra Tailscale, địa chỉ và cổng máy chủ."
+                defaultValue: "Không kết nối được. Kiểm tra địa chỉ, cổng và mạng Tailscale nếu dùng máy chủ từ xa."
             )
         case nil:
             String(

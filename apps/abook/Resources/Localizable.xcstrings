@@ -554,6 +554,7 @@
       }
     },
     "ai.preset.label" : {
+      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {
@@ -916,6 +917,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rất cao"
+          }
+        }
+      }
+    },
+    "ai.tool.activity" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoạt động công cụ (%lld)"
           }
         }
       }
@@ -1674,17 +1685,6 @@
         }
       }
     },
-    "conversations.empty.description" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "vi" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Tạo hội thoại học tập độc lập hoặc đính kèm một cuốn sách để hỏi đáp cùng AI."
-          }
-        }
-      }
-    },
     "conversations.empty.title" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1842,6 +1842,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kiểm tra hiểu bài"
+          }
+        }
+      }
+    },
+    "learn.answerDetails" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Độ tự tin và giải thích"
           }
         }
       }
@@ -2649,7 +2659,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Các câu sẽ tiếp tục được gửi qua HTTP tới %@ khi phát. Chỉ tiếp tục khi đã kết nối đúng mạng Tailscale."
+            "value" : "Khi phát, các câu sẽ được gửi qua HTTP tới %@. Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
           }
         }
       }
@@ -2659,7 +2669,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Các câu sẽ tiếp tục được gửi tới %@ khi phát. HTTP không bảo vệ văn bản hoặc API key ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+            "value" : "Khi phát, văn bản và API key sẽ được gửi qua HTTP tới %@. Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
           }
         }
       }
@@ -2729,7 +2739,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không kết nối được. Hãy kiểm tra Tailscale, địa chỉ và cổng máy chủ."
+            "value" : "Không kết nối được. Kiểm tra địa chỉ, cổng và mạng Tailscale nếu dùng máy chủ từ xa."
           }
         }
       }
@@ -2809,7 +2819,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nhập địa chỉ HTTP IPv4 của máy VieNeu-TTS trong mạng Tailscale."
+            "value" : "Nhập URL HTTP dùng localhost hoặc địa chỉ IPv4 Tailscale của máy chủ VieNeu-TTS."
           }
         }
       }
@@ -2969,7 +2979,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "API key sẽ được gửi tới %@. HTTP không bảo vệ khóa ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+            "value" : "API key sẽ được gửi qua HTTP tới %@. Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
           }
         }
       }
@@ -3019,7 +3029,7 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kết nối đúng mạng Tailscale trước khi dùng VieNeu-TTS qua HTTP."
+            "value" : "Dùng localhost để thử trên thiết bị này hoặc Tailscale cho máy chủ từ xa."
           }
         }
       }
@@ -4303,6 +4313,7 @@
       }
     },
     "settings.general.studyConfigSubtitle" : {
+      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {
@@ -4333,6 +4344,7 @@
       }
     },
     "settings.general.tts" : {
+      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {

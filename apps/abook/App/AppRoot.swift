@@ -148,6 +148,9 @@ struct AppRoot: View {
                     }
                 )
                 .id(sessionId)
+                #if os(iOS)
+                    .toolbarVisibility(.hidden, for: .tabBar)
+                #endif
             }
         }
     }

@@ -77,6 +77,7 @@ final class AIStudyViewModel {
     var isLoadingTranscript = false
     var isCreatingSession = false
     var isStreaming = false
+    var pendingChatMessage: (text: String, sources: [StudySourceReference])?
     var streamingText = ""
     var streamingThinking = ""
     var errorMessage: String?

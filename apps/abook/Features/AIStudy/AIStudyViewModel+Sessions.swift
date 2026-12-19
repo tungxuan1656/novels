@@ -148,7 +148,7 @@ extension AIStudyViewModel {
                     invalidatePendingConsentAndPassages(preserveLearnPassage: true)
                 }
             }
-            transcriptItems = snap.items
+            replaceTranscriptItems(with: snap.items)
             quizzes = snap.quizzes
             pendingLiveQuizzes = []
             lessonProposals = snap.lessonProposals
@@ -172,6 +172,16 @@ extension AIStudyViewModel {
             spoilerGuardEnabled = true
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func replaceTranscriptItems(with items: [StudyTranscriptItem]) {
+        if let pending = pendingChatMessage,
+           items
+           .contains(where: { $0.kind == .user && $0.id > (transcriptItems.last?.id ?? 0) && $0.text == pending.text })
+        { // swiftlint:disable:this opening_brace
+            pendingChatMessage = nil
+        }
+        transcriptItems = items
     }
 
     func reloadLearningTranscript() async {

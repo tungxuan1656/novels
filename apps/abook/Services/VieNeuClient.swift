@@ -7,7 +7,7 @@ nonisolated struct VieNeuDestination: Equatable, Sendable {
     init(_ rawValue: String) throws {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parts = URLComponents(string: value), parts.scheme?.lowercased() == "http",
-              let host = parts.percentEncodedHost, Self.isTailnetIPv4(host),
+              let host = parts.percentEncodedHost?.lowercased(), host == "localhost" || Self.isTailnetIPv4(host),
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               ["", "/", "/v1", "/v1/"].contains(parts.percentEncodedPath),
               (1 ... 65535).contains(parts.port ?? 80),

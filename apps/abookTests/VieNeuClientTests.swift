@@ -6,14 +6,17 @@ import Testing
 
 @MainActor
 struct VieNeuClientTests {
-    @Test func normalizesOnlyCanonicalTailnetIPv4() throws {
+    @Test func normalizesLocalhostAndCanonicalTailnetIPv4() throws {
         let destination = try VieNeuDestination(" HTTP://100.64.1.2:80/v1/ ")
         #expect(destination.origin.absoluteString == "http://100.64.1.2")
         #expect(try VieNeuDestination("http://100.127.255.255:18190").origin.port == 18190)
+        let local = try VieNeuDestination(" HTTP://LOCALHOST:18190/v1/ ")
+        #expect(local.origin.absoluteString == "http://localhost:18190")
         for invalid in [
             "http://100.63.255.255", "http://100.128.0.0", "http://100.64.01.2", "http://100.64.0x1.2",
             "http://100.64.1", "http://100.64.1.%32", "http://[::ffff:100.64.1.2]", "http://127.0.0.1",
             "http://example.com", "http://100.64.1.2:0", "http://100.64.1.2/v1?x=1",
+            "http://localhost.example.com", "http://localhost.", "http://%6cocalhost", "http://localhost@100.64.1.2",
             // swiftlint:disable:next trailing_comma
             "http://user@100.64.1.2", "http://100.64.1.2/v1/voices", "https://100.64.1.2",
         ] {
@@ -28,7 +31,7 @@ struct VieNeuClientTests {
         let keys = InMemoryAPIKeyStore()
         let settings = ReadAloudSettings(defaults: defaults, keys: keys)
         let first = try VieNeuDestination("http://100.64.1.2:18190")
-        let second = try VieNeuDestination("http://100.64.1.3:18190")
+        let second = try VieNeuDestination("http://localhost:18190")
         try settings.save(first, key: "fixture-key")
         let firstKeyID = try #require(settings.values.keyID)
         #expect(throws: VieNeuError.unauthorized) { try settings.credential() }

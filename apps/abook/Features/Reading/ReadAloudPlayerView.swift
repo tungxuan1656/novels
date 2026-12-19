@@ -106,12 +106,12 @@ struct ReadAloudPlayerView: View {
         if settings.values.usesKey, !settings.values.keyConfirmed {
             return String(
                 localized: "readAloud.consent.textAndKey",
-                defaultValue: "Các câu sẽ tiếp tục được gửi tới \(destination) khi phát. HTTP không bảo vệ văn bản hoặc API key ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+                defaultValue: "Khi phát, văn bản và API key sẽ được gửi qua HTTP tới \(destination). Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
             )
         }
         return String(
             localized: "readAloud.consent.text",
-            defaultValue: "Các câu sẽ tiếp tục được gửi qua HTTP tới \(destination) khi phát. Chỉ tiếp tục khi đã kết nối đúng mạng Tailscale."
+            defaultValue: "Khi phát, các câu sẽ được gửi qua HTTP tới \(destination). Nếu dùng máy chủ từ xa, hãy kiểm tra mạng Tailscale."
         )
     }
 

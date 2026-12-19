@@ -183,12 +183,14 @@ struct AIStudyPanelView: View {
 
 private extension AIStudyPanelView {
     var mainPanel: some View {
-        VStack(spacing: 0) {
+        let pendingQuestion = viewModel.selectedSession?.learning?.pendingQuestion
+        return VStack(spacing: 0) {
             ViewThatFits(in: .vertical) {
                 panelChrome.fixedSize(horizontal: false, vertical: true)
                 ScrollView { panelChrome }
                     .scrollDismissesKeyboard(.never)
             }
+            .layoutPriority(2)
             AIStudyTranscriptListView(
                 viewModel: viewModel,
                 onOpenSource: onOpenSource,
@@ -200,8 +202,8 @@ private extension AIStudyPanelView {
                     }
                 }
             )
-            .frame(minHeight: 72)
-            if let question = viewModel.selectedSession?.learning?.pendingQuestion {
+            .frame(minHeight: pendingQuestion == nil ? 72 : 0)
+            if let question = pendingQuestion {
                 Divider()
                 LearningQuestionDock(
                     question: question,
@@ -211,6 +213,7 @@ private extension AIStudyPanelView {
                     Task { await viewModel.submitLearnAnswer(answer) }
                 }
                 .id(question.id)
+                .layoutPriority(1)
                 if viewModel.isStreaming {
                     stopButton.padding(.bottom, DesignTokens.spacing8)
                 }

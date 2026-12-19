@@ -40,6 +40,8 @@ Settings (General Hub) ──► AI Configuration ──► Provider Detail
 Settings (General Hub) ──► About ("Sách" overview & version footer)
 ```
 
+On iOS and iPadOS the tab bar is for root screens only. Reader, Chat Detail, and Learn Detail hide it, including lessons opened from the Reader.
+
 ## 3. Screen Inventory
 
 | Screen / Panel | Purpose | Key Elements | Key States |
@@ -56,6 +58,8 @@ Settings (General Hub) ──► About ("Sách" overview & version footer)
 | **Settings (`Cài đặt`)** | General settings hub & app info | Main section (no header): AI Configuration (active summary), Read Aloud (`Đọc thành tiếng`), Translation (*coming soon*). `Khác` section: Feedback (*coming soon*, reserved for GitHub link), About (`AboutView`). Footer: display name (`Sách`) & version/build | Hub, Navigating |
 | **AI Configuration (`Cấu hình AI`)** | Select active provider/model/effort & manage providers | Top `Đang sử dụng` section (cascading Provider → Model → Thinking/Effort; pickers hidden when no providers exist). `Nhà cung cấp AI` list (`NavigationLink` rows with status dot, custom name, `Đang dùng` badge, host/model count, swipe-to-delete) + direct `+ Thêm nhà cung cấp` button | Empty, Configured |
 | **Provider Detail (`AIProviderDetailView`)** | Configure one OpenAI-compatible provider | Native inset-grouped `Form`: `OpenAI \| Custom` segmented picker, editable Name, Base URL, Keychain API Key (with eye toggle), `Use exact request URL`, Final Request URL preview + Copy, `Tải mô hình từ /models` + manual add + collapsible models list, then Test Model + `Kiểm tra kết nối` (requires a saved model; Auto tests the first saved model), dedicated red `Xóa nhà cung cấp` section | Editing, Fetching, Testing, Error |
+
+Chat shows the sent message while the reply streams and replaces it with the saved message when the transcript reloads. Consecutive tool actions (including `codemode`) are collapsed by default; verified sources and legacy study cards stay visible. The expanded Learn question separates the prompt from lettered answer rows. Confidence and optional reasoning are collapsed by default. Submit stays outside the scrolling choices.
 
 The EPUB header speaker opens a dedicated [Read Aloud player](../product/epub-read-aloud.md). It contains the chapter transcript, sentence count, and previous/play-pause/next actions. At limited widths, annotations and font settings share an overflow menu; the speaker and chapter navigation stay visible. The PDF reader and standalone study-source previews have no read-aloud controls. Settings has a separate Read Aloud form for the private VieNeu URL, optional API key, connection check, and voice selection.
 

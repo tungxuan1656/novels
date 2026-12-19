@@ -1,4 +1,3 @@
-// swiftlint:disable switch_case_alignment
 import SwiftUI
 
 struct AIStudyTranscriptListView: View {
@@ -47,43 +46,19 @@ struct AIStudyTranscriptListView: View {
                         emptyPromptView
                     }
 
-                    ForEach(viewModel.transcriptItems) { item in
-                        if let answerId = item.learnAnswerId,
-                           let question = viewModel.selectedSession?.learning?.questions
-                           .first(where: { $0.id == answerId })
-                        { // swiftlint:disable:this opening_brace
-                            LearningAnswerCard(question: question).id(item.id)
-                        } else {
-                            transcriptRow(item).id(item.id)
-                        }
-                        if viewModel.sessionKind == .learn, item.kind == .assistant,
-                           !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                           item.errorMessage == nil, let onFollowUp
-                        { // swiftlint:disable:this opening_brace
-                            Button {
-                                onFollowUp(item.id)
-                            } label: {
-                                Label(
-                                    String(localized: "learn.followUp", defaultValue: "Hỏi thêm về đoạn này"),
-                                    systemImage: "bubble.left.and.text.bubble.right"
-                                )
-                                .font(.subheadline)
+                    ForEach(transcriptRows) { row in
+                        Group {
+                            // swiftlint:disable switch_case_alignment
+                            switch row {
+                                case let .item(item):
+                                    transcriptEntry(item, quiz: placement.anchoredByItemId[item.id],
+                                                    proposal: lessons.anchoredByItemId[item.id])
+                                case let .tools(_, items):
+                                    toolGroup(items)
                             }
-                            .buttonStyle(.borderless)
-                            .disabled(viewModel.isStreaming || viewModel.isCreatingSession)
+                            // swiftlint:enable switch_case_alignment
                         }
-                        if let anchoredQuiz = placement.anchoredByItemId[item.id] {
-                            quizCard(anchoredQuiz)
-                        }
-                        if let anchoredProposal = lessons.anchoredByItemId[item.id] {
-                            GuidedLessonProposalCard(
-                                proposal: anchoredProposal,
-                                isSaved: viewModel.savedProposalKeys.contains(anchoredProposal.id),
-                                canSave: viewModel.canSaveLessonProposal(anchoredProposal),
-                                errorMessage: viewModel.proposalSaveErrors[anchoredProposal.id],
-                                onSave: { viewModel.saveLessonProposal(anchoredProposal) }
-                            )
-                        }
+                        .id(row.id)
                     }
 
                     ForEach(placement.fallbackQuizzes) { quiz in
@@ -92,6 +67,10 @@ struct AIStudyTranscriptListView: View {
 
                     ForEach(placement.liveQuizzes) { quiz in
                         quizCard(quiz)
+                    }
+
+                    if let pending = viewModel.pendingChatMessage {
+                        userTranscriptRow(text: pending.text, sources: pending.sources)
                     }
 
                     if viewModel.isStreaming {
@@ -123,6 +102,12 @@ struct AIStudyTranscriptListView: View {
                     proxy.scrollTo("bottom-anchor", anchor: .bottom)
                 }
             }
+            .onChange(of: viewModel.pendingChatMessage != nil) { _, hasPending in
+                if hasPending {
+                    isPinnedToBottom = true
+                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                }
+            }
             .onChange(of: viewModel.streamingText) { _, _ in
                 handleStreamingUpdate(proxy: proxy)
             }
@@ -139,6 +124,10 @@ struct AIStudyTranscriptListView: View {
                 }
             }
         }
+    }
+
+    private var transcriptRows: [StudyTranscriptRow] {
+        StudyTranscriptRow.build(items: viewModel.transcriptItems, groupTools: viewModel.sessionKind == .chat)
     }
 
     private var showJumpToBottomButton: Bool {
@@ -171,8 +160,8 @@ struct AIStudyTranscriptListView: View {
                 let anchorId = viewModel.transcriptItems.first?.id
                 Task {
                     await viewModel.loadOlderTranscriptPage()
-                    if let anchorId {
-                        proxy.scrollTo(anchorId, anchor: .top)
+                    if let anchorId, let row = transcriptRows.first(where: { $0.containsItem(id: anchorId) }) {
+                        proxy.scrollTo(row.id, anchor: .top)
                     }
                 }
             } label: {
@@ -264,10 +253,53 @@ private extension AIStudyTranscriptListView {
     }
 
     @ViewBuilder
+    func transcriptEntry(_ item: StudyTranscriptItem, quiz: StudyQuizPresentation?,
+                         proposal: StudyLessonProposal?) -> some View
+    { // swiftlint:disable:this opening_brace
+        if let answerId = item.learnAnswerId,
+           let question = viewModel.selectedSession?.learning?.questions
+           .first(where: { $0.id == answerId })
+        { // swiftlint:disable:this opening_brace
+            LearningAnswerCard(question: question)
+        } else {
+            transcriptRow(item)
+        }
+        if viewModel.sessionKind == .learn, item.kind == .assistant,
+           !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           item.errorMessage == nil, let onFollowUp
+        { // swiftlint:disable:this opening_brace
+            Button {
+                onFollowUp(item.id)
+            } label: {
+                Label(
+                    String(localized: "learn.followUp", defaultValue: "Hỏi thêm về đoạn này"),
+                    systemImage: "bubble.left.and.text.bubble.right"
+                )
+                .font(.subheadline)
+            }
+            .buttonStyle(.borderless)
+            .disabled(viewModel.isStreaming || viewModel.isCreatingSession)
+        }
+        if let quiz {
+            quizCard(quiz)
+        }
+        if let proposal {
+            GuidedLessonProposalCard(
+                proposal: proposal,
+                isSaved: viewModel.savedProposalKeys.contains(proposal.id),
+                canSave: viewModel.canSaveLessonProposal(proposal),
+                errorMessage: viewModel.proposalSaveErrors[proposal.id],
+                onSave: { viewModel.saveLessonProposal(proposal) }
+            )
+        }
+    }
+
+    @ViewBuilder
     func transcriptRow(_ item: StudyTranscriptItem) -> some View {
+        // swiftlint:disable switch_case_alignment
         switch item.kind {
             case .user:
-                userTranscriptRow(item)
+                userTranscriptRow(text: item.text, sources: item.sources)
             case .assistant:
                 assistantTranscriptRow(item)
             case .tool:
@@ -278,20 +310,21 @@ private extension AIStudyTranscriptListView {
                     .foregroundStyle(.secondary)
                     .italic()
         }
+        // swiftlint:enable switch_case_alignment
     }
 
-    func userTranscriptRow(_ item: StudyTranscriptItem) -> some View {
+    func userTranscriptRow(text: String, sources: [StudySourceReference]) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack {
                 Spacer(minLength: 28)
-                Text(item.text)
+                Text(text)
                     .font(.subheadline)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(DesignTokens.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
             }
-            if !item.sources.isEmpty {
-                sourceChipsStrip(for: item.sources, alignment: .trailing)
+            if !sources.isEmpty {
+                sourceChipsStrip(for: sources, alignment: .trailing)
             }
         }
     }
@@ -320,26 +353,6 @@ private extension AIStudyTranscriptListView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    func toolTranscriptRow(_ item: StudyTranscriptItem) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: item.isError ? "exclamationmark.circle" : "wrench.and.screwdriver")
-                    .font(.caption2)
-                    .foregroundStyle(item.isError ? .red : .secondary)
-                Text(toolLabel(name: item.toolName, isError: item.isError))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color.secondary.opacity(0.08), in: Capsule())
-
-            if !item.isError, !item.sources.isEmpty {
-                sourceChipsStrip(for: item.sources, alignment: .leading)
-            }
-        }
     }
 
     var streamingBubble: some View {
@@ -375,26 +388,9 @@ private extension AIStudyTranscriptListView {
         }
         return Text(source)
     }
+}
 
-    func toolLabel(name: String?, isError: Bool) -> String {
-        let base: String = switch name {
-            case "book_outline": String(localized: "ai.tool.outline", defaultValue: "Đã xem mục lục")
-            case "book_read": String(localized: "ai.tool.read", defaultValue: "Đã đọc nội dung sách")
-            case "book_search": String(localized: "ai.tool.search", defaultValue: "Đã tìm trong sách")
-            case "codemode": String(localized: "ai.tool.codemode", defaultValue: "Đã chạy mã tổng hợp")
-            case "learn_ask_question": String(localized: "learn.check", defaultValue: "Kiểm tra hiểu bài")
-            case "learn_set_plan": String(localized: "learn.plan", defaultValue: "Kế hoạch học")
-            case "study_present_quiz": String(localized: "ai.tool.quiz", defaultValue: "Đã tạo câu hỏi ôn tập")
-            case "study_propose_lesson":
-                String(localized: "ai.tool.lessonProposal", defaultValue: "Đã đề xuất lộ trình học")
-            default: name ?? "tool"
-        }
-        if isError {
-            return "\(base) (\(String(localized: "ai.tool.blocked", defaultValue: "bị giới hạn")))"
-        }
-        return base
-    }
-
+extension AIStudyTranscriptListView {
     @ViewBuilder
     func sourceChipsStrip(for sources: [StudySourceReference], alignment: HorizontalAlignment) -> some View {
         let showBookPrefix = viewModel.isStandaloneMode
@@ -472,5 +468,3 @@ private extension AIStudyTranscriptListView {
         return unitPart
     }
 }
-
-// swiftlint:enable switch_case_alignment
