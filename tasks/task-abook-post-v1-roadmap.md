@@ -1,6 +1,6 @@
 # Task: ABook Locked Post-v1 Roadmap (Step 0 & Phases 4–7)
 
-- **Status:** active (Step 0, Phase 4a, Phase 4b, Phase 5 & Phase 6 done; Phase 7 queued)
+- **Status:** active (Step 0 and Phases 4a–6 done; Phase 7 EPUB read aloud in progress)
 - **Owner:** agent (architectural sign-off with `pi` via `task_638447c606d6`, `task_ea9409a38d62`, `task_e494f84088cd`)
 - **Depends on:** PR #58–#64 (`task-abook-settings-and-display-names.md`)
 - **Canonical docs:** [overview.md](../docs/abook/product/overview.md), [ai-study-agent.md](../docs/abook/product/ai-study-agent.md), [navigation-and-screens.md](../docs/abook/design/navigation-and-screens.md), [pi-mobile-engine.md](../docs/abook/contracts/pi-mobile-engine.md), [SECURITY.md](../SECURITY.md)
@@ -32,9 +32,10 @@
 5. **Phase 6 (`done`) — `LearnHarness` Guided Study Loop (`Measure → Plan → Teach → Practice`):**
    - Tracked in [task-abook-phase-6.md](task-abook-phase-6.md).
    - 4th editable preset `guided_study` (`"Học chủ động"`), one model-only static tool `study_propose_lesson` (single-book scope, native Spoiler Guard & unit-range validation, replay-idempotent `presented_lessons.json`), per-book root-locked `study_loop.json` (`StudyLesson`, `StudyPracticeCard`, `StudyAttempt`), and offline `StudyLoopSheet` (`Lộ trình` | `Ôn luyện`) with recall-before-reveal gate, repair retry, and post-reveal revision-verified source peeks.
-6. **Phase 7 (`todo`) — Lightweight Reading Aids (Small Independent PRs):**
-   - Offline TTS (`AVSpeechSynthesizer` for selection / current chapter or page), inline selection translation (reusing approved provider/consent + revision-keyed cache), opt-in single-page PDF vision snapshot (preview + destination image consent + native PDFKit/CoreGraphics resize, text-only models unaffected) and/or on-device Apple Vision OCR per page, GitHub feedback link.
+6. **Phase 7 — Lightweight Reading Aids (Small Independent PRs):**
+   - EPUB read aloud via VieNeu-TTS: [feature design](../docs/abook/product/epub-read-aloud.md) and [implementation task](task-abook-epub-read-aloud.md).
+   - Inline selection translation (reusing approved provider/consent + revision-keyed cache), opt-in single-page PDF vision snapshot (preview + destination image consent + native PDFKit/CoreGraphics resize, text-only models unaffected) and/or on-device Apple Vision OCR per page, GitHub feedback link.
 
 ## Next Action
 
-Start Phase 7 (lightweight reading aids) when approved by the user.
+Follow the EPUB read-aloud task for its review and release gates. Start the other Phase 7 reading aids only when approved.

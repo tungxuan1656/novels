@@ -2604,6 +2604,496 @@
         }
       }
     },
+    "readAloud.cancel" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hủy"
+          }
+        }
+      }
+    },
+    "readAloud.complete" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đọc hết chương."
+          }
+        }
+      }
+    },
+    "readAloud.configure" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cấu hình đọc thành tiếng"
+          }
+        }
+      }
+    },
+    "readAloud.confirm" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đồng ý"
+          }
+        }
+      }
+    },
+    "readAloud.consent.text" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các câu sẽ tiếp tục được gửi qua HTTP tới %@ khi phát. Chỉ tiếp tục khi đã kết nối đúng mạng Tailscale."
+          }
+        }
+      }
+    },
+    "readAloud.consent.textAndKey" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các câu sẽ tiếp tục được gửi tới %@ khi phát. HTTP không bảo vệ văn bản hoặc API key ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+          }
+        }
+      }
+    },
+    "readAloud.consent.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi câu đọc tới VieNeu-TTS?"
+          }
+        }
+      }
+    },
+    "readAloud.done" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xong"
+          }
+        }
+      }
+    },
+    "readAloud.emptyChapter" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chương này không có văn bản để đọc."
+          }
+        }
+      }
+    },
+    "readAloud.error.audio" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không phát được âm thanh từ VieNeu-TTS."
+          }
+        }
+      }
+    },
+    "readAloud.error.auth" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể xác thực. Hãy kiểm tra API key."
+          }
+        }
+      }
+    },
+    "readAloud.error.busy" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VieNeu-TTS đang bận hoặc phản hồi quá chậm. Hãy thử lại."
+          }
+        }
+      }
+    },
+    "readAloud.error.connection" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không kết nối được. Hãy kiểm tra Tailscale, địa chỉ và cổng máy chủ."
+          }
+        }
+      }
+    },
+    "readAloud.error.endpoint" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không tìm thấy API VieNeu-TTS tại địa chỉ này."
+          }
+        }
+      }
+    },
+    "readAloud.error.keyCleanup" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa xóa được API key cũ khỏi Keychain. Hãy bấm Kiểm tra kết nối để thử xóa lại."
+          }
+        }
+      }
+    },
+    "readAloud.error.noVoices" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ không có giọng đọc. Hãy kiểm tra cấu hình VieNeu-TTS."
+          }
+        }
+      }
+    },
+    "readAloud.error.proxy" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VieNeu-TTS cần kết nối trực tiếp. Hãy kiểm tra cấu hình proxy và Tailscale."
+          }
+        }
+      }
+    },
+    "readAloud.error.request" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yêu cầu không hợp lệ. Hãy kiểm tra cấu hình VieNeu-TTS."
+          }
+        }
+      }
+    },
+    "readAloud.error.response" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phản hồi VieNeu-TTS không hợp lệ hoặc quá lớn."
+          }
+        }
+      }
+    },
+    "readAloud.error.settings" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể dùng cấu hình đọc thành tiếng. Hãy kiểm tra lại trong Cài đặt."
+          }
+        }
+      }
+    },
+    "readAloud.error.url" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập địa chỉ HTTP IPv4 của máy VieNeu-TTS trong mạng Tailscale."
+          }
+        }
+      }
+    },
+    "readAloud.loading" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tải câu…"
+          }
+        }
+      }
+    },
+    "readAloud.next" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu sau"
+          }
+        }
+      }
+    },
+    "readAloud.pause" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tạm dừng"
+          }
+        }
+      }
+    },
+    "readAloud.play" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phát"
+          }
+        }
+      }
+    },
+    "readAloud.prepareError" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể chuẩn bị chương này để đọc thành tiếng."
+          }
+        }
+      }
+    },
+    "readAloud.preparing" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang chuẩn bị văn bản…"
+          }
+        }
+      }
+    },
+    "readAloud.previous" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu trước"
+          }
+        }
+      }
+    },
+    "readAloud.progress" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld câu"
+          }
+        }
+      }
+    },
+    "readAloud.readerOptions" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tùy chọn đọc sách"
+          }
+        }
+      }
+    },
+    "readAloud.retry" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử lại"
+          }
+        }
+      }
+    },
+    "readAloud.settings.changeKey" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đổi hoặc xóa API key"
+          }
+        }
+      }
+    },
+    "readAloud.settings.check" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiểm tra kết nối"
+          }
+        }
+      }
+    },
+    "readAloud.settings.chooseVoice" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn giọng đọc"
+          }
+        }
+      }
+    },
+    "readAloud.settings.conflict" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cấu hình đã thay đổi ở cửa sổ khác."
+          }
+        }
+      }
+    },
+    "readAloud.settings.key" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API key (để trống nếu không dùng)"
+          }
+        }
+      }
+    },
+    "readAloud.settings.keyConsent" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API key sẽ được gửi tới %@. HTTP không bảo vệ khóa ngoài mạng Tailscale. Chỉ tiếp tục khi đã kết nối đúng mạng."
+          }
+        }
+      }
+    },
+    "readAloud.settings.keyConsentTitle" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi API key qua HTTP?"
+          }
+        }
+      }
+    },
+    "readAloud.settings.keySaved" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã lưu API key."
+          }
+        }
+      }
+    },
+    "readAloud.settings.refresh" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải lại giọng đọc"
+          }
+        }
+      }
+    },
+    "readAloud.settings.reload" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải lại cấu hình"
+          }
+        }
+      }
+    },
+    "readAloud.settings.tailnetHint" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối đúng mạng Tailscale trước khi dùng VieNeu-TTS qua HTTP."
+          }
+        }
+      }
+    },
+    "readAloud.settings.url" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL VieNeu-TTS"
+          }
+        }
+      }
+    },
+    "readAloud.settings.voice" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giọng đọc"
+          }
+        }
+      }
+    },
+    "readAloud.settings.voiceRemoved" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giọng đã chọn không còn. Hãy chọn giọng đọc mới."
+          }
+        }
+      }
+    },
+    "readAloud.settings.voicesReady" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã tải danh sách giọng đọc."
+          }
+        }
+      }
+    },
+    "readAloud.sourceGone" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chương này đã thay đổi hoặc không còn trên máy."
+          }
+        }
+      }
+    },
+    "readAloud.title" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đọc thành tiếng"
+          }
+        }
+      }
+    },
+    "readAloud.unavailable" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc thành tiếng"
+          }
+        }
+      }
+    },
     "reader.alignment.justified" : {
       "localizations" : {
         "vi" : {

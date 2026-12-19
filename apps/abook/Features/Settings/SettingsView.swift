@@ -58,11 +58,16 @@ private extension SettingsView {
                 )
             }
 
-            comingSoonRow(
-                title: String(localized: "settings.general.tts", defaultValue: "Text-to-Speech"),
-                systemImage: "speaker.wave.2",
-                tint: .blue
-            )
+            NavigationLink {
+                ReadAloudSettingsView()
+            } label: {
+                settingsRow(
+                    title: String(localized: "readAloud.title", defaultValue: "Đọc thành tiếng"),
+                    subtitle: nil,
+                    systemImage: "speaker.wave.2",
+                    tint: .blue
+                )
+            }
 
             comingSoonRow(
                 title: String(localized: "settings.general.translation", defaultValue: "Dịch thuật"),
