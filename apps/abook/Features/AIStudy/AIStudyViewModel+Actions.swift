@@ -13,9 +13,11 @@ extension AIStudyViewModel {
     }
 
     func requestAskAI(passage: PassageSelection) {
-        guard !isStreaming, !isStandaloneMode else { return }
+        guard !isStreaming, !isStandaloneMode || sessionKind == .learn else { return }
         errorMessage = nil
-        guard passage.bookKey == bookKey, passage.importId == currentImportId else { return }
+        if !isStandaloneMode, passage.bookKey != bookKey || passage.importId != currentImportId {
+            return
+        }
         let trimmed = passage.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let trimmedNote = passage.noteText?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,8 +58,9 @@ extension AIStudyViewModel {
         // swiftlint:enable switch_case_alignment
     }
 
-    func confirmUnlockSpoilerForPassage() async {
-        guard !isStreaming, !isUpdatingAttachment, let passage = pendingSpoilerPassage else { return }
+    func confirmUnlockSpoilerForPassage(_ capturedPassage: PassageSelection? = nil) async {
+        guard !isStreaming, !isUpdatingAttachment,
+              let passage = capturedPassage ?? pendingSpoilerPassage else { return }
         pendingSpoilerPassage = nil
         if let session = selectedSession {
             guard let att = session.attachments.first(where: {
@@ -89,6 +92,12 @@ extension AIStudyViewModel {
         switch result {
             case .allowed:
                 attachedPassage = passage
+                if sessionKind == .learn, draftText.isEmpty {
+                    draftText = String(
+                        localized: "learn.reader.selectionGoal",
+                        defaultValue: "Giúp tôi học đoạn trích này."
+                    )
+                }
             case .spoilerBlocked:
                 pendingSpoilerPassage = passage
             case .witnessMismatch:
@@ -113,6 +122,11 @@ extension AIStudyViewModel {
 
     func sendDraft() async {
         await submitAction(.draft)
+    }
+
+    func submitLearnAnswer(_ answer: LearnAnswer) async {
+        guard sessionKind == .learn, selectedSession?.learning?.pendingQuestion?.id == answer.questionId else { return }
+        await submitAction(.learnAnswer(answer))
     }
 
     func retryInterruptedTurn() async {
@@ -156,32 +170,11 @@ extension AIStudyViewModel {
             streamingThinking = ""
         }
     }
-
-    func isProviderReady(_ provider: AIProviderConfig) -> Bool {
-        guard !provider.models.isEmpty else { return false }
-        if !provider.requiresAPIKey {
-            return true
-        }
-        let key = try? keyStore.readKey(forProvider: provider.id)
-        return !(key ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    func fallbackModelForSessionCreation() -> ActiveModelSelection? {
-        let provider = settingsStore.allProviders().first { !$0.models.isEmpty }
-            ?? AIProviderConfig.builtInProviders.first
-        guard let provider, let firstModel = provider.models.first else { return nil }
-        return ActiveModelSelection(providerId: provider.id, modelId: firstModel.id)
-    }
 }
 
 private extension AIStudyViewModel {
     func submitAction(_ action: PendingAISendAction) async {
-        guard !isStreaming,
-              !isBooting,
-              !isCreatingSession,
-              !isUpdatingAttachment,
-              isSelectedSessionTranscriptReady
-        else { return }
+        guard !isBusyForTurn, isSelectedSessionTranscriptReady else { return }
         refreshAttachmentStatus()
         guard !isSelectedSessionReadOnly else {
             errorMessage = readOnlyStatusMessage
@@ -203,42 +196,6 @@ private extension AIStudyViewModel {
             return
         }
         await executeSend(action: action, model: model, provider: provider)
-    }
-
-    func validateAttachedPassage(_ passage: PassageSelection?, contexts: [TurnBookContext]) -> Bool {
-        guard let passage else { return true }
-        guard let context = contexts.first(where: {
-            $0.bookKey == passage.bookKey && $0.importId == passage.importId
-        }) else {
-            attachedPassage = nil
-            errorMessage = BookToolError.revisionMismatch.localizedDescription
-            return false
-        }
-        let result = bookToolService.validatePassageSelection(
-            context: context,
-            unitIndex: passage.unitIndex,
-            selectedText: passage.text
-        )
-        // swiftlint:disable switch_case_alignment
-        switch result {
-            case .allowed:
-                return true
-            case .spoilerBlocked:
-                pendingSpoilerPassage = passage
-                return false
-            case .witnessMismatch:
-                attachedPassage = nil
-                errorMessage = String(
-                    localized: "ai.error.passageMismatch",
-                    defaultValue: "Đoạn trích không khớp với nội dung chương/trang hiện tại."
-                )
-                return false
-            case .revisionMismatch:
-                attachedPassage = nil
-                errorMessage = BookToolError.revisionMismatch.localizedDescription
-                return false
-        }
-        // swiftlint:enable switch_case_alignment
     }
 
     func executeSend(action: PendingAISendAction, model: ActiveModelSelection, provider: AIProviderConfig) async {
@@ -281,6 +238,9 @@ private extension AIStudyViewModel {
         )
         guard didSend, activeSendGeneration == attemptGen else { return }
 
+        if sessionKind == .learn {
+            loadedTranscriptSessionId = nil
+        }
         // Refresh sessions separately so a post-send refresh error never restores an already-sent draft.
         do {
             try await refreshSessions(selectFirstIfNeeded: false)
@@ -302,6 +262,8 @@ private extension AIStudyViewModel {
         model: ActiveModelSelection,
         provider: AIProviderConfig
     ) async -> Bool {
+        var invokedSend = false
+        var learnDraft: LearnDraftSubmission?
         do {
             guard let prepared = try await prepareSendPayload(
                 action: action,
@@ -311,26 +273,35 @@ private extension AIStudyViewModel {
                 model: model,
                 provider: provider
             ) else { return false }
-            let composedText = action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil
             let userSources = makeUserSources(action: action, passage: previousPassage, contexts: prepared.contexts)
-            if action == .draft {
+            let requestId = UUID().uuidString
+            if action == .draft, sessionKind == .learn {
+                learnDraft = LearnDraftSubmission(
+                    sessionId: prepared.sessionId, requestId: requestId, text: previousDraft, passage: previousPassage
+                )
+            } else if action == .draft {
                 draftText = ""
                 attachedPassage = nil
             }
+            invokedSend = true
             let result = try await coordinator.sendTurn(
                 ownerId: ownerId,
                 sessionId: prepared.sessionId,
                 contexts: prepared.contexts,
                 userSources: userSources,
-                text: composedText,
+                text: action == .draft ? composeUserPrompt(draft: trimmedDraft, passage: previousPassage) : nil,
                 continueInterrupted: action == .continueInterrupted,
-                presetId: selectedPreset,
-                presetPrompt: settingsStore.promptText(for: selectedPreset),
+                presetId: .qaTutor,
+                presetPrompt: "",
                 model: model,
                 provider: prepared.provider,
                 providers: prepared.providers,
-                thinkingLevel: settingsStore.aiThinkingLevel
+                thinkingLevel: settingsStore.aiThinkingLevel,
+                mode: turnMode(for: action, requestId: requestId)
             )
+            if let learnDraft, result.reason != "pre_admission_aborted" {
+                clearSubmittedLearnDraft(learnDraft)
+            }
             handleCompletedSendResult(
                 result,
                 attemptGen: attemptGen,
@@ -341,10 +312,11 @@ private extension AIStudyViewModel {
             return result.reason != "pre_admission_aborted"
         } catch {
             if activeSendGeneration == attemptGen {
+                unresolvedLearnDraftAdmission = learnDraft
                 restoreDraftIfEmpty(action: action, previousDraft: previousDraft, previousPassage: previousPassage)
                 errorMessage = error.localizedDescription
             }
-            return false
+            return invokedSend && sessionKind == .learn
         }
     }
 
@@ -451,7 +423,7 @@ private extension AIStudyViewModel {
         previousDraft: String,
         previousPassage: PassageSelection?
     ) {
-        guard action == .draft else { return }
+        guard action == .draft, sessionKind != .learn else { return }
         if draftText.isEmpty {
             draftText = previousDraft
         }
@@ -459,8 +431,8 @@ private extension AIStudyViewModel {
            let previousPassage,
            !isBookDeleted,
            !isBookRevisionStale,
-           previousPassage.bookKey == bookKey,
-           previousPassage.importId == currentImportId
+           makeTurnContexts()
+           .contains(where: { $0.bookKey == previousPassage.bookKey && $0.importId == previousPassage.importId })
         { // swiftlint:disable:this opening_brace
             attachedPassage = previousPassage
         }
@@ -474,7 +446,7 @@ private extension AIStudyViewModel {
             context: context,
             bookTitle: bookTitle,
             title: String(localized: "ai.session.defaultTitle", defaultValue: "Phiên học \(sessions.count + 1)"),
-            presetId: selectedPreset,
+            presetId: .qaTutor,
             model: model
         )
         sessionListGeneration += 1

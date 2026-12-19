@@ -8,7 +8,7 @@ ABook uses two layout classes driven by horizontal size class (`compact` vs `reg
 
 - **Regular iPad & macOS — One Shared Split Workspace:**
   - **Library:** Adaptive multi-column grid/list with toolbar import (`+`), format filter, and Settings.
-  - **Reader + AI Panel:** Main EPUB or PDF canvas alongside a collapsible trailing `.inspector` panel for **AI Chat / MCQ Quiz** (hidden until toggled via the lower-right AI button or `⌘\`, using native SwiftUI inspector sizing). **TOC / Outline** opens as a dedicated pushed route in the navigation stack.
+  - **Reader + AI Panel:** Main EPUB or PDF canvas alongside a collapsible trailing `.inspector` panel for **Chat Agent** (hidden until toggled via the lower-right AI button or `⌘\`, using native SwiftUI inspector sizing). **TOC / Outline** opens as a dedicated pushed route in the navigation stack.
   - **Keyboard shortcuts (Mac & iPad hardware keyboard):** `⌘F` Search, `⌘\` Toggle AI Panel, `⌘[` Back to Library, `←`/`→` Prev/Next chapter or page when chat input is unfocused.
 - **iPhone & Narrow iPad Windows (`compact`) — Single-Column + Sheets:**
   - **Library:** Single-column list with `+` import button, format filter, swipe for Info/Delete, and Settings button.
@@ -18,24 +18,25 @@ ABook uses two layout classes driven by horizontal size class (`compact` vs `reg
 ## 2. Navigation Map
 
 ```text
-[Startup] ──► Root TabView (.sidebarAdaptable on iPad/Mac): [Thư viện] | [Hội thoại]
+[Startup] ──► Root TabView (.sidebarAdaptable on iPad/Mac): [Thư viện] | [Hội thoại] | [Học cùng sách]
               (auto-resumes last active EPUB/PDF on Thư viện if onScreen = true)
 Thư viện ──► Library (.searchable, format filter, + import, Settings) ──► Reader (bookKey)
-Hội thoại ──► Conversations List (all 0–5 book chats, + new chat, Settings) ──► Conversation Detail
+Hội thoại ──► Chat List (0–5 books) ──► Chat Detail
+Học cùng sách ──► Learn List (0–5 books) ──► Goal / Teaching Timeline
+Teaching Timeline ──► Plan sheet / Question dock / Contextual follow-up
 Library --import--> System File Picker (.epub / .pdf)
 Reader --search / ⌘F--> Book Search (sheet)
 Reader --notes--> Annotations Sheet (highlights & notes list, edit/delete, peek jump, Markdown export, Ask AI)
-Reader --study--> Study Loop Sheet (`Lộ trình` | `Ôn luyện`)
+Reader --study--> Saved Offline Lessons (`Lộ trình` | `Ôn luyện`)
+Reader --study current unit / selection--> Learn Detail with editable goal
 Study Loop Sheet --write answer--> Answer Composer (pushed route)
 Reader --AI / ⌘\--> AI Study Panel (conversations attached to open book; split inspector on regular iPad/Mac; sheet on compact)
 AI Study Panel --source chip--> Transient Source Preview Sheet (`StudySourcePreviewSheet`, exact revision/unit; never writes progress or activeSession)
 Reader --TOC--> Contents / Outline (pushed navigation route)
 Reader --appearance--> Reading Appearance Sheet (themes, typography, EPUB alignment)
 AI Study Panel --sessions--> Session Picker (switch / new / delete; missing-book & stale-revision actions)
-AI Study Panel --preset--> Prompt Preset Picker (Q&A Tutor / Chapter Analysis / MCQ Quiz / Guided Study)
 AI Study Panel --settings--> AI Configuration (direct sheet)
 Settings (General Hub) ──► AI Configuration ──► Provider Detail
-Settings (General Hub) ──► Study Configuration ──► Prompt Editor (sheet)
 Settings (General Hub) ──► About ("Sách" overview & version footer)
 ```
 
@@ -44,16 +45,15 @@ Settings (General Hub) ──► About ("Sách" overview & version footer)
 | Screen / Panel | Purpose | Key Elements | Key States |
 |---|---|---|---|
 | **Library (`Thư viện`)** | Browse, search & manage local EPUB/PDF books | `+` import, Settings, `.searchable` (title/author), format filter (`"Tất cả"` / `"EPUB"` / `"PDF"`), rows with format badge, title, author, unit count | Empty, Populated, Filtered, Importing, Overwrite Confirm |
-| **Conversations (`Hội thoại`)** | Manage independent 0–5 book AI study conversations | `+` new conversation (standalone or attach a book), Settings, list with title, single/multi-book / missing-book / stale-revision badge, swipe/context delete, full-screen detail | Empty, Populated, Multi-Book, Missing Book, Stale Revision |
-| **Reader (EPUB / PDF)** | Distraction-free offline reading | Top bar: Back and title/progress, with [Highlights & Notes / Search] → `Aa` (Appearance) → [Previous / Next] → TOC on the right; each bracketed pair shares a pill. Lower-right pill: Study Loop above the AI toggle. PDF reserves space below the page for the pill. EPUB also has a centered scroll-to-bottom button. EPUB `WKWebView` (with `<mark>` highlights) or `PDFView` (in-memory `PDFAnnotation` highlights), `SelectionActionBar` (`Đánh dấu`, `Ghi chú`, `Hỏi AI`), Kindle return bar while peeking | Loading, Reading, Error |
+| **Conversations (`Hội thoại`)** | Manage independent 0–5 book Chat Agent conversations | `+` new conversation (standalone or attach a book), Settings, list with title, single/multi-book / missing-book / stale-revision badge, swipe/context delete, full-screen detail | Empty, Populated, Multi-Book, Missing Book, Stale Revision |
+| **Reader (EPUB / PDF)** | Distraction-free offline reading | Top bar: Back and title/progress, with [Highlights & Notes / Search] → `Aa` (Appearance) → [Previous / Next] → TOC on the right; each bracketed pair shares a pill. Lower-right pill: Study Loop above the AI toggle. PDF reserves space below the page for the pill. EPUB also has a centered scroll-to-bottom button. EPUB `WKWebView` (with `<mark>` highlights) or `PDFView` (in-memory `PDFAnnotation` highlights), `SelectionActionBar` (`Đánh dấu`, `Ghi chú`, `Hỏi AI`, `Học đoạn này`), Kindle return bar while peeking | Loading, Reading, Error |
 | **Annotations (`Ghi chú & Đánh dấu`)** | Browse, edit, jump, export & Ask AI on saved highlights/notes | Sorted list by chapter/page + offset, tap to peek jump, plain-note editor sheet, delete, `"Hỏi AI"` (Spoiler-guarded), `"Xuất Markdown"` (`ShareLink` + copy) | Empty, Populated, Error |
-| **Study Loop (`Học tập & Ôn luyện`)** | Offline `LearnHarness` teach/check/repair & transfer practice | 2-segment sheet (`Lộ trình` \| `Ôn luyện`), dedicated question panel, `Viết câu trả lời` opens the composer, `Chưa chắc · Xem giải thích` reveals without an attempt, post-reveal rationale + revision-verified source peek, `"Cần ôn lại"` + `"Thử giải thích lại"` repair retry, `"Đã nắm"`, `"Bỏ qua"`, explicit step advance, lesson delete | Empty, Active Step, Revealed, Needs Repair, Practice Due |
+| **Study Loop (`Học tập & Ôn luyện`)** | Review previously saved offline lessons and practice | 2-segment sheet (`Lộ trình` \| `Ôn luyện`), dedicated question panel, `Viết câu trả lời` opens the composer, `Chưa chắc · Xem giải thích` reveals without an attempt, post-reveal rationale + revision-verified source peek, `"Cần ôn lại"` + `"Thử giải thích lại"` repair retry, `"Đã nắm"`, `"Bỏ qua"`, explicit step advance, lesson delete | Empty, Active Step, Revealed, Needs Repair, Practice Due |
 | **Answer Composer** | Write a response for a guided step or practice card | Question recap and multiline draft; nonblank submission returns to the question and reveals its explanation. Back discards the draft without revealing or recording an answer. If the question changes, submission keeps the draft open and shows an alert | Drafting, Ready to Submit, Question Changed |
 | **Book Search** | Whole-book offline search | Pill query field, `ăá` diacritic toggle, live progress/count, 500-match cap notice, snippets | Prompt, Scanning, Results, No-match |
-| **AI Study Panel** | Chat, analyze, MCQ quiz & guided lesson proposals with `pi-mobile` | Session picker, attached-books strip (0–5 books, per-book Spoiler Guard toggle, inline upgrade/detach, `+ Thêm sách`), 4-preset selector, first-send data disclosure, streaming transcript with block Markdown, `"Đã dựa trên"` source chips, interactive MCQ `QuizCard`s & `"Lưu lộ trình học"` `GuidedLessonProposalCard`s, input bar + Stop/Retry | Unconfigured, Idle, Streaming, Interrupted, Read-Only Revision, Error |
-| **Settings (`Cài đặt`)** | General settings hub & app info | Main section (no header): AI Configuration (active summary), Read Aloud (`Đọc thành tiếng`), Translation (*coming soon*), Study Configuration (`StudySettingsView`). `Khác` section: Feedback (*coming soon*, reserved for GitHub link), About (`AboutView`). Footer: display name (`Sách`) & version/build | Hub, Navigating |
-| **Study Configuration (`Cấu hình học tập`)** | Browse the LearnHarness method and editable study prompts | Guided phase and standard preset rows with a title and up to two preview lines; guided section has `Khôi phục tất cả` | Browsing, Editing |
-| **Prompt Editor** | Edit one guided phase or standard preset | Dedicated plain-text editor sheet, live character count below the text, `Khôi phục mặc định` in the overflow menu, `Lưu` / `Hủy` toolbar actions | Unchanged, Unsaved draft, At character limit |
+| **Chat Agent** | Discuss, explain and research with `pi-mobile` | Free-form composer, attached books with per-book Spoiler Guard, consent, Markdown transcript, verified source chips, Stop/Retry. Retains historic quiz and lesson cards | Idle, Streaming, Interrupted, Read-Only Revision, Error |
+| **Learn (`Học cùng sách`)** | Adaptive one-question-at-a-time tutoring | Editable goal, plan, teaching and feedback timeline, one question dock, contextual follow-up as a compact sheet or wide companion | Goal, Teaching, Awaiting Answer, Interrupted, Read-Only Revision |
+| **Settings (`Cài đặt`)** | General settings hub & app info | Main section (no header): AI Configuration (active summary), Read Aloud (`Đọc thành tiếng`), Translation (*coming soon*). `Khác` section: Feedback (*coming soon*, reserved for GitHub link), About (`AboutView`). Footer: display name (`Sách`) & version/build | Hub, Navigating |
 | **AI Configuration (`Cấu hình AI`)** | Select active provider/model/effort & manage providers | Top `Đang sử dụng` section (cascading Provider → Model → Thinking/Effort; pickers hidden when no providers exist). `Nhà cung cấp AI` list (`NavigationLink` rows with status dot, custom name, `Đang dùng` badge, host/model count, swipe-to-delete) + direct `+ Thêm nhà cung cấp` button | Empty, Configured |
 | **Provider Detail (`AIProviderDetailView`)** | Configure one OpenAI-compatible provider | Native inset-grouped `Form`: `OpenAI \| Custom` segmented picker, editable Name, Base URL, Keychain API Key (with eye toggle), `Use exact request URL`, Final Request URL preview + Copy, `Tải mô hình từ /models` + manual add + collapsible models list, then Test Model + `Kiểm tra kết nối` (requires a saved model; Auto tests the first saved model), dedicated red `Xóa nhà cung cấp` section | Editing, Fetching, Testing, Error |
 

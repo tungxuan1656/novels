@@ -352,6 +352,9 @@ nonisolated struct StudyInterruptedTurn: Codable, Equatable, Sendable {
 
 nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendable {
     let id: Int
+    let kind: StudySessionKind
+    let learning: LearningState?
+    let followUp: LearnFollowUpReference?
     let bookKey: String
     let importId: String
     let attachments: [BookAttachment]
@@ -378,26 +381,26 @@ nonisolated struct StudySessionSummary: Codable, Equatable, Identifiable, Sendab
         presetId: String,
         modelProvider: String,
         modelId: String,
-        interruptedTurn: StudyInterruptedTurn?
+        interruptedTurn: StudyInterruptedTurn?,
+        kind: StudySessionKind = .chat,
+        learning: LearningState? = nil,
+        followUp: LearnFollowUpReference? = nil
     ) {
         let resolvedAttachments: [BookAttachment] = if let attachments {
             attachments
         } else if !bookKey.isEmpty {
-            [
-                BookAttachment(
-                    alias: "b1",
-                    bookKey: bookKey,
-                    importId: importId,
-                    title: "",
-                    spoilerGuardEnabled: spoilerGuardEnabled
-                ),
-            ]
+            [BookAttachment(
+                alias: "b1", bookKey: bookKey, importId: importId, title: "", spoilerGuardEnabled: spoilerGuardEnabled
+            )]
         } else {
             []
         }
         let resolvedNextIndex = nextAttachmentAliasIndex ??
             (resolvedAttachments.isEmpty ? 1 : resolvedAttachments.count + 1)
         self.id = id
+        self.kind = kind
+        self.learning = learning
+        self.followUp = followUp
         self.attachments = resolvedAttachments
         self.nextAttachmentAliasIndex = max(1, resolvedNextIndex)
         self.bookKey = resolvedAttachments.first?.bookKey ?? ""
@@ -438,6 +441,7 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
     let lessonProposalId: String?
     let lessonPresented: Bool
     let lessonDuplicate: Bool
+    let learnAnswerId: String?
     let sources: [StudySourceReference]
 
     init(
@@ -454,6 +458,7 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
         lessonProposalId: String? = nil,
         lessonPresented: Bool = false,
         lessonDuplicate: Bool = false,
+        learnAnswerId: String? = nil,
         sources: [StudySourceReference] = []
     ) {
         self.id = id
@@ -469,6 +474,7 @@ nonisolated struct StudyTranscriptItem: Equatable, Identifiable, Sendable {
         self.lessonProposalId = lessonProposalId
         self.lessonPresented = lessonPresented
         self.lessonDuplicate = lessonDuplicate
+        self.learnAnswerId = learnAnswerId
         self.sources = sources
     }
 }

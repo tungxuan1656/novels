@@ -1,5 +1,6 @@
-import type { Api, Model, ProviderStreams } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessageEventStream, Model, ProviderStreams } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { createModels, createProvider, type MutableModels } from "@earendil-works/pi-ai/models";
 
 /**
@@ -47,7 +48,24 @@ function createExactUrlFetch(exactUrl: string, nativeFetch: typeof fetch): typeo
 	}) as typeof fetch;
 }
 
-function wrapStreamsWithFetch(base: ProviderStreams, providerFetch: typeof fetch): ProviderStreams {
+function failTruncatedTurn(source: AssistantMessageEventStream): AssistantMessageEventStream {
+	const stream = createAssistantMessageEventStream();
+	void (async () => {
+		for await (const event of source) {
+			if (event.type === "done" && event.reason === "length") {
+				stream.push({ type: "error", reason: "error", error: {
+					...event.message, stopReason: "error", errorMessage: "The model reached its output limit before finishing the learning turn",
+				} });
+			} else {
+				stream.push(event);
+			}
+		}
+		stream.end();
+	})();
+	return stream;
+}
+
+function wrapStreamsWithFetch(base: ProviderStreams, providerFetch: typeof fetch, isLearningTurn: () => boolean): ProviderStreams {
 	return {
 		stream(model, context, options) {
 			return base.stream(model, context, { ...options, fetch: providerFetch, maxRetries: 0 });
@@ -56,7 +74,8 @@ function wrapStreamsWithFetch(base: ProviderStreams, providerFetch: typeof fetch
 			const effectiveModel: Model<Api> = options?.reasoning
 				? { ...model, reasoning: true, thinkingLevelMap: { xhigh: "xhigh" } }
 				: { ...model, reasoning: false };
-			return base.streamSimple(effectiveModel, context, { ...options, fetch: providerFetch, maxRetries: 0 });
+			const stream = base.streamSimple(effectiveModel, context, { ...options, fetch: providerFetch, maxRetries: 0 });
+			return isLearningTurn() ? failTruncatedTurn(stream) : stream;
 		},
 	};
 }
@@ -66,6 +85,7 @@ export function syncProviders(
 	registeredIds: Set<string>,
 	providers: readonly CustomProvider[],
 	nativeFetch: typeof fetch,
+	isLearningTurn: () => boolean = () => false,
 ): void {
 	const nextIds = new Set(providers.map((p) => p.id));
 	for (const id of [...registeredIds]) {
@@ -80,7 +100,7 @@ export function syncProviders(
 		const exactUrl = provider.useExactRequestURL ? new URL(trimmed).toString() : trimmed;
 		const normalizedBaseUrl = provider.useExactRequestURL ? exactUrl : trimmed.replace(/\/+$/, "");
 		const providerFetch = provider.useExactRequestURL ? createExactUrlFetch(exactUrl, nativeFetch) : nativeFetch;
-		const apiStreams = wrapStreamsWithFetch(openAICompletionsApi(), providerFetch);
+		const apiStreams = wrapStreamsWithFetch(openAICompletionsApi(), providerFetch, isLearningTurn);
 		const modelList: Model<Api>[] = provider.models.map((item) => ({
 			id: item.id,
 			name: item.name ?? item.id,

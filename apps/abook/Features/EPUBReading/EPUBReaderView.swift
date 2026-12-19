@@ -9,6 +9,7 @@ struct EPUBReaderView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openStudySource) var openStudySource
+    @Environment(\.startLearningFromReader) var startLearningFromReader
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -107,6 +108,7 @@ struct EPUBReaderView: View {
                                 onHighlight: selectedLocator != nil ? { highlightSelectedEPUBPassage() } : nil,
                                 onAddNote: selectedLocator != nil ? { beginNoteForSelectedEPUBPassage() } : nil,
                                 onAskAI: { handleAskAI(passage: passage) },
+                                onLearn: { openEPUBGuidedAI(passage: passage) },
                                 onDismiss: { clearEPUBSelection() }
                             )
                             .padding(.horizontal, DesignTokens.spacing16)

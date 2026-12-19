@@ -10,6 +10,7 @@ struct PDFReaderView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openStudySource) var openStudySource
+    @Environment(\.startLearningFromReader) var startLearningFromReader
     @Environment(ToastCenter.self) var toast: ToastCenter?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -83,6 +84,7 @@ struct PDFReaderView: View {
                             onHighlight: selectedLocator != nil ? { highlightSelectedPDFPassage() } : nil,
                             onAddNote: selectedLocator != nil ? { beginNoteForSelectedPDFPassage() } : nil,
                             onAskAI: { handleAskAI(passage: passage) },
+                            onLearn: { openPDFGuidedAI(passage: passage) },
                             onDismiss: { clearPDFSelection() }
                         )
                         .padding(.horizontal, DesignTokens.spacing16)

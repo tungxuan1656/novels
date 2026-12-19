@@ -74,20 +74,6 @@ private extension SettingsView {
                 systemImage: "character.book.closed",
                 tint: .teal
             )
-
-            NavigationLink {
-                StudySettingsView(viewModel: viewModel)
-            } label: {
-                settingsRow(
-                    title: String(localized: "settings.general.studyConfig", defaultValue: "Cấu hình học tập"),
-                    subtitle: String(
-                        localized: "settings.general.studyConfigSubtitle",
-                        defaultValue: "Mẫu lệnh hỏi đáp, phân tích & câu hỏi trắc nghiệm"
-                    ),
-                    systemImage: "graduationcap",
-                    tint: .orange
-                )
-            }
         }
     }
 

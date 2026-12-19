@@ -51,13 +51,18 @@ protocol StudyEngineControlling: AnyObject {
     func ensureStarted(providers: [AIProviderConfig]) async throws -> PiOpenSnapshot
     func syncProvidersIfIdle(_ providers: [AIProviderConfig]) async
     func listSessions(bookKey: String?) async throws -> [StudySessionSummary]
-    func transcript(sessionId: Int, limit: Int?, beforeEntryId: Int?) async throws -> PiTranscriptSnapshot
+    func transcript(
+        sessionId: Int, limit: Int?, beforeEntryId: Int?, learnRequestId: String?
+    ) async throws -> PiTranscriptSnapshot
+    // swiftlint:disable:next function_parameter_count
     func createSession(
         context: TurnBookContext?,
         bookTitle: String,
         title: String,
         presetId: StudyPromptPresetID,
-        model: ActiveModelSelection
+        model: ActiveModelSelection,
+        kind: StudySessionKind,
+        followUp: LearnFollowUpReference?
     ) async throws -> StudySessionSummary
     func updateAttachments(
         sessionId: Int,
@@ -80,23 +85,32 @@ protocol StudyEngineControlling: AnyObject {
         model: ActiveModelSelection,
         provider: AIProviderConfig,
         providers: [AIProviderConfig],
-        thinkingLevel: AIThinkingLevel
+        thinkingLevel: AIThinkingLevel,
+        mode: StudyTurnMode?
     ) async throws -> PiTurnResult
     func stopTurn(ownerId: UUID, sessionId: Int?) async
 }
 
 extension StudyEngineControlling {
-    func transcript(sessionId: Int) async throws -> PiTranscriptSnapshot {
-        try await transcript(sessionId: sessionId, limit: nil, beforeEntryId: nil)
+    func transcript(
+        sessionId: Int, limit: Int? = nil, beforeEntryId: Int? = nil
+    ) async throws -> PiTranscriptSnapshot {
+        try await transcript(sessionId: sessionId, limit: limit, beforeEntryId: beforeEntryId, learnRequestId: nil)
     }
 
     func createSession(
         context: TurnBookContext?,
+        bookTitle: String = "",
         title: String,
         presetId: StudyPromptPresetID,
-        model: ActiveModelSelection
+        model: ActiveModelSelection,
+        kind: StudySessionKind = .chat,
+        followUp: LearnFollowUpReference? = nil
     ) async throws -> StudySessionSummary {
-        try await createSession(context: context, bookTitle: "", title: title, presetId: presetId, model: model)
+        try await createSession(
+            context: context, bookTitle: bookTitle, title: title, presetId: presetId,
+            model: model, kind: kind, followUp: followUp
+        )
     }
 
     // swiftlint:disable:next function_parameter_count
@@ -125,7 +139,14 @@ extension StudyEngineControlling {
             model: model,
             provider: provider,
             providers: providers,
-            thinkingLevel: thinkingLevel
+            thinkingLevel: thinkingLevel,
+            mode: nil
         )
+    }
+}
+
+extension PiEngineCoordinator {
+    func postSessionsDidChange(sessionId: Int) {
+        notificationCenter.post(name: .abookStudySessionsDidChange, object: self, userInfo: ["sessionId": sessionId])
     }
 }

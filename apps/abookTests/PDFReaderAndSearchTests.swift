@@ -373,7 +373,8 @@ extension PDFReaderAndSearchTests {
         XCTAssertEqual(coordinator.sendTurnCalls, 0)
         XCTAssertNil(coordinator.lastSentText)
 
-        await vm.confirmUnlockSpoilerForPassage()
+        vm.cancelUnlockSpoilerForPassage() // The alert binding clears pending state on dismissal.
+        await vm.confirmUnlockSpoilerForPassage(futureWithNote)
         XCTAssertEqual(vm.attachedPassage, futureWithNote)
         XCTAssertNil(vm.pendingSpoilerPassage)
 

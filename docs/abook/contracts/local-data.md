@@ -18,6 +18,7 @@
 - Store all `abook` data under `Application Support/abook/` and `com.tungxuan.abook` defaults/Keychain; never read or write outside `abook`'s storage root.
 - Use format-qualified `bookKey` (`epub:<slug>`, `pdf:<slug>`) for positions and sessions so an `.epub` and `.pdf` sharing a title never collide.
 - Keep `pi_sessions.sqlite` owned exclusively by `SQLiteService` with one fixed path; Swift UI reads transcripts and session lists via `PiEngine` commands rather than mutating `pi-durable` tables directly.
+- Learn plan, questions and submitted answers live in the SQLite conversation metadata. Record the current submission identity in the same commit as answer admission, so a failed response remains retryable after reopening. Keep undelivered reader goals in the window only; do not persist excerpt drafts.
 - Never write API keys into `UserDefaults`, `pi_sessions.sqlite`, transcripts, or logs.
 - **Book deletion & overwrite vs. annotations, study loop, and conversations:** Confirmed book delete removes the book folder (`epubs/<slug>/` or `pdfs/<slug>/` — permanently deleting its revision-bound `annotations.json` and `study_loop.json`) and its `ReadingPosition`, after invalidating any active AI turn targeting that book. Overwriting replaces the book folder with a new `importId` and permanently removes prior-revision highlights, notes, and guided study records. Study conversations and session-owned presentations (`presented_quizzes.json`, `presented_lessons.json`) remain intact and show a missing-book badge (`"Sách không còn trên máy"`) until explicitly detached or deleted by the user.
 - **Per-revision `annotations.json` and `study_loop.json` integrity:** `AnnotationStore` and `StudyLoopStore` perform live-revision verification, sidecar reload, ID-scoped mutation, and atomic write under the same per-root lock as repository commit/delete (`EPUBRootLockTable` / `PDFRootLockTable`). Only an absent sidecar means empty; unreadable, corrupt, unsupported-version, or mismatched-`importId` files fail closed without destructive overwrite, and stale readers never recreate a deleted book directory.
@@ -27,7 +28,7 @@
 
 - Do not introduce `SwiftData` or `Core Data`.
 - Do not store raw `.epub`/`.pdf` text duplicates in SQLite when files are already local (extract on demand via `EPUBTextProjection` / `PDFKit`).
-- Do not add a filesystem Markdown skills store (prompt presets stay in `UserDefaults`) or mutate original `.epub`/`.pdf` archives when saving highlights.
+- Do not add a filesystem Markdown skills store or mutate original `.epub`/`.pdf` archives when saving highlights.
 
 ## Links
 

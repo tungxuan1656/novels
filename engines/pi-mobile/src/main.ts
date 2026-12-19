@@ -1,6 +1,7 @@
 import { emit, forwardConsole, installCommandBridge, onCommand } from "./bridge.ts";
+import type { LearnAnswer } from "./learning.ts";
 import type { CustomProvider } from "./providers.ts";
-import { type AttachmentMutationAction, StudyEngineRuntime, type ThinkingLevel } from "./sessions.ts";
+import { type AttachmentMutationAction, type FollowUpReference, StudyEngineRuntime, type StudySessionKind, type ThinkingLevel } from "./sessions.ts";
 import { NativeSqliteDatabase } from "./storage.ts";
 import type { StudySourceReference, TurnBookScope } from "./tools.ts";
 
@@ -43,18 +44,23 @@ onCommand("providers.sync", (params: { providers: CustomProvider[] }) => {
 
 onCommand("recovery.verify", () => requireRuntime().ensureWritableAndRecovered());
 
-onCommand("session.list", (params?: { bookKey?: string }) => requireRuntime().listSessions(params?.bookKey));
+onCommand("session.list", (params?: { bookKey?: string; kind?: StudySessionKind }) =>
+	requireRuntime().listSessions(params?.bookKey, params?.kind),
+);
 
-onCommand("session.transcript", (params: { sessionId: number; limit?: number; beforeEntryId?: number }) =>
+onCommand("session.transcript", (params: { sessionId: number; limit?: number; beforeEntryId?: number; learnRequestId?: string }) =>
 	requireRuntime().getTranscript(params.sessionId, {
 		limit: params.limit,
 		beforeEntryId: params.beforeEntryId,
+		learnRequestId: params.learnRequestId,
 	}),
 );
 
 onCommand(
 	"session.create",
 	(params: {
+		kind?: StudySessionKind;
+		followUp?: FollowUpReference;
 		bookKey?: string | null;
 		importId?: string | null;
 		bookTitle?: string;
@@ -98,6 +104,8 @@ onCommand(
 		turnId: string;
 		requestId: string;
 		capabilityToken: string;
+		kind?: StudySessionKind;
+		learnAnswer?: LearnAnswer;
 		text?: string;
 		continueInterrupted?: boolean;
 		books?: TurnBookScope[];

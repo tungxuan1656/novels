@@ -29,6 +29,7 @@ final class ConversationsListViewModel {
     var showAttachPickerForNewChat = false
     var showSettingsSheet = false
 
+    private let sessionKind: StudySessionKind
     private let coordinator: any StudyEngineControlling
     private let settingsStore: SettingsStore
     private let epubRepository: any EPUBBookRepository
@@ -39,6 +40,7 @@ final class ConversationsListViewModel {
     @ObservationIgnored private var libraryObserver: NSObjectProtocol?
 
     init(
+        sessionKind: StudySessionKind = .chat,
         coordinator: (any StudyEngineControlling)? = nil,
         settingsStore: SettingsStore? = nil,
         epubRepository: (any EPUBBookRepository)? = nil,
@@ -46,6 +48,7 @@ final class ConversationsListViewModel {
         progressStore: EPUBProgressStore? = nil,
         notificationCenter: NotificationCenter = .default
     ) {
+        self.sessionKind = sessionKind
         self.coordinator = coordinator ?? PiEngineCoordinator.shared
         self.settingsStore = settingsStore ?? .shared
         self.epubRepository = epubRepository ?? FileEPUBRepository()
@@ -94,6 +97,7 @@ final class ConversationsListViewModel {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
             let sessions = try await coordinator.listSessions(bookKey: nil)
             rows = sessions
+                .filter { $0.kind == sessionKind }
                 .map { session in
                     Row(
                         session: session,
@@ -139,16 +143,18 @@ final class ConversationsListViewModel {
 
         do {
             _ = try await coordinator.ensureStarted(providers: settingsStore.allProviders())
-            let title = String(
-                localized: "conversations.defaultTitle",
-                defaultValue: "Hội thoại \(rows.count + 1)"
-            )
+            let title = if sessionKind == .learn {
+                String(localized: "learn.defaultTitle", defaultValue: "Bài học \(rows.count + 1)")
+            } else {
+                String(localized: "conversations.defaultTitle", defaultValue: "Hội thoại \(rows.count + 1)")
+            }
             let created = try await coordinator.createSession(
                 context: nil,
                 bookTitle: "",
                 title: title,
                 presetId: .qaTutor,
-                model: model
+                model: model,
+                kind: sessionKind
             )
             await load()
             return created
@@ -200,7 +206,8 @@ final class ConversationsListViewModel {
                 bookTitle: bookTitle,
                 title: bookTitle,
                 presetId: .qaTutor,
-                model: model
+                model: model,
+                kind: sessionKind
             )
             await load()
             return created

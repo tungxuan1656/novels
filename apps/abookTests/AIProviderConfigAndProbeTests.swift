@@ -339,6 +339,10 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     var sessions: [StudySessionSummary] = []
     var sendTurnCalls = 0
     var lastSentText: String?
+    var admittedLearnRequestIds: Set<String> = []
+    var onSend: ((StudyTurnMode?) async throws -> Void)?
+    var listError: (any Error)?
+    var turnResult = PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)
     var lastSentContexts: [TurnBookContext] = []
     var lastSentUserSources: [StudySourceReference] = []
     var listCalls = 0
@@ -393,6 +397,9 @@ final class GatedStudyCoordinator: StudyEngineControlling {
     }
 
     func listSessions(bookKey: String?) async throws -> [StudySessionSummary] {
+        if let listError {
+            throw listError
+        }
         listCalls += 1
         if gateList {
             await withCheckedContinuation { cont in
@@ -405,15 +412,20 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         return sessions
     }
 
-    func transcript(sessionId: Int, limit: Int?, beforeEntryId: Int?) async throws -> PiTranscriptSnapshot {
+    func transcript(
+        sessionId: Int, limit: Int?, beforeEntryId: Int?, learnRequestId: String?
+    ) async throws -> PiTranscriptSnapshot {
         PiTranscriptSnapshot(
-            session: sessions.first { $0.id == sessionId }, items: [], quizzes: [], interrupted: false
+            session: sessions.first { $0.id == sessionId }, items: [], quizzes: [], interrupted: false,
+            admittedLearnRequest: learnRequestId.map(admittedLearnRequestIds.contains) ?? false
         )
     }
 
+    // swiftlint:disable:next function_parameter_count
     func createSession(
         context: TurnBookContext?, bookTitle: String, title: String,
-        presetId: StudyPromptPresetID, model: ActiveModelSelection
+        presetId: StudyPromptPresetID, model: ActiveModelSelection, kind: StudySessionKind,
+        followUp: LearnFollowUpReference?
     ) async throws -> StudySessionSummary {
         if gateCreate {
             await withCheckedContinuation { cont in
@@ -444,7 +456,8 @@ final class GatedStudyCoordinator: StudyEngineControlling {
             presetId: presetId.rawValue,
             modelProvider: model.providerId,
             modelId: model.modelId,
-            interruptedTurn: nil
+            interruptedTurn: nil,
+            kind: kind
         )
         sessions.insert(summary, at: 0)
         return summary
@@ -466,12 +479,13 @@ final class GatedStudyCoordinator: StudyEngineControlling {
         ownerId: UUID, sessionId: Int, contexts: [TurnBookContext], userSources: [StudySourceReference],
         text: String?, continueInterrupted: Bool, presetId: StudyPromptPresetID, presetPrompt: String,
         model: ActiveModelSelection, provider: AIProviderConfig,
-        providers: [AIProviderConfig], thinkingLevel: AIThinkingLevel
+        providers: [AIProviderConfig], thinkingLevel: AIThinkingLevel, mode: StudyTurnMode?
     ) async throws -> PiTurnResult {
         sendTurnCalls += 1
         lastSentText = text
         lastSentContexts = contexts
         lastSentUserSources = userSources
-        return PiTurnResult(status: "done", text: "ok", error: nil, reason: nil)
+        try await onSend?(mode)
+        return turnResult
     }
 }

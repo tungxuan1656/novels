@@ -5,6 +5,7 @@ struct AskAIPassagePill: View {
     var onHighlight: (() -> Void)?
     var onAddNote: (() -> Void)?
     let onAskAI: () -> Void
+    var onLearn: (() -> Void)?
     let onDismiss: () -> Void
 
     var body: some View {
@@ -54,6 +55,21 @@ struct AskAIPassagePill: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("askAIPassageButton")
+
+            if let onLearn {
+                Button(action: onLearn) {
+                    Label(
+                        String(localized: "learn.selection", defaultValue: "Học đoạn này"),
+                        systemImage: "graduationcap"
+                    )
+                    .labelStyle(.iconOnly)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(theme.chipBackground, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
