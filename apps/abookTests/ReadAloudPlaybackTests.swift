@@ -116,6 +116,31 @@ struct ReadAloudPlaybackTests {
         await fixture.speech.complete(2)
     }
 
+    @Test func pausingBetweenClipsCancelsThePendingHandoff() async throws {
+        let fixture = PlaybackFixture()
+        let player = fixture.player(rows: ["One", "Two"])
+        defer { player.stop() }
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(1)
+        await fixture.speech.complete(0)
+        try await wait { player.phase == .playing }
+        try await fixture.speech.waitForCalls(2)
+        fixture.clips[0].finish()
+        #expect(player.phase == .loading)
+
+        player.pause()
+        await fixture.speech.complete(1)
+        #expect(player.phase == .paused)
+        #expect(player.index == 1)
+        player.play(using: fixture.synthesis)
+        try await fixture.speech.waitForCalls(3)
+        #expect(fixture.clips.count == 1)
+        #expect(await fixture.speech.calls == ["One", "Two", "Two"])
+        await fixture.speech.complete(2)
+        try await wait { player.phase == .playing }
+        #expect(fixture.clips.count == 2)
+    }
+
     @Test func completionWhilePausedAdvancesWithoutStartingAnotherClip() async throws {
         let fixture = PlaybackFixture()
         let player = fixture.player(rows: ["First", "Second"])

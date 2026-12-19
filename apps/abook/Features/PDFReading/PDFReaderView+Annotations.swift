@@ -63,46 +63,25 @@ extension PDFReaderView {
     }
 
     func handlePDFSelectionOutcome(_ outcome: PDFSelectionOutcome) {
-        guard let book = viewModel.book else {
-            selectedPassage = nil
-            selectedLocator = nil
-            selectionHint = nil
-            return
-        }
+        selectedLocator = nil
+        selectionHint = nil
+        guard viewModel.book != nil else { return }
         // swiftlint:disable switch_case_alignment
         switch outcome {
             case .empty:
-                selectedPassage = nil
-                selectedLocator = nil
-                selectionHint = nil
+                break
             case .crossPage:
-                selectedPassage = nil
-                selectedLocator = nil
                 selectionHint = String(
                     localized: "annotations.pdf.crossPageHint",
                     defaultValue: "Chỉ hỗ trợ đánh dấu trong cùng 1 trang"
                 )
-            case let .nonContiguous(pageIndex, text):
-                selectedPassage = PassageSelection(
-                    bookKey: BookFormat.pdf.bookKey(slug: book.id),
-                    importId: book.importId.uuidString,
-                    unitIndex: pageIndex,
-                    text: text
-                )
-                selectedLocator = nil
+            case .nonContiguous:
                 selectionHint = String(
                     localized: "annotations.pdf.nonContiguousHint",
                     defaultValue: "Chỉ hỗ trợ đánh dấu đoạn văn liền mạch"
                 )
-            case let .valid(pageIndex, text, locator):
-                selectedPassage = PassageSelection(
-                    bookKey: BookFormat.pdf.bookKey(slug: book.id),
-                    importId: book.importId.uuidString,
-                    unitIndex: pageIndex,
-                    text: text
-                )
+            case let .valid(_, _, locator):
                 selectedLocator = locator
-                selectionHint = nil
         }
         // swiftlint:enable switch_case_alignment
     }
@@ -185,7 +164,6 @@ extension PDFReaderView {
     }
 
     func clearPDFSelection() {
-        selectedPassage = nil
         selectedLocator = nil
         selectionHint = nil
         clearSelectionTrigger += 1
@@ -244,24 +222,19 @@ extension PDFReaderView {
         }
     }
 
-    func openPDFGuidedAI(passage: PassageSelection? = nil) {
+    func openPDFGuidedAI() {
         guard let book = viewModel.book else { return }
-        let unitIndex = passage?.unitIndex ?? viewModel.currentPageIndex
+        let unitIndex = viewModel.currentPageIndex
         let unit = pdfUnitTitle(for: unitIndex)
-        let goal = passage == nil
-            ? String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
-            : String(localized: "learn.reader.selectionGoal", defaultValue: "Giúp tôi học đoạn trích này.")
+        let goal = String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
         Task {
-            let created = await startLearningFromReader?(
+            _ = await startLearningFromReader?(
                 .pdf(book),
                 LearnReaderGoal(
                     bookKey: BookFormat.pdf.bookKey(slug: book.id), importId: book.importId.uuidString,
-                    text: goal, passage: passage, unitIndex: unitIndex
+                    text: goal, passage: nil, unitIndex: unitIndex
                 )
             )
-            if created == true, selectedPassage == passage {
-                clearPDFSelection()
-            }
         }
     }
 }

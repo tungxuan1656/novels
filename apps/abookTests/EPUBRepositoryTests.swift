@@ -25,6 +25,22 @@ final class EPUBRepositoryTests: XCTestCase {
         }
     }
 
+    func testSelectionBlocksChapterPagingBeforeTheLocatorArrivesAndThroughRelease() {
+        let reader = EPUBReaderViewModel(bookId: "selection-test")
+        let generation = reader.loadGeneration
+        let now = ContinuousClock.now
+
+        XCTAssertFalse(reader.isSelectionPagingBlocked(now: now))
+        reader.handleSelectionActivity(generation: generation, hasSelection: true, now: now)
+        reader.handleSelectionActivity(generation: generation - 1, hasSelection: false, now: now)
+        XCTAssertTrue(reader.isSelectionPagingBlocked(now: now + .seconds(1)))
+
+        let release = now + .seconds(1)
+        reader.handleSelectionActivity(generation: generation, hasSelection: false, now: release)
+        XCTAssertTrue(reader.isSelectionPagingBlocked(now: release + .milliseconds(100)))
+        XCTAssertFalse(reader.isSelectionPagingBlocked(now: release + .milliseconds(400)))
+    }
+
     func testStageCommitListAndDeleteLifecycle() throws {
         let sourceURL = tempDir.appendingPathComponent("book.epub")
         try EPUBTestZIPBuilder.writeSimpleEPUB3(to: sourceURL)

@@ -58,20 +58,8 @@ extension EPUBReaderView {
     }
 
     func handleEPUBSelection(_ selection: EPUBTextSelection) {
-        guard selection.generation == viewModel.loadGeneration, let book = viewModel.book else { return }
-        let trimmed = selection.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            selectedPassage = nil
-            selectedLocator = nil
-        } else {
-            selectedPassage = PassageSelection(
-                bookKey: BookFormat.epub.bookKey(slug: book.id),
-                importId: book.importId.uuidString,
-                unitIndex: viewModel.spineIndex,
-                text: trimmed
-            )
-            selectedLocator = selection.locator
-        }
+        guard selection.generation == viewModel.loadGeneration else { return }
+        selectedLocator = selection.locator
     }
 
     func handleEPUBHighlightTap(generation: Int, id: UUID) {
@@ -163,7 +151,6 @@ extension EPUBReaderView {
     }
 
     func clearEPUBSelection() {
-        selectedPassage = nil
         selectedLocator = nil
         clearSelectionTrigger += 1
     }
@@ -221,26 +208,21 @@ extension EPUBReaderView {
         }
     }
 
-    func openEPUBGuidedAI(passage: PassageSelection? = nil) {
+    func openEPUBGuidedAI() {
         guard let book = viewModel.book else { return }
-        let unitIndex = passage?.unitIndex ?? viewModel.spineIndex
+        let unitIndex = viewModel.spineIndex
         let unit = unitIndex > viewModel.committedSpoilerUnit
             ? String(localized: "ai.sources.chapter", defaultValue: "Chương \(unitIndex + 1)")
             : epubUnitTitle(for: unitIndex)
-        let goal = passage == nil
-            ? String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
-            : String(localized: "learn.reader.selectionGoal", defaultValue: "Giúp tôi học đoạn trích này.")
+        let goal = String(localized: "learn.reader.unitGoal", defaultValue: "Giúp tôi học nội dung của \(unit).")
         Task {
-            let created = await startLearningFromReader?(
+            _ = await startLearningFromReader?(
                 .epub(book),
                 LearnReaderGoal(
                     bookKey: BookFormat.epub.bookKey(slug: book.id), importId: book.importId.uuidString,
-                    text: goal, passage: passage, unitIndex: unitIndex
+                    text: goal, passage: nil, unitIndex: unitIndex
                 )
             )
-            if created == true, selectedPassage == passage {
-                clearEPUBSelection()
-            }
         }
     }
 }

@@ -7,9 +7,9 @@
 1. In `Cài đặt` > `Đọc thành tiếng`, enter the VieNeu server URL and an optional API key. Tap `Kiểm tra kết nối`, then select a voice returned by that server.
 2. In an EPUB, tap the speaker in the reader header. A dedicated player opens for the currently displayed chapter without replacing the reader or starting audio.
 3. Choose a sentence or press `Phát` to start at the first playable sentence. On first playback for that destination, show where the text will be sent and ask for consent.
-4. Play in spine order. Center the current clip in a larger rounded card and automatically continue into the next readable chapter on natural completion. Close with the system X to return to the unchanged reader position.
+4. Play in spine order. The sheet title is the book title, and all transcript rows use the reader's font and size. Dim inactive rows and scroll the current row smoothly into the center unless Reduce Motion is enabled. Continue into the next readable chapter on natural completion. Close with the system X to return to the unchanged reader position.
 
-No PDF controls, PDF text extraction, OCR, Apple speech synthesis, 9router, or provider selector. No background playback, lock-screen controls, timers, pitch controls, or persistent audio. Local reading, search, and AI study remain independent of TTS availability.
+No PDF controls, PDF text extraction, OCR, Apple speech synthesis, 9router, or provider selector. No lock-screen controls, timers, pitch controls, or persistent audio. Local reading, search, and AI study remain independent of TTS availability.
 
 ## 2. Settings and Discovery
 
@@ -69,11 +69,11 @@ Add a block-separated projection using the same walker and ignored tags. Keep `E
 ### Playback Lifetime
 
 - At most one current audio clip and one lookahead clip are retained in memory. Start lookahead only after the current clip starts, never before explicit Play and consent. Never submit the chapter as one request or queue every sentence.
-- A speculative failure does not interrupt a playing clip. If the next clip cannot be played, surface the failure when that row is reached and let the user retry. If the next clip is still loading, show the waiting state and resume only while playback is still requested.
+- A speculative failure does not interrupt a playing clip. If the next clip cannot be played, surface the failure when that row is reached and let the user retry. Show a waiting state only if loading lasts at least 350 ms, and resume only while playback is still requested.
 - Pause stops further requests and cancels pending lookahead. Resume the same row or decoded clip. Changing rows stops incompatible audio and invalidates incompatible work. Closing the player or leaving the reader cancels the session and releases audio.
 - Observe library and settings changes across windows. Invalidate the pinned chapter when that revision is deleted, replaced, or otherwise becomes unavailable; unrelated library events do not interrupt it. Cancel playback when the effective TTS URL, voice, credential, or applicable consent changes. Discard late extraction, responses, and audio callbacks after invalidation. Explicit cancellation is not an error banner.
 - Only one player across app windows can own audio and synthesis. Once an explicit Play passes setup and consent, stop and cancel the previous owner before requesting audio. The displaced player keeps its selected row, drops its audio, and can only restart that row with explicit Play. Opening a player or moving an idle selection never takes ownership.
-- Suspend playback and cancel pending work on scene backgrounding or an audio interruption; a transient inactive scene alone does not count as either. Do not resume automatically. Use native audio playback and configure the spoken-audio session on iOS/iPadOS. If audio fails to start, stay at the selected row and show Retry.
+- On iOS/iPadOS, keep playing with the sheet open when switching apps or locking the screen. The spoken-audio session and audio background mode cover playback; a finite system task bridges a gap while waiting for a clip. If that time expires, pause and cancel pending work. Pause on audio interruptions or headphone disconnection and do not resume automatically. If audio fails to start, stay at the selected row and show Retry.
 
 ## 5. VieNeu Wire Contract and Privacy
 
@@ -100,7 +100,7 @@ Before the first keyed request, disclose that the key will go to the configured 
 | Text preparation | Check Vietnamese diacritics, dialogue, abbreviations, repeated sentences, oversized clauses, image-only items, and nested inline markup. Verify headings without punctuation, list items, and explicit line breaks remain separate; search and locator offsets must not change. Verify a TOC fragment does not change where its spine item begins and that limits preserve accepted readable text in order. |
 | Player lifecycle | With controllable responses and audio completion, verify no requests before Play/consent, correct row highlight on clip start, one lookahead, pause/resume, timeout and retry, and no stale playback after seek, close, or revision/configuration change. In two windows, only a consented Play transfers ownership; stale requests or completions from the displaced player cannot play or advance. Verify natural completion resets clip progress in the next readable chapter, preserves rate, and stops at the end of the book. Verify stopping during chapter preparation does not synthesize the next clip. |
 | No regressions | The PDF reader has no TTS affordance. EPUB reading/search remain offline. At narrow widths the header does not obscure opening text or fragment and search jumps. Opening and closing the player leaves reader scroll position and committed progress unchanged, including during a peek. AI settings and outbound consent do not change. |
-| Platform behavior | After implementation run the repository's `./init.sh`. Check narrow iPhone and iPad split layouts, Mac window resizing, VoiceOver, Dynamic Type, Reduce Motion, interruptions, multiwindow takeover, and the actual private network route on signed builds. |
+| Platform behavior | After implementation run the repository's `./init.sh`. Check narrow iPhone and iPad split layouts, Mac window resizing, VoiceOver, Dynamic Type, Reduce Motion, interruptions, multiwindow takeover, and the actual private network route on signed builds. On iPhone and iPad hardware, switch apps and lock the screen during playback; verify the next clip continues and closing the sheet still stops audio. |
 
 ## Release Gates
 

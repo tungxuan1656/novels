@@ -1,36 +1,6 @@
+import CoreText
 import Foundation
 import SwiftUI
-
-enum EdgeSwipeDirection: Equatable {
-    case prev
-    case next
-}
-
-enum EdgeSwipeDecision {
-    static let minimumDistance: CGFloat = 60
-    static let directionRatio: CGFloat = 2
-    static let throttleInterval: TimeInterval = 0.6
-
-    static func decision(startX: CGFloat, width: CGFloat, dx: CGFloat, dy: CGFloat) -> EdgeSwipeDirection? {
-        guard width > 0 else { return nil }
-        guard abs(dx) >= minimumDistance, abs(dx) > directionRatio * abs(dy) else { return nil }
-        if startX <= width * 4 / 5, dx > 0 {
-            return .prev
-        }
-        if startX >= width / 5, dx < 0 {
-            return .next
-        }
-        return nil
-    }
-
-    static func isThrottleOk(
-        now: Date,
-        lastSwitch: Date,
-        interval: TimeInterval = throttleInterval
-    ) -> Bool {
-        now.timeIntervalSince(lastSwitch) >= interval
-    }
-}
 
 enum ReaderFontMapper {
     // swiftlint:disable trailing_comma
@@ -47,6 +17,28 @@ enum ReaderFontMapper {
         "Noto Serif",
     ]
     // swiftlint:enable trailing_comma
+
+    private static let nativeFontNames = EPUBThemeCSS.bundledFontFaces.compactMapValues { faces -> String? in
+        guard let fileName = faces.first?.fileName,
+              let url = Bundle.main.url(forResource: fileName, withExtension: nil),
+              let provider = CGDataProvider(url: url as CFURL),
+              let name = CGFont(provider)?.postScriptName else { return nil }
+        #if os(macOS)
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        #endif
+        return name as String
+    }
+
+    static func readAloudFont(_ typography: TypographySetting) -> Font {
+        let size = min(max(12, typography.fontSize), 40)
+        let name = normalizedFontName(typography.font)
+        if let nativeName = nativeFontNames[name] {
+            return .custom(nativeName, size: size, relativeTo: .body)
+        }
+        let designs: [String: Font.Design] = ["Serif": .serif, "Mono": .monospaced]
+        let design = designs[name] ?? .default
+        return .system(size: size, design: design)
+    }
 
     static func normalizedFontName(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -120,17 +120,14 @@ nonisolated enum VerticalChapterPagerDecision {
 @MainActor
 final class VerticalPagerGestureDriver: NSObject {
     #if os(iOS)
-    static let horizontalSuppressWindow: TimeInterval = 0.35
-
     private(set) weak var attachedScrollView: UIScrollView?
     private var panRecognizer: UIPanGestureRecognizer?
     private var activeDirection: VerticalPagerDirection?
     private var beganTranslationY: CGFloat = 0
-    private(set) var isPanActive = false
-    private(set) var lastPanEndTime = Date.distantPast
 
     var isEnabled = false
     var isExternalIdle = true
+    var isNavigationBlocked: () -> Bool = { false }
     var canGoPrev = false
     var canGoNext = false
     var onBegin: (VerticalPagerDirection) -> Void = { _ in }
@@ -140,17 +137,6 @@ final class VerticalPagerGestureDriver: NSObject {
 
     var isAttached: Bool {
         attachedScrollView != nil && panRecognizer != nil
-    }
-
-    func shouldSuppressHorizontalSwipe(now: Date = Date()) -> Bool {
-        isPanActive || now.timeIntervalSince(lastPanEndTime) < Self.horizontalSuppressWindow
-    }
-
-    func recordPanLifecycle(active: Bool, now: Date = Date()) {
-        isPanActive = active
-        if !active {
-            lastPanEndTime = now
-        }
     }
 
     func attach(to scrollView: UIScrollView) {
@@ -180,7 +166,6 @@ final class VerticalPagerGestureDriver: NSObject {
         attachedScrollView = nil
         activeDirection = nil
         beganTranslationY = 0
-        isPanActive = false
     }
 
     func currentBoundary() -> VerticalScrollBoundary {
@@ -205,7 +190,6 @@ final class VerticalPagerGestureDriver: NSObject {
             case .began:
                 if let direction = activeDirection {
                     beganTranslationY = totalY
-                    recordPanLifecycle(active: true)
                     onBegin(direction)
                 }
             case .changed:
@@ -215,12 +199,10 @@ final class VerticalPagerGestureDriver: NSObject {
                 let velocityY = pan.velocity(in: referenceView).y
                 activeDirection = nil
                 beganTranslationY = 0
-                recordPanLifecycle(active: false)
                 onEnd(visualY, totalY, velocityY)
             case .cancelled, .failed:
                 activeDirection = nil
                 beganTranslationY = 0
-                recordPanLifecycle(active: false)
                 onCancel()
             default:
                 break
@@ -233,7 +215,7 @@ final class VerticalPagerGestureDriver: NSObject {
 #if os(iOS)
 extension VerticalPagerGestureDriver: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard isEnabled,
+        guard isEnabled, !isNavigationBlocked(),
               let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let referenceView = attachedScrollView?.window ?? attachedScrollView
         else { return false }

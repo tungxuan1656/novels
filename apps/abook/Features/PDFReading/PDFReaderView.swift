@@ -26,7 +26,6 @@ struct PDFReaderView: View {
     @State var studyViewModel: AIStudyViewModel?
     @State var annotationsModel = BookAnnotationsModel()
     @State var studyLoopModel = BookStudyLoopModel()
-    @State var selectedPassage: PassageSelection?
     @State var selectedLocator: AnnotationLocator?
     @State var selectionHint: String?
     @State var clearSelectionTrigger = 0
@@ -69,7 +68,7 @@ struct PDFReaderView: View {
             }
 
             if viewModel.book != nil,
-               viewModel.searchOrigin != nil || selectedPassage != nil || selectionHint != nil
+               viewModel.searchOrigin != nil || selectedLocator != nil || selectionHint != nil
             { // swiftlint:disable:this opening_brace
                 VStack(spacing: DesignTokens.spacing8) {
                     Spacer()
@@ -79,13 +78,11 @@ struct PDFReaderView: View {
                         }
                         .padding(.horizontal, DesignTokens.spacing16)
                     }
-                    if let passage = selectedPassage {
-                        AskAIPassagePill(
+                    if selectedLocator != nil {
+                        SelectionActionBar(
                             theme: theme,
-                            onHighlight: selectedLocator != nil ? { highlightSelectedPDFPassage() } : nil,
-                            onAddNote: selectedLocator != nil ? { beginNoteForSelectedPDFPassage() } : nil,
-                            onAskAI: { handleAskAI(passage: passage) },
-                            onLearn: { openPDFGuidedAI(passage: passage) },
+                            onHighlight: { highlightSelectedPDFPassage() },
+                            onAddNote: { beginNoteForSelectedPDFPassage() },
                             onDismiss: { clearPDFSelection() }
                         )
                         .padding(.horizontal, DesignTokens.spacing16)
@@ -201,7 +198,6 @@ struct PDFReaderView: View {
                 }
             }
             .onDisappear {
-                selectedPassage = nil
                 selectedLocator = nil
                 selectionHint = nil
                 studyViewModel?.teardown()

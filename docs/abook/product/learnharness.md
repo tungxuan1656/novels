@@ -7,13 +7,13 @@ This specification describes the two conversation modes. See [AI study agent](ai
 | | Chat Agent | Learn (`Hoc cung sach`) |
 |---|---|---|
 | Purpose | Explain, compare, and discuss freely | Learn a specific subject through adaptive teaching |
-| Entry | Chat list or Ask AI from the reader | Learn list, Learn from the reader, or Learn this for a specific passage or unit |
+| Entry | Chat list or Ask AI from the reader | Learn list, Learn from the reader, or guided Learn for a specific unit |
 | Input | A message, optionally with selected text | A goal scoped to a book, chapter/page, excerpt, or topic |
 | History | Chat conversations | Learn sessions and study state |
 
 Both can attach multiple library books. Attachments, history, drafts and progress belong to the individual conversation. The features share provider configuration and book access, not conversation context. Chat does not require a book, show study presets, or automatically start a lesson. Existing conversations remain readable in Chat; previously saved offline lessons are not deleted.
 
-The reader's Learn button resumes a session attached to the exact book revision. Prefer a session attached only to that book, then the most recently active matching session; create an attached session only after a successful lookup finds none. Resuming does not add a goal or change Spoiler Guard. An explicit passage or unit starts a separate lesson. Saved offline practice remains separately accessible for books that have it.
+The reader's Learn button resumes a session attached to the exact book revision. Prefer a session attached only to that book, then the most recently active matching session; create an attached session only after a successful lookup finds none. Resuming does not add a goal or change Spoiler Guard. Guided Learn from saved practice starts a separate lesson for the current unit. Saved offline practice remains separately accessible for books that have it.
 
 ## Learning flow
 

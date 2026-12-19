@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ReadAloudPlayerView: View {
     let theme: ReadingTheme
+    let typography: TypographySetting
     let source: EPUBReadAloudSource
     let isSourceCurrent: () -> Bool
 
@@ -15,6 +16,8 @@ struct ReadAloudPlayerView: View {
     @State private var startError: String?
     @State private var showingConsent = false
     @State private var consentRevision = 0
+    @State private var scrollPosition = ScrollPosition(idType: Int.self)
+    @State private var visibleLoadingPhase: ReadAloudPlayback.Phase?
     private let settings = ReadAloudSettings.shared
 
     var body: some View {
@@ -38,7 +41,7 @@ struct ReadAloudPlayerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.background)
             .foregroundStyle(theme.textPrimary)
-            .navigationTitle(String(localized: "readAloud.title", defaultValue: "Đọc thành tiếng"))
+            .navigationTitle(Text(verbatim: source.book.title))
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -60,11 +63,6 @@ struct ReadAloudPlayerView: View {
         #endif
             .task { await prepare() }
             .onDisappear { playback?.stop() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background {
-                    playback?.pause()
-                }
-            }
             .onChange(of: settings.configurationRevision) {
                 showingConsent = false
                 playback?.stop()
@@ -121,14 +119,12 @@ struct ReadAloudPlayerView: View {
 
     private func player(_ playback: ReadAloudPlayback) -> some View {
         VStack(spacing: 12) {
-            VStack(spacing: 4) {
-                Text(verbatim: source.book.title).font(.footnote).foregroundStyle(theme.textMuted)
-                Text(verbatim: playback.chapter.title).font(.headline)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal)
+            Text(verbatim: playback.chapter.title)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
             GeometryReader { viewport in
-                transcript(playback, verticalMargin: viewport.size.height * 0.32)
+                transcript(playback, verticalMargin: viewport.size.height / 2)
             }
             footer(playback)
         }
@@ -137,21 +133,26 @@ struct ReadAloudPlayerView: View {
 
     private func transcript(_ playback: ReadAloudPlayback, verticalMargin: CGFloat) -> some View {
         let rows = playback.rows
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: DesignTokens.spacing8) {
-                    ForEach(rows.indices, id: \.self) { index in
-                        sentence(rows[index], at: index, in: playback)
-                    }
+        let font = ReaderFontMapper.readAloudFont(typography)
+        return ScrollView {
+            LazyVStack(spacing: DesignTokens.spacing8) {
+                ForEach(rows.indices, id: \.self) { index in
+                    sentence(rows[index], at: index, in: playback)
                 }
-                .frame(maxWidth: 640)
-                .padding(.horizontal, DesignTokens.spacing16)
-                .padding(.vertical, verticalMargin)
-                .frame(maxWidth: .infinity)
             }
-            .onChange(of: playback.index) { center(playback.index, using: proxy) }
-            .onChange(of: playback.chapter.index) { center(0, using: proxy) }
-            .onChange(of: playback.playStartCount) { center(playback.index, using: proxy) }
+            .scrollTargetLayout()
+            .font(font)
+            .frame(maxWidth: 640)
+            .padding(.horizontal, DesignTokens.spacing16)
+            .frame(maxWidth: .infinity)
+        }
+        .contentMargins(.vertical, verticalMargin, for: .scrollContent)
+        .scrollPosition($scrollPosition)
+        .onChange(of: [playback.chapter.index, playback.index], initial: true) { before, after in
+            let animate = !reduceMotion && before != after
+            withAnimation(animate ? .easeInOut(duration: 0.28) : nil) {
+                scrollPosition.scrollTo(id: playback.index, anchor: .center)
+            }
         }
     }
 
@@ -162,11 +163,10 @@ struct ReadAloudPlayerView: View {
             startError = nil
         } label: {
             Text(verbatim: text)
-                .font(selected ? .system(.title2, design: .serif).weight(.semibold) : .callout)
-                .foregroundStyle(selected ? theme.textPrimary : theme.textMuted)
+                .foregroundStyle(theme.textPrimary.opacity(selected ? 1 : 0.68))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .padding(selected ? DesignTokens.spacing16 : DesignTokens.spacing8)
+                .padding(DesignTokens.spacing12)
                 .background(selected ? theme.chipBackground : .clear, in: .rect(cornerRadius: 24))
                 .contentShape(.rect)
         }
@@ -174,25 +174,15 @@ struct ReadAloudPlayerView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func center(_ index: Int, using proxy: ScrollViewProxy) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { proxy.scrollTo(index, anchor: .center) }
-    }
-
     private func footer(_ playback: ReadAloudPlayback) -> some View {
-        VStack(spacing: 8) {
+        let synthesizing = String(localized: "readAloud.synthesizing", defaultValue: "Đang tạo giọng đọc…")
+        return VStack(spacing: 8) {
             chapterProgress(playback)
             if let startError {
                 Text(verbatim: startError).foregroundStyle(.red)
             } else {
                 // swiftlint:disable switch_case_alignment
                 switch playback.phase {
-                    case .loading:
-                        loadingStatus(String(localized: "readAloud.synthesizing", defaultValue: "Đang tạo giọng đọc…"))
-                    case .loadingChapter:
-                        loadingStatus(String(
-                            localized: "readAloud.nextChapter",
-                            defaultValue: "Đang mở chương tiếp theo…"
-                        ))
                     case .chapterFailed:
                         Text(String(
                             localized: "readAloud.chapterFailed",
@@ -202,7 +192,15 @@ struct ReadAloudPlayerView: View {
                     case .finished:
                         Text(String(localized: "readAloud.bookComplete", defaultValue: "Đã đọc đến cuối sách."))
                     case let .failed(error): Text(verbatim: readAloudErrorMessage(error)).foregroundStyle(.red)
-                    default: EmptyView()
+                    default:
+                        loadingStatus(synthesizing).hidden().overlay {
+                            if visibleLoadingPhase == playback.phase {
+                                loadingStatus(playback.phase == .loading ? synthesizing : String(
+                                    localized: "readAloud.nextChapter",
+                                    defaultValue: "Đang mở chương tiếp theo…"
+                                ))
+                            }
+                        }
                 }
                 // swiftlint:enable switch_case_alignment
             }
@@ -220,6 +218,13 @@ struct ReadAloudPlayerView: View {
             }
         }
         .padding(.horizontal)
+        .task(id: playback.phase) { [phase = playback.phase] in
+            visibleLoadingPhase = nil
+            guard phase == .loading || phase == .loadingChapter else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, playback.phase == phase else { return }
+            visibleLoadingPhase = phase
+        }
     }
 
     private func loadingStatus(_ text: String) -> some View {

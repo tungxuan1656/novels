@@ -119,7 +119,7 @@ private struct EPUBSourcePreviewBody: View {
                     liveLandingRequest: nil,
                     onReady: { viewModel.handleBridgeReady(generation: $0, progress: $1) },
                     onScroll: { _, _ in },
-                    onSwipeBlockedChange: { _, _ in },
+                    onSelectionActivityChange: { _, _ in },
                     onNavigateInternal: { _, _ in },
                     onLoadFailed: { viewModel.handleChapterLoadFailure(generation: $0, message: $1) },
                     pagerDriver: nil

@@ -26,13 +26,11 @@ struct EPUBReaderView: View {
     @State var readAloudSource: EPUBReadAloudSource?
     @State var annotationsModel = BookAnnotationsModel()
     @State var studyLoopModel = BookStudyLoopModel()
-    @State var selectedPassage: PassageSelection?
     @State var selectedLocator: AnnotationLocator?
     @State var clearSelectionTrigger = 0
     @State private var searchSession = BookSearchSession()
     @State private var isExiting = false
     #if os(iOS)
-    @State private var lastEdgeSwitch = Date.distantPast
     @State private var hapticTrigger = 0
     #endif
 
@@ -72,18 +70,13 @@ struct EPUBReaderView: View {
                     height: outer.size.height,
                     theme: theme,
                     isEnabled: viewModel.book != nil && viewModel.chapterLoadError == nil && !viewModel.isRestoring,
+                    isNavigationBlocked: { viewModel.isSelectionPagingBlocked() },
                     contentKey: viewModel.loadGeneration,
                     isContentReady: !viewModel.isRestoring || viewModel.chapterLoadError != nil,
                     prevPage: viewModel.prevPageInfo,
                     nextPage: viewModel.nextPageInfo,
-                    onHorizontalSwipe: { value in
-                        #if os(iOS)
-                        handleEdgeSwipe(value: value, width: outer.size.width)
-                        #endif
-                    },
                     onCommit: { direction in
                         #if os(iOS)
-                        lastEdgeSwitch = Date()
                         hapticTrigger += 1
                         #endif
                         if direction == .next {
@@ -103,13 +96,11 @@ struct EPUBReaderView: View {
                 if viewModel.book != nil {
                     VStack(spacing: DesignTokens.spacing8) {
                         Spacer()
-                        if let passage = selectedPassage {
-                            AskAIPassagePill(
+                        if selectedLocator != nil {
+                            SelectionActionBar(
                                 theme: theme,
-                                onHighlight: selectedLocator != nil ? { highlightSelectedEPUBPassage() } : nil,
-                                onAddNote: selectedLocator != nil ? { beginNoteForSelectedEPUBPassage() } : nil,
-                                onAskAI: { handleAskAI(passage: passage) },
-                                onLearn: { openEPUBGuidedAI(passage: passage) },
+                                onHighlight: { highlightSelectedEPUBPassage() },
+                                onAddNote: { beginNoteForSelectedEPUBPassage() },
                                 onDismiss: { clearEPUBSelection() }
                             )
                             .padding(.horizontal, DesignTokens.spacing16)
@@ -161,7 +152,7 @@ struct EPUBReaderView: View {
                 )
             })
             .sheet(item: $readAloudSource) { source in
-                ReadAloudPlayerView(theme: theme, source: source) {
+                ReadAloudPlayerView(theme: theme, typography: settingsStore.typography, source: source) {
                     viewModel.isReadAloudSourceCurrent(source)
                 }
             }
@@ -201,7 +192,6 @@ struct EPUBReaderView: View {
                 }
             }
             .onChange(of: viewModel.loadGeneration) { _, _ in
-                selectedPassage = nil
                 selectedLocator = nil
                 readAloudSource = nil
             }
@@ -241,7 +231,7 @@ struct EPUBReaderView: View {
             .onDisappear {
                 readAloudSource = nil
                 isExiting = false
-                selectedPassage = nil
+                selectedLocator = nil
                 studyViewModel?.teardown()
                 searchSession.cancelActiveSearch()
                 viewModel.flushProgress()
@@ -305,7 +295,7 @@ private extension EPUBReaderView {
                     clearSelectionTrigger: clearSelectionTrigger,
                     onReady: { viewModel.handleBridgeReady(generation: $0, progress: $1) },
                     onScroll: { viewModel.handleBridgeScroll(generation: $0, progress: $1) },
-                    onSwipeBlockedChange: { viewModel.handleBridgeSwipeBlocked(generation: $0, isBlocked: $1) },
+                    onSelectionActivityChange: { viewModel.handleSelectionActivity(generation: $0, hasSelection: $1) },
                     onNavigateInternal: { viewModel.navigateTo(spineIndex: $0, fragment: $1) },
                     onLoadFailed: { viewModel.handleChapterLoadFailure(generation: $0, message: $1) },
                     onSamplerChange: { viewModel.liveProgressSampler = $0 },
@@ -381,34 +371,6 @@ private extension EPUBReaderView {
         guard selection.importId == book.importId else { return }
         viewModel.navigateFromTOC(spineIndex: selection.spineIndex, fragment: selection.fragment)
     }
-
-    #if os(iOS)
-    func handleEdgeSwipe(value: DragGesture.Value, width: CGFloat) {
-        let direction = EdgeSwipeDecision.decision(
-            startX: value.startLocation.x, width: width, dx: value.translation.width, dy: value.translation.height
-        )
-        guard viewModel.book != nil, !viewModel.isHorizontalSwipeBlocked, let direction else { return }
-        let now = Date()
-        guard EdgeSwipeDecision.isThrottleOk(now: now, lastSwitch: lastEdgeSwitch) else { return }
-        lastEdgeSwitch = now
-        if direction == .prev {
-            if viewModel.canGoPrev {
-                hapticTrigger += 1
-                viewModel.goPrev()
-            } else {
-                toast?.show(
-                    String(localized: "reader.edge.firstChapter", defaultValue: "Đã là chương đầu"),
-                    type: .info
-                )
-            }
-        } else if viewModel.canGoNext {
-            hapticTrigger += 1
-            viewModel.goNext()
-        } else {
-            toast?.show(String(localized: "reader.edge.lastChapter", defaultValue: "Đã là chương cuối"), type: .info)
-        }
-    }
-    #endif
 }
 
 extension EPUBReaderView {

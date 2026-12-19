@@ -1,6 +1,9 @@
 import AVFoundation
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 protocol ReadAloudAudio: AnyObject {
@@ -114,6 +117,9 @@ final class ReadAloudPlayback {
     private var lookahead: Task<Data, any Error>?
     private var audio: (any ReadAloudAudio)?
     private var audioID: UUID?
+    #if os(iOS)
+    @ObservationIgnored private var backgroundLoad: UIBackgroundTaskIdentifier = .invalid
+    #endif
 
     init(
         chapter: Chapter,
@@ -128,6 +134,7 @@ final class ReadAloudPlayback {
     }
 
     isolated deinit {
+        endBackgroundLoad()
         current?.cancel()
         lookahead?.cancel()
         audio?.stop()
@@ -181,6 +188,7 @@ final class ReadAloudPlayback {
         current = nil
         lookahead?.cancel()
         lookahead = nil
+        endBackgroundLoad()
         audio?.pause()
         if deactivateSession, Self.owner === self {
             deactivateAudio()
@@ -207,6 +215,7 @@ final class ReadAloudPlayback {
         current = nil
         lookahead?.cancel()
         lookahead = nil
+        endBackgroundLoad()
         clearAudio()
     }
 
@@ -224,6 +233,7 @@ final class ReadAloudPlayback {
     private func load(prefetched: Task<Data, any Error>? = nil) {
         guard let synthesize, let isCurrent, isCurrent() else { stop(); return }
         phase = .loading
+        beginBackgroundLoad()
         let text = rows[index]
         current = Task { [weak self] in
             guard !Task.isCancelled else { return }
@@ -261,6 +271,7 @@ final class ReadAloudPlayback {
             audio = clip
             audioID = id
             guard clip.play() else { fail(VieNeuError.invalidAudio); return }
+            endBackgroundLoad()
             phase = .playing
             playStartCount += 1
             prefetch()
@@ -304,6 +315,7 @@ final class ReadAloudPlayback {
     private func advanceChapter() {
         guard let nextChapter, let isCurrent, isCurrent() else { stop(); return }
         phase = .loadingChapter
+        beginBackgroundLoad()
         let chapterIndex = chapter.index
         current = Task { [weak self] in
             do {
@@ -327,6 +339,25 @@ final class ReadAloudPlayback {
                 }
             }
         }
+    }
+
+    private func beginBackgroundLoad() {
+        #if os(iOS)
+        guard backgroundLoad == .invalid else { return }
+        // Audio mode covers playback; a finite task bridges gaps waiting for the next clip.
+        backgroundLoad = UIApplication.shared.beginBackgroundTask(withName: "ABook Read Aloud") { [weak self] in
+            self?.pause()
+        }
+        #endif
+    }
+
+    private func endBackgroundLoad() {
+        #if os(iOS)
+        guard backgroundLoad != .invalid else { return }
+        let identifier = backgroundLoad
+        backgroundLoad = .invalid
+        UIApplication.shared.endBackgroundTask(identifier)
+        #endif
     }
 
     private func finish(deactivateSession: Bool = true) {
